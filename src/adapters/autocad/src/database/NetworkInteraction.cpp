@@ -57,17 +57,11 @@ class DocumentReactor final : public AcApDocManagerReactor {
         Autocad::GeneratedGeometry::ForgetDocument(prefix);
         std::erase_if(displayed,
                       [&](const auto& entry) { return entry.first.starts_with(prefix); });
-        auto& session = NetworkSession::Current();
-        if (pending && pending->document == document) {
+        // The persistence reactor releases this drawing's session and schedules a
+        // refresh after document destruction. Do not query the current drawing here:
+        // it may already be another document, or a session released by that reactor.
+        if (pending && pending->document == document)
             pending.reset();
-            session.busy = false;
-        }
-        if (session.network && session.network->document_key.starts_with(prefix)) {
-            NetworkSession::ResetDraft();
-            session.message = L"The source drawing was closed. Select a root in an open drawing.";
-        }
-        if (::IsWindow(notificationWindow))
-            ::PostMessage(notificationWindow, WM_DSD_NETWORK_UPDATED, 0, 0);
     }
 };
 DocumentReactor documentReactor;

@@ -1,10 +1,12 @@
 #pragma once
 #include "application/application.hpp"
+#include <cstdint>
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/ProjectInformation.h"
 
 namespace DuctUi {
 struct DrawingSession {
+    std::uint64_t identity = 0;
     dsd::application::DsdApplication application;
     std::vector<NetworkDraft> networks;
     NetworkDraftSession draft;

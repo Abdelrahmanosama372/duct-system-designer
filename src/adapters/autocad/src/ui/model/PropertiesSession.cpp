@@ -17,6 +17,7 @@ void notify() {
 } // namespace
 void PropertiesSession::Attach(HWND window) { listeners.push_back(window); }
 void PropertiesSession::Detach(HWND window) { std::erase(listeners, window); }
+void PropertiesSession::StopNotifications() { listeners.clear(); }
 void PropertiesSession::Select(Selection selection) {
     std::set<std::string> seen;
     std::erase_if(selection.item_ids, [&](const auto& id) { return !seen.insert(id).second; });

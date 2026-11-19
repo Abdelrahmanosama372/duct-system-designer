@@ -40,6 +40,9 @@ class SelectionWindow final : public CWnd {
         completionDocument = acDocManager->mdiActiveDocument();
         ResumeCompletion();
     }
+    void ForgetDocument(AcApDocument* document) {
+        if(completionDocument==document)completionDocument=nullptr;
+    }
     void ResumeCompletion() {
         if (m_hWnd && completionDocument)
             PostMessage(propertyApplyCompleted);
@@ -86,6 +89,10 @@ class SelectionWindow final : public CWnd {
         queued = false;
         // The reactor only schedules work. Selection reading and UI navigation
         // happen after AutoCAD has finished modifying its selection set.
+        if (!acDocManager->mdiActiveDocument()) {
+            PropertiesSession::Clear();
+            return 0;
+        }
         if (NetworkSession::Current().busy)
             return 0;
         try {
@@ -160,6 +167,7 @@ class EditorReactor final : public AcEditorReactor {
 EditorReactor editorReactor;
 class DocumentReactor final : public AcApDocManagerReactor {
     void documentBecameCurrent(AcApDocument*) override { window.Schedule(); }
+    void documentToBeDestroyed(AcApDocument* document) override { window.ForgetDocument(document); }
 };
 DocumentReactor documentReactor;
 } // namespace

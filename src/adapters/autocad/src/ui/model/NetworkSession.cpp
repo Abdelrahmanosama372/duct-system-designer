@@ -23,6 +23,19 @@ void NetworkSession::Notify(bool drawing_changed) {
         if (::IsWindow(window))
             ::SendMessage(window, WM_DSD_NETWORK_UPDATED, drawing_changed?1:0, 0);
 }
+void NetworkSession::PostDrawingChanged() {
+    // Document reactors must not refresh controls while AutoCAD is destroying a database.
+    for (const auto window : listeners)
+        if (::IsWindow(window))
+            ::PostMessage(window, WM_DSD_NETWORK_UPDATED, 1, 0);
+}
+void NetworkSession::StopNotifications() {
+    for(const auto window:listeners) {
+        MSG message{};
+        while(::PeekMessage(&message,window,WM_DSD_NETWORK_UPDATED,WM_DSD_NETWORK_UPDATED,PM_REMOVE)) {}
+    }
+    listeners.clear();
+}
 void NetworkSession::InvalidateAnalysis() {
     Current().analysis.reset();
     Current().form.status = L"Draft";

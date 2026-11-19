@@ -754,7 +754,7 @@ public:
                 if(!registrationMatchesDraft())++errors;
                 projectInfo.SendDlgItemMessage(PI_FIELD_FIRST,WM_CHAR,L'X');Pump();
                 projectInfo.GetDlgItemText(PI_FIELD_FIRST,value);if(value!=L"Example field 1")++errors;
-                projectInfo.GetDlgItemText(PI_NOTICE,value);if(value.Find(L"saved for this session")<0)++errors;
+                projectInfo.GetDlgItemText(PI_NOTICE,value);if(value.Find(L"saved in this drawing")<0)++errors;
                 const auto registeredBeforeModify=ProjectInfo::Application().project_information();
                 projectInfo.SendDlgItemMessage(PI_SAVE,BM_CLICK);Pump();
                 checkEditMode(projectInfo,true);
@@ -824,6 +824,83 @@ public:
             if(ProjectInfo::Saved()[ProjectInfo::ProjectName]!=L"Drawing B" || NetworkSession::NextId()!=33)++errors;
             DuctUi::ReleaseDrawingSession(&secondDrawing);DuctUi::SetDrawingKeyProvider(nullptr);simulatedDrawing=nullptr;
             fwprintf(log,L"Drawing sessions: isolated project data, registered UI records and network counters. Errors: %d\n",errors);
+        }
+        {
+            int drawingA=0,drawingB=0;
+            DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);
+            simulatedDrawing=&drawingA;
+            NetworkDraft first;first.id=1;first.name=L"Drawing A network";first.status=L"Registered";
+            NetworkSession::Drafts().push_back(first);
+            const auto firstIdentity=DuctUi::Session().identity;
+            QaFrame frame;
+            if(!frame.Create(nullptr,L"Drawing close regression",WS_OVERLAPPEDWINDOW,CRect(0,0,700,900)))return FALSE;
+            RegisteredNetworksPage page;
+            if(!page.CreatePage(&frame,106))return FALSE;
+            page.MoveWindow(0,0,540,700);page.ShowWindow(SW_SHOW);Pump();
+
+            // Reproduce the crash: leave controls alive, clear their backing records,
+            // then resize and scroll before the deferred drawing-change event runs.
+            NetworkSession::Drafts().clear();
+            for(int i=0;i<12;++i) {
+                page.ShowWindow(i%2?SW_SHOW:SW_HIDE);
+                page.MoveWindow(0,0,i%2?540:460,i%2?700:400);
+                page.SendMessage(WM_VSCROLL,SB_BOTTOM);
+                page.SendMessage(WM_VSCROLL,SB_TOP);
+            }
+            NetworkSession::Notify();Pump();
+            CString count;page.GetDlgItemText(NC_COUNT,count);
+            if(count!=L"0 of 0 networks" || page.GetDlgItem(6000))++errors;
+
+            NetworkActions::SetVisibilityHandler(CaptureVisibility);
+            // A and B deliberately share NET-001. Old buttons must never target B.
+            for(UINT button:{6000,8000,9000}) {
+                simulatedDrawing=&drawingA;
+                NetworkSession::Drafts()={first};page.Rebuild();
+                simulatedDrawing=&drawingB;
+                NetworkDraft second=first;second.name=L"Drawing B network";
+                NetworkSession::Drafts()={second};
+                visibilityRequest.reset();
+                page.SendMessage(WM_COMMAND,MAKEWPARAM(button,BN_CLICKED),0);Pump();
+                if(visibilityRequest || !NetworkSession::Drafts()[0].visualizationVisible)++errors;
+                CString title;page.GetDlgItemText(6000,title);
+                if(title.Find(L"Drawing B network")<0)++errors;
+            }
+            // Removal in the same drawing must also reject a queued card action.
+            for(UINT button:{6000,8000,9000}) {
+                simulatedDrawing=&drawingA;
+                NetworkSession::Drafts()={first};page.Rebuild();
+                NetworkSession::Drafts().clear();visibilityRequest.reset();
+                page.SendMessage(WM_COMMAND,MAKEWPARAM(button,BN_CLICKED),0);Pump();
+                if(visibilityRequest || page.GetDlgItem(6000))++errors;
+            }
+            // A reused drawing key still gets a distinct session identity.
+            NetworkSession::Drafts()={first};page.Rebuild();
+            DuctUi::ReleaseDrawingSession(&drawingA);
+            if(DuctUi::Session().identity==firstIdentity)++errors;
+            NetworkSession::Drafts()={first};visibilityRequest.reset();
+            page.SendMessage(WM_COMMAND,MAKEWPARAM(9000,BN_CLICKED),0);Pump();
+            if(visibilityRequest)++errors;
+
+            // Closing the last drawing: the close callback queues a refresh before
+            // releasing data; layout may run before AutoCAD processes that refresh.
+            page.Rebuild();
+            NetworkSession::PostDrawingChanged();
+            DuctUi::ReleaseDrawingSession(&drawingA);
+            page.MoveWindow(0,0,520,680);
+            DuctUi::ReleaseDrawingSession(nullptr);simulatedDrawing=nullptr;
+            Pump();page.GetDlgItemText(NC_COUNT,count);
+            if(count!=L"0 of 0 networks" || page.GetDlgItem(6000))++errors;
+
+            // Shutdown cancels queued refreshes while the controls still exist.
+            NetworkSession::Drafts()={first};NetworkSession::PostDrawingChanged();
+            NetworkSession::StopNotifications();PropertiesSession::StopNotifications();
+            Pump();page.GetDlgItemText(NC_COUNT,count);
+            if(count!=L"0 of 0 networks" || page.GetDlgItem(6000))++errors;
+            page.DestroyWindow();frame.DestroyWindow();
+            NetworkActions::SetVisibilityHandler(nullptr);
+            DuctUi::ReleaseDrawingSession(&drawingB);DuctUi::ReleaseDrawingSession(nullptr);
+            DuctUi::SetDrawingKeyProvider(nullptr);simulatedDrawing=nullptr;
+            fwprintf(log,L"Drawing close: cached card layout, 12 visible/hidden resize cycles, cross-drawing ID collisions, stale expand/modify/eye actions, reused drawing keys, deferred last-drawing refresh and shutdown cancellation. Errors: %d\n",errors);
         }
         Fonts::Unload();fclose(log);UiStyle::StopGraphics();exitCode_=errors?1:0;return FALSE;
     }

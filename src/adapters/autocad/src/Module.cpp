@@ -14,6 +14,7 @@
 #include "autocad/commands/UiCommands.h"
 #include "autocad/ui/style/Theme.h"
 #include "autocad/ui/model/NetworkSession.h"
+#include "autocad/ui/model/PropertiesSession.h"
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/panels/PanelFactory.h"
 
@@ -82,10 +83,12 @@ acrxEntryPoint(AcRx::AppMsgCode msg, void* appId)
 
         DuctLog(L"ARX unloading");
 
+        NetworkSession::StopNotifications();
+        PropertiesSession::StopNotifications();
         Autocad::Commands::UnregisterUiCommands();
 
-        NetworkSession::Reset();
         DuctUi::Shutdown();
+        NetworkSession::Reset();
         ResetProjectInformationState();
         DuctUi::ClearDrawingSessions();
         UiStyle::StopGraphics();

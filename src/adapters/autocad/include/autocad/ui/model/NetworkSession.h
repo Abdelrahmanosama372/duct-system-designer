@@ -29,6 +29,8 @@ void UpdateForm(const NetworkDraft& form);
 void Attach(HWND window);
 void Detach(HWND window);
 void Notify(bool drawing_changed = false);
+void PostDrawingChanged();
+void StopNotifications();
 void InvalidateAnalysis();
 bool CanRegister();
 void AnalyzeCurrent();

@@ -16,6 +16,7 @@ struct Snapshot {
 };
 void Attach(HWND window);
 void Detach(HWND window);
+void StopNotifications();
 void Select(Selection selection);
 void Clear();
 std::optional<Snapshot> Read();

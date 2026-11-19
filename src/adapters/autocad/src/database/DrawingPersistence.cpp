@@ -331,6 +331,7 @@ class Documents final : public AcApDocManagerReactor {
     }
     void documentToBeDestroyed(AcApDocument *doc) override {
         drawings.erase(doc->database());
+        NetworkSession::PostDrawingChanged();
         DuctUi::ReleaseDrawingSession(doc->database());
     }
 };

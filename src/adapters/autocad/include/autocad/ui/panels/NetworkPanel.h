@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/layout/TabbedContent.h"
 #include "autocad/ui/model/NetworkSession.h"
+#include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
 #include <array>
@@ -306,6 +307,8 @@ class RegisteredNetworksPage : public ScrollPage
     struct Card
     {
         size_t index=0;
+        int networkId=0;
+        CString name,status;
         bool expanded=true;
         UiButton title, modify, eye, more;
         UiStatusBadge badge;
@@ -316,6 +319,7 @@ class RegisteredNetworksPage : public ScrollPage
     std::vector<CRect> m_cardRects;
     CEdit* m_search=nullptr;
     CToolTipCtrl m_tooltips;
+    std::uint64_t m_sessionIdentity=0;
     template<class T>
     void CardControl(T& control,LPCTSTR text,DWORD style,UINT id,bool bold=false)
     {
@@ -329,6 +333,29 @@ class RegisteredNetworksPage : public ScrollPage
     {
         CString query; m_search->GetWindowText(query); query.Trim(); query.MakeLower();
         CString name=draft.name; name.MakeLower(); return name.Find(query)>=0;
+    }
+    std::optional<size_t> CurrentIndex(size_t slot) const
+    {
+        if(m_sessionIdentity!=DuctUi::Session().identity)return std::nullopt;
+        const auto card=std::find_if(m_cards.begin(),m_cards.end(),
+            [slot](const auto& value){return value->index==slot;});
+        if(card==m_cards.end())return std::nullopt;
+        const auto& drafts=NetworkSession::Drafts();
+        const auto draft=std::find_if(drafts.begin(),drafts.end(),
+            [&](const auto& value){return value.id==(*card)->networkId;});
+        if(draft==drafts.end())return std::nullopt;
+        return static_cast<size_t>(draft-drafts.begin());
+    }
+    bool SnapshotMatches() const
+    {
+        if(m_sessionIdentity!=DuctUi::Session().identity)return false;
+        size_t count=0;
+        for(const auto& draft:NetworkSession::Drafts())if(Matches(draft))
+        {
+            if(count>=m_cards.size() || m_cards[count]->networkId!=draft.id)return false;
+            ++count;
+        }
+        return count==m_cards.size();
     }
 protected:
     void OffsetDecorations(int delta) override
@@ -346,9 +373,8 @@ protected:
             Card& card=*pointer;
             const int height=card.expanded?232:64;
             m_cardRects.push_back(CRect(Px(margin),Px(LayoutY(y))-m_scroll,Px(margin+full),Px(LayoutY(y+height))-m_scroll));
-            const auto& draft=NetworkSession::Drafts()[card.index];
             CClientDC dc(this);auto* font=dc.SelectObject(&m_font);
-            const int badgeWidth=max(68,(dc.GetTextExtent(draft.status).cx+Px(18))*96/max(96,static_cast<int>(GetDpiForWindow(m_hWnd))));
+            const int badgeWidth=max(68,(dc.GetTextExtent(card.status).cx+Px(18))*96/max(96,static_cast<int>(GetDpiForWindow(m_hWnd))));
             dc.SelectObject(font);
             const int toolbar=badgeWidth+64;
             Place(card.title,margin+16,y+14,max(24,full-32-toolbar),32);
@@ -411,11 +437,13 @@ protected:
     }
     afx_msg LRESULT OnNetworkUpdated(WPARAM changed,LPARAM)
     {
-        if(changed){Rebuild();return 0;}
+        if(changed || !SnapshotMatches()){Rebuild();return 0;}
         for(auto& card:m_cards)
         {
-            if(card->index>=NetworkSession::Drafts().size())continue;
-            const auto& draft=NetworkSession::Drafts()[card->index];
+            const auto index=CurrentIndex(card->index);
+            if(!index)continue;
+            const auto& draft=NetworkSession::Drafts()[*index];
+            card->name=draft.name;card->status=draft.status;
             card->eye.SetIcon(draft.visualizationVisible?UiButton::Icon::Eye:UiButton::Icon::EyeOff);
             card->eye.EnableWindow(!NetworkSession::Current().busy);
             m_tooltips.UpdateTipText(draft.visualizationVisible?L"Hide network visualization":L"Show network visualization",&card->eye);
@@ -434,13 +462,20 @@ protected:
         const UINT id=LOWORD(wp), code=HIWORD(wp);
         if(id==NC_SEARCH && code==EN_CHANGE && m_layoutReady)
         { m_scroll=0; Rebuild(); return TRUE; }
+        std::optional<size_t> draftIndex;
+        if(code==BN_CLICKED && ((id>=6000 && id<7000) || (id>=8000 && id<10000)))
+        {
+            const size_t slot=id-(id<7000?6000:id<9000?8000:9000);
+            draftIndex=CurrentIndex(slot);
+            // A queued click may belong to a drawing or network that has just closed.
+            if(!draftIndex){Rebuild();return TRUE;}
+        }
         if(code==BN_CLICKED && id>=6000 && id<7000)
         {
             for(auto& card:m_cards) if(card->index==id-6000)
             {
                 card->expanded=!card->expanded;
-                const auto& draft=NetworkSession::Drafts()[card->index];
-                card->title.SetWindowText((card->expanded?CString(L"\x25BC  "):CString(L"\x25B6  "))+draft.name);
+                card->title.SetWindowText((card->expanded?CString(L"\x25BC  "):CString(L"\x25B6  "))+card->name);
                 const int show=card->expanded?SW_SHOW:SW_HIDE;
                 card->meta.ShowWindow(show); card->modify.ShowWindow(show);
                 for(int i=0;i<3;++i){card->headings[i].ShowWindow(show);card->values[i].ShowWindow(show);}
@@ -449,10 +484,10 @@ protected:
             return TRUE;
         }
         if(code==BN_CLICKED && id>=8000 && id<9000)
-        { EditNetworkDraft(id-8000); return TRUE; }
+        { EditNetworkDraft(*draftIndex); return TRUE; }
         if(code==BN_CLICKED && id>=9000 && id<10000)
         {
-            const size_t index=id-9000;
+            const size_t index=*draftIndex;
             if(index<NetworkSession::Drafts().size())
             {
                 const auto& draft=NetworkSession::Drafts()[index];
@@ -473,6 +508,7 @@ protected:
 public:
     void Rebuild()
     {
+        m_sessionIdentity=DuctUi::Session().identity;
         // Release control wrappers only after their HWNDs have been destroyed.
         for(auto& card:m_cards)
         {
@@ -487,6 +523,7 @@ public:
         {
             const auto& draft=NetworkSession::Drafts()[index]; if(!Matches(draft))continue;
             auto card=std::make_unique<Card>(); card->index=index;
+            card->networkId=draft.id;card->name=draft.name;card->status=draft.status;
             CardControl(card->title,CString(L"\x25BC  ")+draft.name,WS_TABSTOP|BS_PUSHBUTTON|BS_LEFT,6000+static_cast<UINT>(index),true);
             card->title.SetFlat(true);card->title.SetSurface(UiStyle::Colors(m_hWnd).card);card->title.SetFont(&m_cardTitle);
             CardControl(card->badge,draft.status,SS_OWNERDRAW,0);
