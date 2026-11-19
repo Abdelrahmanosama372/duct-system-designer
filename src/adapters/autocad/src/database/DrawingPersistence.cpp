@@ -44,7 +44,10 @@ struct DocumentLock {
     explicit DocumentLock(AcApDocument *doc) : document(doc) {
         if (!doc)
             throw std::runtime_error("Open a drawing before saving network data");
-        if (doc->myLockMode() == AcAp::kNone) {
+        // kNotLocked, kRead and kAutoWrite do not grant explicit write access.
+        // kProtectedAutoWrite shares the kWrite bit; kXWrite also permits writing.
+        const auto mode = doc->myLockMode();
+        if ((mode & (AcAp::kWrite | AcAp::kXWrite)) == 0) {
             check(acDocManager->lockDocument(doc, AcAp::kWrite, L"DSD_DATA_CHANGE",
                                              L"DSD data change", false),
                   "Could not lock drawing for persistence");

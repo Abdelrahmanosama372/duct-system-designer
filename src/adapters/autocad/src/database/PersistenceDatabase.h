@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/platform/ObjectArx.h"
 #include "dbsymtb.h"
+#include "acestext.h"
 #include "dbtrans.h"
 #include <memory>
 #include <stdexcept>
@@ -8,8 +9,14 @@
 
 namespace Autocad::Persistence::detail {
 inline void check(Acad::ErrorStatus status, const char *message) {
-    if (status != Acad::eOk)
-        throw std::runtime_error(message);
+    if (status != Acad::eOk) {
+        std::string detail;
+        if (const auto *text = acadErrorStatusText(status))
+            for (; *text; ++text)
+                detail.push_back(static_cast<char>(*text));
+        throw std::runtime_error(std::string(message) + " (" + detail + ", code " +
+                                 std::to_string(static_cast<int>(status)) + ")");
+    }
 }
 struct Close {
     void operator()(AcDbObject *object) const {
