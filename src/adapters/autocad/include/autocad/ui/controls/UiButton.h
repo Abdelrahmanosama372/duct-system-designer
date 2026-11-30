@@ -4,15 +4,20 @@
 class UiButton : public CButton
 {
 public:
-    enum class Icon { None, Eye, EyeOff, More };
+    enum class Icon { None, Eye, EyeOff, More, SingleLevel, MultiLevel, Risers, Delete, Edit };
 private:
     Icon m_icon=Icon::None;
     std::unique_ptr<Gdiplus::Bitmap> m_iconImage;
     void PaintIcon(CDC& dc,const CRect& rect,COLORREF ink);
-    bool m_hover=false, m_primary=false, m_flat=false;
-    bool m_selectionComplete=false;
+    bool m_hover=false, m_primary=false, m_flat=false, m_disclosure=false;
+    bool m_selectionComplete=false,m_accentOutline=false;
+    CString m_disclosureStatus;
+    CFont m_statusFont;
     UiStyle::ButtonRole m_role=UiStyle::ButtonRole::Secondary;
-    CFont m_actionFont;
+    CFont m_actionFont,m_descriptionFont;
+    CString m_choiceDescription,m_choiceStatus,m_choiceSummary;
+    bool m_selected=false;
+    void PaintChoice(CDC& dc,const CRect& rect,COLORREF surface);
     COLORREF m_surface=UiStyle::Colors(m_hWnd).background;
     void Paint(CDC& dc)
     {
@@ -34,7 +39,9 @@ private:
         }
         CFont* oldFont=dc.SelectObject(font);
         dc.SetBkMode(TRANSPARENT);
-        if(checkbox)
+        if(!m_choiceDescription.IsEmpty())
+            PaintChoice(dc,rect,surface);
+        else if(checkbox)
         {
             dc.FillSolidRect(rect,surface);
             const int side=UiStyle::Px(m_hWnd,15);
@@ -60,23 +67,24 @@ private:
             const bool removal=m_role==UiStyle::ButtonRole::Removal;
             const bool primary=m_primary || generation;
             const COLORREF accent=generation?UiStyle::Colors(m_hWnd).green:(removal?UiStyle::Colors(m_hWnd).danger:UiStyle::Colors(m_hWnd).accent);
-            const COLORREF base=m_flat?surface:UiStyle::Colors(m_hWnd).panel;
+            const COLORREF base=(m_disclosure||m_flat)?surface:UiStyle::Colors(m_hWnd).panel;
             COLORREF fill=primary?accent:base;
             if(enabled && down)fill=UiStyle::Blend(fill,UiStyle::Colors(m_hWnd).input,20);
-            else if(enabled && m_hover)fill=UiStyle::Blend(fill,primary?UiStyle::Colors(m_hWnd).bright:accent,primary?10:12);
+            else if(enabled && m_hover)fill=UiStyle::Blend(fill,(primary||m_disclosure)?UiStyle::Colors(m_hWnd).bright:accent,m_disclosure?4:(primary?10:12));
             if(!enabled)fill=UiStyle::Colors(m_hWnd).background;
-            COLORREF border=m_flat?fill:(!enabled?UiStyle::Colors(m_hWnd).border:(primary||removal||focus?accent:(m_hover?UiStyle::Colors(m_hWnd).muted:UiStyle::Colors(m_hWnd).border)));
+            COLORREF border=m_flat?fill:(!enabled?UiStyle::Colors(m_hWnd).border:(primary||removal||focus||m_accentOutline?accent:(m_hover?UiStyle::Colors(m_hWnd).muted:UiStyle::Colors(m_hWnd).border)));
+            if(m_disclosure)border=focus?accent:fill;
             if(enabled && m_selectionComplete)border=UiStyle::Colors(m_hWnd).green;
             dc.FillSolidRect(rect,surface);
             UiStyle::Rounded(dc,rect,fill,border,UiStyle::Px(m_hWnd,UiStyle::ControlRadius));
             // Filled actions use dark text for contrast; removal keeps a restrained red outline.
             dc.SetTextColor(!enabled?UiStyle::Colors(m_hWnd).disabled:
-                (primary && UiStyle::Colors(m_hWnd).darkPrimaryText?UiStyle::Colors(m_hWnd).input:UiStyle::Colors(m_hWnd).bright));
-            if(focus && enabled && !m_flat)
+                (primary && UiStyle::Colors(m_hWnd).darkPrimaryText?UiStyle::Colors(m_hWnd).input:(m_accentOutline?accent:UiStyle::Colors(m_hWnd).bright)));
+            if(focus && enabled && !m_flat && !m_disclosure)
                 dc.FillSolidRect(rect.left+UiStyle::Px(m_hWnd,12),rect.bottom-UiStyle::Px(m_hWnd,3),
                     max(1,rect.Width()-UiStyle::Px(m_hWnd,24)),1,primary?UiStyle::Colors(m_hWnd).bright:accent);
             rect.DeflateRect(UiStyle::Px(m_hWnd,m_flat?2:12),0);
-            if(m_flat && !text.IsEmpty() && (text[0]==0x25BC || text[0]==0x25B6))
+            if((m_flat || m_disclosure) && !text.IsEmpty() && (text[0]==0x25BC || text[0]==0x25B6))
             {
                 const bool expanded=text[0]==0x25BC;
                 text.Delete(0,1);text.TrimLeft();
@@ -88,10 +96,31 @@ private:
                 else{dc.MoveTo(x-extent/2,y-extent);dc.LineTo(x+extent/2,y);dc.LineTo(x-extent/2,y+extent);}
                 dc.SelectObject(oldPen);rect.left+=UiStyle::Px(m_hWnd,24);
             }
-            if(m_icon!=Icon::None)
+            if(m_disclosure && m_icon!=Icon::None) {
+                CRect iconRect(rect.left,rect.top,rect.left+UiStyle::Px(m_hWnd,24),rect.bottom);
+                PaintIcon(dc,iconRect,UiStyle::Colors(m_hWnd).muted);rect.left+=UiStyle::Px(m_hWnd,30);
+            }
+            if(m_disclosure && !m_disclosureStatus.IsEmpty()) {
+                const auto& colors=UiStyle::Colors(m_hWnd);
+                if(!m_statusFont.GetSafeHandle()) {
+                    LOGFONT value{};font->GetLogFont(&value);value.lfHeight=-UiStyle::Px(m_hWnd,12);
+                    value.lfWeight=FW_MEDIUM;m_statusFont.CreateFontIndirect(&value);
+                }
+                auto* before=dc.SelectObject(&m_statusFont);
+                const CString status=(m_disclosureStatus==L"Configured"?CString(L"\x2713  "):(m_disclosureStatus==L"Incomplete"?CString(L"\x25F7  "):CString()))+m_disclosureStatus;
+                const auto ink=UiStyle::ConfigurationStatusInk(colors,m_disclosureStatus);
+                const int width=dc.GetTextExtent(status).cx+UiStyle::Px(m_hWnd,14);
+                CRect badge(rect.right-width,rect.CenterPoint().y-UiStyle::Px(m_hWnd,12),rect.right,rect.CenterPoint().y+UiStyle::Px(m_hWnd,12));
+                const auto badgeFill=UiStyle::Blend(fill,ink,12);
+                UiStyle::Rounded(dc,badge,badgeFill,badgeFill,UiStyle::Px(m_hWnd,12));
+                dc.SetTextColor(ink);dc.DrawText(status,badge,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+                dc.SelectObject(before);dc.SetTextColor(enabled?colors.bright:colors.disabled);
+                rect.right=badge.left-UiStyle::Px(m_hWnd,8);
+            }
+            if(m_icon!=Icon::None && !m_disclosure)
             {
                 const auto& colors=UiStyle::Colors(m_hWnd);
-                const COLORREF ink=!enabled?colors.disabled:((m_hover||focus)?colors.accent:colors.muted);
+                const COLORREF ink=!enabled?colors.disabled:(removal?colors.danger:((m_hover||focus)?colors.accent:colors.muted));
                 PaintIcon(dc,rect,ink);
                 if(focus && enabled)dc.DrawFocusRect(rect);
             }
@@ -114,8 +143,17 @@ protected:
     afx_msg void OnKillFocus(CWnd* next) { CButton::OnKillFocus(next);Invalidate(FALSE); }
 public:
     afx_msg void OnEnable(BOOL enabled){CButton::OnEnable(enabled);Invalidate(FALSE);}
+    void SetChoiceDescription(LPCTSTR description){m_choiceDescription=description;Invalidate(FALSE);}
+    void SetChoiceSummary(LPCTSTR status,LPCTSTR summary) {m_choiceStatus=status;m_choiceSummary=summary;Invalidate(FALSE);}
+    const CString& ChoiceStatus() const {return m_choiceStatus;}
+    const CString& ChoiceSummary() const {return m_choiceSummary;}
+    void SetSelected(bool selected){m_selected=selected;SetCheck(selected?BST_CHECKED:BST_UNCHECKED);Invalidate(FALSE);}
+    bool Selected() const{return m_selected;}
     void SetIcon(Icon icon);
     Icon GetIcon() const{return m_icon;}
+    void SetDisclosureStatus(LPCTSTR status) {m_disclosureStatus=status;Invalidate(FALSE);}
+    void SetAccentOutline() {m_accentOutline=true;Invalidate(FALSE);}
+    void SetDisclosure() {m_disclosure=true;m_flat=false;Invalidate(FALSE);}
     void SetFlat(bool value) {m_flat=value;Invalidate(FALSE);}
     void SetSelectionComplete(bool value){m_selectionComplete=value;Invalidate(FALSE);}
     bool SelectionComplete() const{return m_selectionComplete;}

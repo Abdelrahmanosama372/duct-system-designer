@@ -1,0 +1,15 @@
+Network scope icons
+
+Original project assets: scope-single-level.svg and scope-multi-level.svg.
+Single-Level depicts one floor slab; Multi-Level depicts stacked floor plates.
+The SVG files are editable sources. Transparent 96px PNG counterparts are loaded
+by the native GDI+ control and tinted using the current UI palette.
+CMake copies the icons directory beside the ARX and native UI check executable.
+
+risers.svg / risers.png: original branching riser connection icon, using the
+same 24px grid and stroke style as the scope icons.
+
+delete.svg / delete.png: original outline trash icon for riser and connection
+removal. The native button retains its Remove caption for accessibility.
+
+edit.svg / edit.png: original outline pencil icon for prototype connection actions.

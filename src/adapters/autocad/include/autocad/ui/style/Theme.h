@@ -88,6 +88,8 @@ namespace UiStyle
         Gdiplus::SolidBrush brush(Color(fill));Gdiplus::Pen pen(Color(border),1.0f);
         graphics.FillPath(&brush,&path);graphics.DrawPath(&pen,&path);
     }
+    inline COLORREF ConfigurationStatusInk(const VisualStyle& colors,const CString& status)
+    {return status==L"Configured"?colors.success:(status==L"Incomplete"?colors.amber:colors.muted);}
     inline int Px(HWND window,int value)
     {
         const int dpi=GetDpiForWindow(window);return MulDiv(value,dpi?dpi:96,96);

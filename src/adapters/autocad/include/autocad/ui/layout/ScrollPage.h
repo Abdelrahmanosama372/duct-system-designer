@@ -275,6 +275,13 @@ protected:
         const bool section=window && ::GetProp(window->m_hWnd,L"FormSectionSurface");
         dc->SetBkColor(input?UiStyle::Colors(m_hWnd).input:(card?UiStyle::Colors(m_hWnd).card:(section?UiStyle::Colors(m_hWnd).section:UiStyle::Colors(m_hWnd).background)));
         if(input)return static_cast<HBRUSH>(m_input.GetSafeHandle());
+        // A local visual style may place labels on a different section surface.
+        if(window && ::GetProp(window->m_hWnd,L"DuctVisualStyle")) {
+            const auto& local=UiStyle::Colors(window->m_hWnd);
+            const COLORREF surface=card?local.card:(section?local.section:local.background);
+            dc->SetBkColor(surface);::SetDCBrushColor(dc->GetSafeHdc(),surface);
+            return static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
+        }
         return static_cast<HBRUSH>((card?m_card:(section?m_section:m_background)).GetSafeHandle());
     }
 public:

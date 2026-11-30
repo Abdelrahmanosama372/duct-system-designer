@@ -14,6 +14,10 @@
 namespace {
 void* simulatedDrawing=nullptr;
 void* DrawingKeyFixture(){return simulatedDrawing;}
+std::vector<NetworkActions::Action> prototypeRequests;
+bool CapturePrototypeRequest(NetworkActions::Action action,HWND) {
+    prototypeRequests.push_back(action);return true;
+}
 int labelRefreshRequests=0;
 int propertyFinishRequests=0;
 std::optional<NetworkActions::GeometryRequest> geometryRequest;
@@ -65,12 +69,29 @@ static void Pump()
     while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE))
     {TranslateMessage(&msg);DispatchMessage(&msg);}
 }
-static void Capture(CWnd& window,LPCTSTR path)
+static void Capture(CWnd& window,LPCTSTR path,bool siblingOrder=false)
 {
     CRect r;window.GetClientRect(&r);
     CImage image;image.Create(r.Width(),r.Height(),32);
     HDC dc=image.GetDC();
-    window.SendMessage(WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND|PRF_NONCLIENT);
+    if(!siblingOrder)
+        window.SendMessage(WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND|PRF_NONCLIENT);
+    else {
+        // WM_PRINT's child traversal can paint a bottom frame over its siblings.
+        // Reproduce live HWND stacking explicitly, from the back to the front.
+        window.SendMessage(WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_ERASEBKGND|PRF_NONCLIENT);
+        HWND child=::GetWindow(window.m_hWnd,GW_CHILD);
+        if(child)child=::GetWindow(child,GW_HWNDLAST);
+        for(;child;child=::GetWindow(child,GW_HWNDPREV)) {
+            if(!(::GetWindowLongPtr(child,GWL_STYLE)&WS_VISIBLE))continue;
+            CRect rect;::GetWindowRect(child,&rect);window.ScreenToClient(&rect);
+            const int saved=::SaveDC(dc);
+            ::IntersectClipRect(dc,rect.left,rect.top,rect.right,rect.bottom);
+            ::SetViewportOrgEx(dc,rect.left,rect.top,nullptr);
+            ::SendMessage(child,WM_PRINT,reinterpret_cast<WPARAM>(dc),PRF_CLIENT|PRF_CHILDREN|PRF_ERASEBKGND|PRF_NONCLIENT);
+            ::RestoreDC(dc,saved);
+        }
+    }
     image.ReleaseDC();image.Save(path);
 }
 
@@ -167,6 +188,180 @@ public:
             registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
             if(registration.ScrollPosition()<=0)++errors;
             Capture(registration,L"registration-bottom.png");
+            {
+                registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                const auto formBefore=NetworkSession::Current().form;
+                NetworkActions::SetHandler(CapturePrototypeRequest);prototypeRequests.clear();
+                const auto visible=[&](UINT id){return (registration.GetDlgItem(id)->GetStyle()&WS_VISIBLE)!=0;};
+                const auto byText=[&](LPCTSTR text)->CWnd* {
+                    for(HWND child=::GetWindow(registration.m_hWnd,GW_CHILD);child;child=::GetWindow(child,GW_HWNDNEXT)) {
+                        CString value;::GetWindowText(child,value.GetBuffer(256),256);value.ReleaseBuffer();
+                        if(value==text)return CWnd::FromHandle(child);
+                    }
+                    return nullptr;
+                };
+                // WM_PRINT previews do not prove that live sibling HWNDs are unobscured.
+                // Check front-to-back hit order even for controls outside the viewport.
+                const auto uncovered=[&](CWnd* control) {
+                    if(!control)return false;
+                    CRect target;control->GetWindowRect(&target);const CPoint point=target.CenterPoint();
+                    for(HWND child=::GetWindow(registration.m_hWnd,GW_CHILD);child;child=::GetWindow(child,GW_HWNDNEXT)) {
+                        if(!(::GetWindowLongPtr(child,GWL_STYLE)&WS_VISIBLE))continue;
+                        CRect rect;::GetWindowRect(child,&rect);
+                        if(rect.PtInRect(point))return child==control->m_hWnd;
+                    }
+                    return false;
+                };
+                const auto click=[&](CWnd* control) {
+                    if(!control){++errors;return;}
+                    registration.SendMessage(WM_COMMAND,MAKEWPARAM(control->GetDlgCtrlID(),BN_CLICKED),
+                                             reinterpret_cast<LPARAM>(control->m_hWnd));Pump();
+                };
+                const auto below=[&](CWnd* header,LPCTSTR caption)->CWnd* {
+                    if(!header)return nullptr;
+                    CRect anchor;header->GetWindowRect(&anchor);
+                    CWnd* result=nullptr;int distance=100000;
+                    for(HWND child=::GetWindow(registration.m_hWnd,GW_CHILD);child;child=::GetWindow(child,GW_HWNDNEXT)) {
+                        CString text;::GetWindowText(child,text.GetBuffer(256),256);text.ReleaseBuffer();
+                        CRect rect;::GetWindowRect(child,&rect);
+                        if(text==caption && rect.top>=anchor.top && rect.top-anchor.top<distance) {
+                            result=CWnd::FromHandle(child);distance=rect.top-anchor.top;
+                        }
+                    }
+                    return result;
+                };
+                if(!static_cast<UiButton*>(registration.GetDlgItem(ML_SINGLE))->Selected() ||
+                    !visible(NC_TERMINAL) || visible(ML_RISERS_SELECT))++errors;
+                Capture(registration,L"network-scope.png");
+                if(byText(L"Configure") || byText(L"Close configuration"))++errors;
+                click(registration.GetDlgItem(ML_MULTI));
+                if(!static_cast<UiButton*>(registration.GetDlgItem(ML_MULTI))->Selected() ||
+                    visible(NC_TERMINAL) || visible(NC_DAMPER) || !visible(NC_ROOT) ||
+                    !visible(ML_RISERS_SELECT) || !visible(NC_METHOD))++errors;
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceSummary();if(value.Find(L"2 risers")<0 || value.Find(L"5 connections")<0)++errors;
+                if(!static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->Selected() ||
+                    !byText(L"\x25BC  Riser R-01") || byText(L"Configure") || byText(L"Close configuration"))++errors;
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_LEVELS_SELECT))->ChoiceSummary();if(value.Find(L"3 levels")<0 || value.Find(L"3 configured")<0)++errors;
+                for(UINT id:{NC_ANALYZE,NC_REGISTER,NC_REFRESH}) {
+                    if(registration.GetDlgItem(id)->IsWindowEnabled())++errors;
+                    registration.SendMessage(WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);
+                }
+                // Root keeps its existing selection request; all new selectors stay local.
+                click(registration.GetDlgItem(NC_ROOT));
+                if(prototypeRequests.size()!=1 || prototypeRequests[0]!=NetworkActions::Action::PickRoot)++errors;
+                prototypeRequests.clear();
+                auto* method=static_cast<CComboBox*>(registration.GetDlgItem(NC_METHOD));
+                method->SetCurSel(1);registration.SendMessage(WM_COMMAND,MAKEWPARAM(NC_METHOD,CBN_SELCHANGE),reinterpret_cast<LPARAM>(method->m_hWnd));
+                if(!visible(NC_VELOCITY) || visible(NC_HEAD) || NetworkSession::Current().form.sizingMethod!=formBefore.sizingMethod)++errors;
+                method->SetCurSel(0);registration.SendMessage(WM_COMMAND,MAKEWPARAM(NC_METHOD,CBN_SELCHANGE),reinterpret_cast<LPARAM>(method->m_hWnd));
+                registration.SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,420));Pump();
+                const int mainScroll=registration.ScrollPosition();
+                const auto methodPosition=[&] {CRect rect;registration.GetDlgItem(NC_METHOD)->GetWindowRect(&rect);return rect.top+registration.ScrollPosition();};
+                const int riserMethodTop=methodPosition();
+                if(!uncovered(registration.GetDlgItem(ML_RISERS_SELECT)) ||
+                    !uncovered(registration.GetDlgItem(ML_LEVELS_SELECT)))++errors;
+                Capture(registration,L"multilevel-main.png",true);
+                registration.MoveWindow(0,0,420,700);Pump();Capture(registration,L"multilevel-main-narrow.png",true);
+                {CRect a,b;registration.GetDlgItem(ML_RISERS_SELECT)->GetWindowRect(&a);registration.GetDlgItem(ML_LEVELS_SELECT)->GetWindowRect(&b);
+                 if(a.top!=b.top || b.left<=a.right || a.Height()!=b.Height() ||
+                    !uncovered(registration.GetDlgItem(ML_RISERS_SELECT)) ||
+                    !uncovered(registration.GetDlgItem(ML_LEVELS_SELECT)))++errors;}
+                registration.MoveWindow(0,0,540,700);Pump();
+                click(registration.GetDlgItem(ML_RISERS_SELECT));
+                if(!visible(ML_DETAIL_TITLE) || !visible(NC_NAME) || !visible(NC_METHOD) || !visible(ML_MULTI) ||
+                    methodPosition()!=riserMethodTop)++errors;
+                if(!byText(L"\x25BC  Riser R-01") || !byText(L"\x25BC  Riser R-02"))++errors;
+                {CRect rect;registration.GetDlgItem(ML_DETAIL_TITLE)->GetWindowRect(&rect);registration.ScreenToClient(&rect);
+                 registration.SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,registration.ScrollPosition()+rect.top-24));Pump();
+                 Capture(registration,L"multilevel-risers.png",true);
+                 registration.MoveWindow(0,0,420,700);Pump();
+                 Capture(registration,L"multilevel-risers-narrow.png",true);
+                 registration.MoveWindow(0,0,540,700);Pump();
+                 registration.SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,mainScroll));Pump();}
+                // Switching summary cards replaces only the inline editor.
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                if(byText(L"\x25BC  Riser R-01") || !byText(L"\x25BC  Ground Floor") || !visible(NC_METHOD))++errors;
+                click(registration.GetDlgItem(ML_RISERS_SELECT));
+                if(!byText(L"\x25BC  Riser R-01") || byText(L"\x25BC  Ground Floor"))++errors;
+                if(!uncovered(registration.GetDlgItem(ML_ADD_RISER)) ||
+                    !uncovered(byText(L"C-001")))++errors;
+                click(byText(L"Edit connection"));
+                registration.GetDlgItemText(ML_DETAIL_NOTICE,value);
+                if(value.Find(L"C-001")<0 || !prototypeRequests.empty())++errors;
+                click(registration.GetDlgItem(ML_ADD_RISER));
+                auto* third=byText(L"\x25BC  Riser R-03");
+                if(!third)++errors;
+                click(below(third,L"+ Add Connection"));
+                if(!byText(L"C-006") || !byText(L"Ground Floor") || byText(L"Select level...") ||
+                    byText(L"Select opening (demo)") || byText(L"Opening selected (demo)"))++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceStatus();if(value!=L"Configured")++errors;
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceSummary();if(value.Find(L"3 risers")<0 || value.Find(L"6 connections")<0)++errors;
+                if(registration.ScrollPosition()!=mainScroll || !visible(NC_METHOD))++errors;
+                click(registration.GetDlgItem(ML_RISERS_SELECT));
+                third=byText(L"\x25BC  Riser R-03");
+                if(!byText(L"C-006"))++errors; // IDs survive switching editors.
+                // The nearest Remove below this heading is its own riser action.
+                // Collapse first, expand again, then remove its connection row.
+                click(third);third=byText(L"\x25B6  Riser R-03");if(!third)++errors;
+                click(third);third=byText(L"\x25BC  Riser R-03");
+                auto* removeRiser=below(third,L"Remove");
+                CWnd* removeConnection=nullptr;
+                if(removeRiser) {
+                    CRect anchor;removeRiser->GetWindowRect(&anchor);
+                    int distance=100000;
+                    for(HWND child=::GetWindow(registration.m_hWnd,GW_CHILD);child;child=::GetWindow(child,GW_HWNDNEXT)) {
+                        CString text;::GetWindowText(child,text.GetBuffer(64),64);text.ReleaseBuffer();
+                        CRect rect;::GetWindowRect(child,&rect);
+                        if(text==L"Remove" && rect.top>anchor.top && rect.top-anchor.top<distance) {
+                            removeConnection=CWnd::FromHandle(child);distance=rect.top-anchor.top;
+                        }
+                    }
+                }
+                click(removeConnection);
+                if(byText(L"C-006") || !byText(L"C-001"))++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceStatus();if(value!=L"Incomplete")++errors;
+                click(registration.GetDlgItem(ML_RISERS_SELECT));
+                click(below(byText(L"\x25BC  Riser R-03"),L"Remove"));
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceSummary();if(value.Find(L"2 risers")<0 || value.Find(L"5 connections")<0)++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                if(!byText(L"\x25BC  Ground Floor") ||
+                    !static_cast<UiButton*>(registration.GetDlgItem(ML_LEVELS_SELECT))->Selected())++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                if(!byText(L"\x25BC  Ground Floor") || !byText(L"12 selected") ||
+                    !byText(L"18 selected") || !byText(L"15 selected"))++errors;
+                click(byText(L"Select air terminals (demo)"));click(byText(L"Select dampers (demo)"));
+                registration.GetDlgItemText(ML_DETAIL_NOTICE,value);if(value.Find(L"no drawing selection")<0)++errors;
+                {CRect rect;registration.GetDlgItem(ML_DETAIL_TITLE)->GetWindowRect(&rect);registration.ScreenToClient(&rect);
+                 registration.SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,registration.ScrollPosition()+rect.top-24));Pump();
+                 Capture(registration,L"multilevel-levels.png",true);}
+                click(byText(L"\x25BC  Ground Floor"));
+                if(!byText(L"\x25B6  Ground Floor"))++errors;
+                click(byText(L"\x25B6  Ground Floor"));
+                for(int i=0;i<12;++i) {
+                    registration.MoveWindow(0,0,i%2?540:420,i%2?700:380);
+                    registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                    registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                }
+                registration.MoveWindow(0,0,540,700);
+                if(!prototypeRequests.empty() || !NetworkSession::Drafts().empty() ||
+                    NetworkSession::Current().form.sizingMethod!=formBefore.sizingMethod ||
+                    NetworkSession::Current().form.name!=formBefore.name)++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));
+                click(registration.GetDlgItem(ML_SINGLE));
+                if(!visible(NC_TERMINAL) || !visible(NC_DAMPER) || visible(ML_RISERS_SELECT))++errors;
+                registration.GetDlgItemText(NC_INCREMENT,value);if(value!=formBefore.increment)++errors;
+                registration.GetDlgItemText(NC_MATERIAL,value);if(value!=formBefore.material)++errors;
+                click(registration.GetDlgItem(ML_MULTI));click(registration.GetDlgItem(ML_RISERS_SELECT));
+                if(!byText(L"\x25BC  Riser R-01") || byText(L"\x25BC  Riser R-03"))++errors;
+                click(registration.GetDlgItem(ML_LEVELS_SELECT));click(registration.GetDlgItem(ML_SINGLE));
+                registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                NetworkActions::SetHandler(nullptr);
+                fwprintf(log,L"Multi-level UI: default scope, native cards, mock riser/connection add/remove with retained IDs and read-only levels, expandable levels, side-by-side selectors, default/shared editor, same-card stability and scroll retention, shared field retention, 12 resize/scroll cycles, root request and prototype domain/action isolation. Errors: %d\n",errors);
+            }
             // Explicit fixtures for card/search/report checks; product startup remains empty.
             for(int i=0;i<3;++i)
             {

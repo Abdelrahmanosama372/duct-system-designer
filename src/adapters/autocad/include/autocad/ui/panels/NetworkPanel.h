@@ -4,6 +4,7 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
+#include "autocad/ui/panels/NetworkMultiLevelUi.h"
 #include <array>
 #include <cmath>
 #include <cwchar>
@@ -27,6 +28,8 @@ void EditNetworkDraft(size_t index);
 class NetworkRegistrationPage : public ScrollPage
 {
     bool m_loading = true;
+    NetworkMultiLevelUi m_multiUi;
+    std::uint64_t m_demoSession=0;
     CEdit* m_name = nullptr;
     CComboBox *m_system = nullptr, *m_method = nullptr, *m_material = nullptr;
     CComboBox *m_min = nullptr, *m_max = nullptr, *m_increment = nullptr;
@@ -63,14 +66,20 @@ class NetworkRegistrationPage : public ScrollPage
         GetDlgItem(NC_ROOT)->EnableWindow(!session.busy);
         for(UINT id:{NC_TERMINAL,NC_DAMPER,NC_REFRESH,NC_ANALYZE})GetDlgItem(id)->EnableWindow(root && !session.busy);
         GetDlgItem(NC_NEW)->EnableWindow(!session.busy);
-        GetDlgItem(NC_REGISTER)->EnableWindow(NetworkSession::CanRegister());
+        if(m_multiUi.Multi()) {
+            for(UINT id:{NC_ANALYZE,NC_REGISTER,NC_REFRESH})GetDlgItem(id)->EnableWindow(FALSE);
+        } else GetDlgItem(NC_REGISTER)->EnableWindow(NetworkSession::CanRegister());
+        for(UINT id:{ML_SINGLE,ML_MULTI})if(auto* control=GetDlgItem(id))control->EnableWindow(!session.busy);
+        SetDlgItemText(NC_NOTICE,m_multiUi.Multi()?
+            L"Multi-Level is a UI prototype. Riser and level data are mock; analysis, registration and drawing updates are unavailable.":
+            L"Analyze the network after edits, then register when analysis passes.");
         m_name->SetReadOnly(session.editing_network_id.has_value());
     }
     void UpdateMethod()
     {
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
         for(UINT id:{NC_HEAD_LABEL,NC_HEAD})GetDlgItem(id)->ShowWindow(friction?SW_SHOW:SW_HIDE);
-        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(friction?SW_HIDE:SW_SHOW);
+        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(!friction?SW_SHOW:SW_HIDE);
         Relayout();
     }
     CEdit& NumberEdit(UINT id,LPCTSTR value)
@@ -121,36 +130,94 @@ protected:
     int ExtraSectionGap(int gap) const override{return gap>0 && gap<=64?12-gap:0;}
     void LayoutContent() override
     {
-        Sections({{110,254},{260,448},{454,644},{656,888},{894,1084},{1220,1478}});
+        const auto place=[&](CWnd& control,int x,int y,int width,int height){Place(control,x,y,width,height);};
         const int w=PageWidth(),margin=28,field=244,full=w-56;
+        const bool multi=m_multiUi.Multi();
+        const int scopeExtra=NetworkMultiLevelUi::ScopeCardHeight-100;
+        const int configEnd=410+scopeExtra;
+        const int definition=configEnd+12,definitionEnd=definition+(multi?100:188);
+        const int multiTop=definitionEnd+12;
+        const int summaryHeight=m_multiUi.SummaryHeight()+
+            (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
+        const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
+        const int parameters=sizing+202,material=parameters+244;
+        const int visualization=material+326;
+        if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
+            {sizing,sizing+190},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
+        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+190},
+            {parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
         auto heading=[&](UINT id,int y){Place(id,margin,y,full,28);};
-        auto row=[&](UINT label,UINT control,int y,bool combo=false)
-        {
+        auto row=[&](UINT label,UINT control,int y,bool combo=false) {
             Place(label,margin,y+6,field-margin-12,24);
             Place(control,field,y,w-field-margin,combo?240:34);
         };
         Place(NC_TITLE,margin,20,full,44);Place(NC_SUBTITLE,margin,76,full,24);
-        heading(NC_CONFIG,122);
-        row(NC_NAME_LABEL,NC_NAME,164);row(NC_SYSTEM_LABEL,NC_SYSTEM,208,true);
-        heading(NC_DEFINITION,272);
-        row(NC_ROOT_LABEL,NC_ROOT,314);row(NC_TERMINAL_LABEL,NC_TERMINAL,358);row(NC_DAMPER_LABEL,NC_DAMPER,402);
-        heading(NC_SIZING,466);
-        Place(NC_METHOD_LABEL,margin,508,full,24);Place(NC_METHOD,margin,540,full,240);
-        row(NC_HEAD_LABEL,NC_HEAD,598);row(NC_VELOCITY_LABEL,NC_VELOCITY,598);
-        heading(NC_PARAMETERS,668);
-        row(NC_INCREMENT_LABEL,NC_INCREMENT,710,true);row(NC_MIN_LABEL,NC_MIN,754,true);
-        row(NC_MAX_LABEL,NC_MAX,798,true);row(NC_ASPECT_LABEL,NC_ASPECT,842);
-        heading(NC_MATERIAL_SECTION,906);
-        Place(NC_MATERIAL_LABEL,margin,948,full,24);Place(NC_MATERIAL,margin,980,full,240);
-        row(NC_ROUGHNESS_LABEL,NC_ROUGHNESS,1038);
+        heading(NC_CONFIG,122);m_multiUi.LayoutScope(place,w,164);
+        row(NC_NAME_LABEL,NC_NAME,320+scopeExtra);row(NC_SYSTEM_LABEL,NC_SYSTEM,364+scopeExtra,true);
+        heading(NC_DEFINITION,definition+12);
+        row(NC_ROOT_LABEL,NC_ROOT,definition+54);
+        if(!multi) {
+            row(NC_TERMINAL_LABEL,NC_TERMINAL,definition+98);
+            row(NC_DAMPER_LABEL,NC_DAMPER,definition+142);
+        } else {
+            m_multiUi.LayoutSummary(place,w,multiTop+12);
+            if(m_multiUi.CurrentView()!=NetworkMultiLevelUi::View::Main) {
+                const int detailTop=multiTop+m_multiUi.SummaryHeight();
+                const auto detailPlace=[&](CWnd& control,int x,int y,int width,int height) {
+                    Place(control,x,detailTop+y,width,height);
+                };
+                m_multiUi.LayoutDetails(detailPlace,w);
+            }
+        }
+        heading(NC_SIZING,sizing+12);
+        Place(NC_METHOD_LABEL,margin,sizing+54,full,24);Place(NC_METHOD,margin,sizing+86,full,240);
+        row(NC_HEAD_LABEL,NC_HEAD,sizing+144);row(NC_VELOCITY_LABEL,NC_VELOCITY,sizing+144);
+        heading(NC_PARAMETERS,parameters+12);
+        row(NC_INCREMENT_LABEL,NC_INCREMENT,parameters+54,true);row(NC_MIN_LABEL,NC_MIN,parameters+98,true);
+        row(NC_MAX_LABEL,NC_MAX,parameters+142,true);row(NC_ASPECT_LABEL,NC_ASPECT,parameters+186);
+        heading(NC_MATERIAL_SECTION,material+12);
+        Place(NC_MATERIAL_LABEL,margin,material+54,full,24);Place(NC_MATERIAL,margin,material+86,full,240);
+        row(NC_ROUGHNESS_LABEL,NC_ROUGHNESS,material+144);
         const int half=(full-12)/2;
-        Place(NC_ANALYZE,margin,1114,half,36);Place(NC_REGISTER,margin+half+12,1114,half,36);
-        Place(NC_NEW,margin,1162,full,32);
-        heading(NC_VISUALIZATION,1232);
-        Place(NC_SEGMENTS,margin,1274,full,28);Place(NC_FLOW,margin,1310,full,28);
-        Place(NC_BOD,margin,1346,full,28);Place(NC_DIMENSIONS,margin,1382,full,28);
-        Place(NC_REFRESH,margin,1430,full,36);
-        Place(NC_STATUS,margin,1486,full,44);Place(NC_NOTICE,margin,1546,full,44);
+        Place(NC_ANALYZE,margin,material+220,half,36);Place(NC_REGISTER,margin+half+12,material+220,half,36);
+        Place(NC_NEW,margin,material+268,full,32);
+        heading(NC_VISUALIZATION,visualization+12);
+        Place(NC_SEGMENTS,margin,visualization+54,full,28);Place(NC_FLOW,margin,visualization+90,full,28);
+        Place(NC_BOD,margin,visualization+126,full,28);Place(NC_DIMENSIONS,margin,visualization+162,full,28);
+        Place(NC_REFRESH,margin,visualization+210,full,36);
+        Place(NC_STATUS,margin,visualization+266,full,44);Place(NC_NOTICE,margin,visualization+326,full,66);
+        m_contentHeight=visualization+414;
+    }
+    void ShowRegistrationControls()
+    {
+        for(auto& control:m_controls)control->ShowWindow(SW_SHOW);
+        m_multiUi.ShowMain(true);
+        for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL,NC_DAMPER_LABEL,NC_DAMPER})
+            GetDlgItem(id)->ShowWindow(!m_multiUi.Multi()?SW_SHOW:SW_HIDE);
+        const UINT sections[]={NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
+        for(int i=0;i<4;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
+    }
+    void HandlePrototypeCommand(UINT id,UINT code)
+    {
+        const auto previous=m_multiUi.CurrentView();
+        const auto change=m_multiUi.Handle(id,code);
+        if(change==NetworkMultiLevelUi::Change::None)return;
+        if(change==NetworkMultiLevelUi::Change::Navigation) {
+            for(auto& control:m_controls)
+                if(control->IsKindOf(RUNTIME_CLASS(CComboBox)))static_cast<CComboBox*>(control.get())->ShowDropDown(FALSE);
+        }
+        m_loading=true;
+        ShowRegistrationControls();
+        m_presentationReady=false;
+        UpdateMethod();UpdateSelectionState();
+        m_loading=false;
+        if(change==NetworkMultiLevelUi::Change::Scope && !m_multiUi.Multi())
+            NetworkSession::UpdateForm(Read());
+        if(change==NetworkMultiLevelUi::Change::Navigation) {
+            const auto expanded=m_multiUi.CurrentView();
+            const auto focus=expanded==NetworkMultiLevelUi::View::Main?previous:expanded;
+            GetDlgItem(focus==NetworkMultiLevelUi::View::Risers?ML_RISERS_SELECT:ML_LEVELS_SELECT)->SetFocus();
+        }
     }
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
@@ -206,14 +273,26 @@ protected:
         for(int i=0;i<6;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+1);
         static_cast<UiEdit*>(m_name)->SetPlaceholder(L"Enter network name");
         UiStyle::TextColor(*GetDlgItem(NC_NOTICE),UiStyle::ProjectReferenceStyle.muted);
-        m_contentHeight=1612;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
+        m_multiUi.Create(*this,m_font,m_sectionFont,m_title,m_buttonFont);
+        m_demoSession=DuctUi::Session().identity;
+        m_contentHeight=1780;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
         NetworkSession::Attach(m_hWnd);return 0;
     }
     BOOL OnCommand(WPARAM wp, LPARAM lp) override
     {
         if(m_loading)return ScrollPage::OnCommand(wp,lp);
         const UINT id=LOWORD(wp), code=HIWORD(wp);
+        if(id>=ML_SCOPE_LABEL){HandlePrototypeCommand(id,code);return TRUE;}
         if(id==NC_METHOD && code==CBN_SELCHANGE)UpdateMethod();
+        if(m_multiUi.Multi() && id!=NC_NEW) {
+            if(code==BN_CLICKED && id==NC_ROOT) {
+                NetworkActions::Request(NetworkActions::Action::PickRoot,m_hWnd);
+                UpdateSelectionState();Status(NetworkSession::Current().message);
+            } else if(code==BN_CLICKED && (id==NC_ANALYZE || id==NC_REGISTER || id==NC_REFRESH))
+                Status(L"Multi-Level is a UI prototype. Switch to Single-Level for analysis and registration.");
+            // Shared form controls retain edits, but prototype edits never reach the domain or DWG.
+            return TRUE;
+        }
         if (code==BN_CLICKED)
         {
             if (id==NC_REGISTER)
@@ -265,6 +344,7 @@ public:
     {
         if(index>=NetworkSession::Drafts().size())return;
         try {
+            m_multiUi.Reset();ShowRegistrationControls();m_presentationReady=false;
             NetworkSession::EditRegistered(index);
             LoadForm(NetworkSession::Current().form);
         } catch(const std::exception& error) { Status(CString(error.what())); }
@@ -289,13 +369,20 @@ public:
     void NewDraft()
     {
         if(NetworkSession::Current().busy)return;
+        m_multiUi.Reset();ShowRegistrationControls();m_presentationReady=false;
         NetworkSession::ResetDraft();
         LoadForm(NetworkSession::Current().form);m_name->SetFocus();
     }
     afx_msg void OnDestroy() { NetworkSession::Detach(m_hWnd);ScrollPage::OnDestroy(); }
     afx_msg LRESULT OnNetworkUpdated(WPARAM changed,LPARAM)
     {
-        if(changed)LoadForm(NetworkSession::Current().form);
+        if(changed) {
+            if(m_demoSession!=DuctUi::Session().identity) {
+                m_demoSession=DuctUi::Session().identity;
+                m_multiUi.Reset();ShowRegistrationControls();m_presentationReady=false;
+            }
+            LoadForm(NetworkSession::Current().form);
+        }
         UpdateSelectionState();Status(NetworkSession::Current().message);return 0;
     }
     DECLARE_MESSAGE_MAP()

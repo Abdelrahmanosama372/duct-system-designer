@@ -30,11 +30,21 @@ std::wstring IconAssetPath(const wchar_t* name)
 }
 void UiButton::SetIcon(Icon icon)
 {
-    if(icon==m_icon && (m_iconImage || (icon!=Icon::Eye && icon!=Icon::EyeOff)))return;
+    const wchar_t* asset=nullptr;
+    switch(icon) {
+    case Icon::Eye: asset=L"eye.png";break;
+    case Icon::EyeOff: asset=L"eye-off.png";break;
+    case Icon::SingleLevel: asset=L"scope-single-level.png";break;
+    case Icon::MultiLevel: asset=L"scope-multi-level.png";break;
+    case Icon::Risers: asset=L"risers.png";break;
+    case Icon::Delete: asset=L"delete.png";break;
+    case Icon::Edit: asset=L"edit.png";break;
+    default: break;
+    }
+    if(icon==m_icon && (m_iconImage || !asset))return;
     m_icon=icon;m_iconImage.reset();
-    if(icon==Icon::Eye || icon==Icon::EyeOff)
-    {
-        const auto path=IconAssetPath(icon==Icon::Eye?L"eye.png":L"eye-off.png");
+    if(asset) {
+        const auto path=IconAssetPath(asset);
         auto image=std::make_unique<Gdiplus::Bitmap>(path.c_str());
         if(image->GetLastStatus()==Gdiplus::Ok)m_iconImage=std::move(image);
     }
@@ -62,7 +72,51 @@ void UiButton::PaintIcon(CDC& dc,const CRect& rect,COLORREF ink)
         {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,1,0},
         {GetRValue(ink)/255.f,GetGValue(ink)/255.f,GetBValue(ink)/255.f,0,1}}};
     Gdiplus::ImageAttributes attributes;attributes.SetColorMatrix(&tint);
-    const int size=px(18);
+    const int size=px(m_icon==Icon::SingleLevel || m_icon==Icon::MultiLevel || m_icon==Icon::Risers?24:18);
     graphics.DrawImage(m_iconImage.get(),Gdiplus::Rect(x-size/2,y-size/2,size,size),0,0,
                        m_iconImage->GetWidth(),m_iconImage->GetHeight(),Gdiplus::UnitPixel,&attributes);
+}
+
+void UiButton::PaintChoice(CDC& dc,const CRect& bounds,COLORREF surface)
+{
+    const auto& colors=UiStyle::Colors(m_hWnd);
+    const bool enabled=IsWindowEnabled()!=FALSE,focus=(GetState()&BST_FOCUS)!=0;
+    auto px=[this](int value){return UiStyle::Px(m_hWnd,value);};
+    COLORREF fill=m_selected?UiStyle::Blend(colors.panel,colors.accent,6):colors.panel;
+    if(enabled && m_hover && !m_selected)fill=UiStyle::Blend(fill,colors.accent,8);
+    if(enabled && (GetState()&BST_PUSHED))fill=UiStyle::Blend(fill,colors.input,18);
+    dc.FillSolidRect(bounds,surface);
+    UiStyle::Rounded(dc,bounds,fill,(m_selected||focus)?colors.accent:colors.border,px(12));
+    const int left=bounds.left+px(14),right=bounds.right-px(14);
+    const COLORREF accent=enabled?colors.accent:colors.disabled;
+    PaintIcon(dc,CRect(left,bounds.top+px(14),left+px(24),bounds.top+px(38)),
+              m_selected?accent:(enabled?colors.text:colors.disabled));
+    CRect title(left,bounds.top+px(46),right,bounds.top+px(70));
+    CString caption;GetWindowText(caption);
+    dc.SetTextColor(enabled?colors.bright:colors.disabled);
+    dc.DrawText(caption,title,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+    if(!m_descriptionFont.GetSafeHandle()) {
+        LOGFONT font{};GetFont()->GetLogFont(&font);font.lfWeight=FW_NORMAL;
+        lstrcpyn(font.lfFaceName,Fonts::Face(FW_NORMAL),LF_FACESIZE);
+        m_descriptionFont.CreateFontIndirect(&font);
+    }
+    auto* oldFont=dc.SelectObject(&m_descriptionFont);
+    if(!m_choiceStatus.IsEmpty()) {
+        const COLORREF ink=!enabled?colors.disabled:UiStyle::ConfigurationStatusInk(colors,m_choiceStatus);
+        const int width=dc.GetTextExtent(m_choiceStatus).cx+px(16);
+        CRect badge(right-width,bounds.top+px(14),right,bounds.top+px(38));
+        const auto badgeFill=UiStyle::Blend(fill,ink,12);
+        UiStyle::Rounded(dc,badge,badgeFill,badgeFill,px(12));dc.SetTextColor(ink);
+        dc.DrawText(m_choiceStatus,badge,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+    }
+    CRect description(left,bounds.top+px(78),right,
+                      m_choiceStatus.IsEmpty()?bounds.bottom-px(12):bounds.top+px(136));
+    dc.SetTextColor(enabled?colors.muted:colors.disabled);
+    dc.DrawText(m_choiceDescription,description,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
+    dc.SelectObject(oldFont);
+    if(!m_choiceStatus.IsEmpty()) {
+        CRect summary(left,bounds.top+px(148),right,bounds.bottom-px(12));
+        dc.SetTextColor(enabled?colors.bright:colors.disabled);
+        dc.DrawText(m_choiceSummary,summary,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
+    }
 }
