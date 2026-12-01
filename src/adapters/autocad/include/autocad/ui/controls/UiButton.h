@@ -23,7 +23,9 @@ private:
     {
         CRect rect;GetClientRect(&rect);
         const COLORREF surface=UiStyle::ControlSurface(m_hWnd,m_surface);
-        const bool checkbox=(GetStyle()&BS_TYPEMASK)==BS_AUTOCHECKBOX;
+        const auto type=GetStyle()&BS_TYPEMASK;
+        const bool radio=type==BS_AUTORADIOBUTTON;
+        const bool checkbox=type==BS_AUTOCHECKBOX;
         const bool down=(GetState()&BST_PUSHED)!=0;
         const bool focus=(GetState()&BST_FOCUS)!=0;
         CString text;GetWindowText(text);
@@ -41,13 +43,17 @@ private:
         dc.SetBkMode(TRANSPARENT);
         if(!m_choiceDescription.IsEmpty())
             PaintChoice(dc,rect,surface);
-        else if(checkbox)
+        else if(checkbox || radio)
         {
             dc.FillSolidRect(rect,surface);
             const int side=UiStyle::Px(m_hWnd,15);
             CRect box(rect.left+1,rect.CenterPoint().y-side/2,rect.left+side+1,rect.CenterPoint().y+(side+1)/2);
-            UiStyle::Rounded(dc,box,UiStyle::Colors(m_hWnd).input,m_hover||focus?UiStyle::Colors(m_hWnd).accent:UiStyle::Colors(m_hWnd).border,UiStyle::Px(m_hWnd,3));
-            if(GetCheck()==BST_CHECKED)
+            UiStyle::Rounded(dc,box,UiStyle::Colors(m_hWnd).input,m_hover||focus?UiStyle::Colors(m_hWnd).accent:UiStyle::Colors(m_hWnd).border,UiStyle::Px(m_hWnd,radio?8:3));
+            if(radio && GetCheck()==BST_CHECKED) {
+                CRect dot=box;dot.DeflateRect(UiStyle::Px(m_hWnd,4),UiStyle::Px(m_hWnd,4));
+                UiStyle::Rounded(dc,dot,UiStyle::Colors(m_hWnd).accent,UiStyle::Colors(m_hWnd).accent,UiStyle::Px(m_hWnd,4));
+            }
+            else if(!radio && GetCheck()==BST_CHECKED)
             {
                 CPen pen(PS_SOLID,max(1,UiStyle::Px(m_hWnd,2)),UiStyle::Colors(m_hWnd).accent);
                 CPen* old=dc.SelectObject(&pen);

@@ -666,7 +666,63 @@ public:
                     auto* tabs=static_cast<CTabCtrl*>(content.GetDlgItem(6501));
                     CWnd* geometry=content.GetDlgItem(6601);CWnd* annotations=content.GetDlgItem(6602);
                     auto change=[&](int index){tabs->SetCurSel(index);NMHDR note={tabs->m_hWnd,6501,TCN_SELCHANGE};content.SendMessage(WM_NOTIFY,6501,reinterpret_cast<LPARAM>(&note));Pump();};
-                    if(tabs->GetItemCount()!=2)++errors;
+                    if(tabs->GetItemCount()!=3)++errors;
+                    const auto tabText=[&](int index) {wchar_t name[64]{};TCITEM item{};item.mask=TCIF_TEXT;
+                        item.pszText=name;item.cchTextMax=64;tabs->GetItem(index,&item);return CString(name);};
+                    if(tabText(0)!=L"2D Geometry" || tabText(1)!=L"3D Geometry" || tabText(2)!=L"Annotations")++errors;
+                    {
+                        auto* model=content.GetDlgItem(6603);
+                        const auto shown=[&](UINT id){return (model->GetDlgItem(id)->GetStyle()&WS_VISIBLE)!=0;};
+                        const auto press=[&](UINT id){model->SendDlgItemMessage(id,BM_CLICK);Pump();};
+                        geometryRequest.reset();annotationRequest.reset();prototypeRequests.clear();
+                        NetworkActions::SetHandler(CapturePrototypeRequest);
+                        const auto draftCount=NetworkSession::Drafts().size();
+                        change(1);
+                        if(model->IsDlgButtonChecked(D3_ALL_SYSTEMS)!=BST_CHECKED || shown(D3_NETWORK) || shown(D3_NETWORK_LABEL))++errors;
+                        const UINT parts[]={D3_DUCTS,D3_FITTINGS,D3_TERMINALS,D3_DAMPERS};
+                        for(UINT id:parts)if(model->IsDlgButtonChecked(id)!=BST_CHECKED)++errors;
+                        auto* mockNetworks=static_cast<CComboBox*>(model->GetDlgItem(D3_NETWORK));
+                        if(mockNetworks->GetCount()!=3 ||
+                            static_cast<UiButton*>(model->GetDlgItem(D3_GENERATE))->Role()!=UiStyle::ButtonRole::Generation)++errors;
+                        Capture(content,L"drawing-3d-all.png");
+                        CRect contentBefore;model->GetDlgItem(D3_CONTENT_SECTION)->GetWindowRect(&contentBefore);
+                        press(D3_INDIVIDUAL);
+                        CRect contentAfter;model->GetDlgItem(D3_CONTENT_SECTION)->GetWindowRect(&contentAfter);
+                        if(!shown(D3_NETWORK) || !shown(D3_NETWORK_LABEL) ||
+                            model->IsDlgButtonChecked(D3_ALL_SYSTEMS)!=BST_UNCHECKED || contentAfter.top<=contentBefore.top)++errors;
+                        mockNetworks->SetCurSel(1);
+                        model->SendMessage(WM_COMMAND,MAKEWPARAM(D3_NETWORK,CBN_SELCHANGE),reinterpret_cast<LPARAM>(mockNetworks->m_hWnd));
+                        Capture(content,L"drawing-3d-individual.png");
+                        press(D3_ALL_SYSTEMS);
+                        if(shown(D3_NETWORK) || shown(D3_NETWORK_LABEL) || mockNetworks->GetCurSel()!=1)++errors;
+                        press(D3_GENERATE);model->GetDlgItemText(D3_STATUS_DETAIL,value);
+                        if(value.Find(L"3 systems")<0 || value.Find(L"UI preview")<0)++errors;
+                        press(D3_INDIVIDUAL);press(D3_GENERATE);model->GetDlgItemText(D3_STATUS_DETAIL,value);
+                        if(value.Find(L"Return Network 01")<0)++errors;
+                        for(UINT id:parts)press(id);
+                        if(model->GetDlgItem(D3_GENERATE)->IsWindowEnabled())++errors;
+                        model->SendMessage(WM_COMMAND,MAKEWPARAM(D3_GENERATE,BN_CLICKED),0);
+                        model->GetDlgItemText(D3_STATUS_DETAIL,value);if(value.Find(L"at least one")<0)++errors;
+                        press(D3_DUCTS);press(D3_GENERATE);
+                        model->GetDlgItemText(D3_STATUS_DETAIL,value);
+                        if(value.Find(L"Ducts")<0 || value.Find(L"Fittings")>=0 || value.Find(L"Dampers")>=0)++errors;
+                        change(0);change(2);change(1);
+                        if(mockNetworks->GetCurSel()!=1 || model->IsDlgButtonChecked(D3_DUCTS)!=BST_CHECKED ||
+                            model->IsDlgButtonChecked(D3_FITTINGS)!=BST_UNCHECKED || !shown(D3_NETWORK))++errors;
+                        for(int i=0;i<12;++i) {
+                            content.MoveWindow(0,0,i%2?540:420,i%2?940:380);
+                            model->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                            model->SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                        }
+                        content.MoveWindow(0,0,420,740);model->SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                        Capture(content,L"drawing-3d-narrow.png");
+                        model->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"drawing-3d-status.png");
+                        if(mockNetworks->GetCurSel()!=1 || geometryRequest || annotationRequest || !prototypeRequests.empty() ||
+                            NetworkSession::Drafts().size()!=draftCount)++errors;
+                        NetworkActions::SetHandler(nullptr);
+                        content.MoveWindow(0,0,540,1000);change(0);
+                        fwprintf(log,L"3D Geometry UI: scope radios, conditional/retained mock network, content validation, preview status, tab retention, 12 resize/scroll cycles and no drawing actions. Errors: %d\n",errors);
+                    }
 
                     auto* generate=static_cast<UiButton*>(geometry->GetDlgItem(DG_GENERATE));
                     auto* remove=static_cast<UiButton*>(geometry->GetDlgItem(DG_REMOVE));
@@ -724,7 +780,7 @@ public:
                     geometry->GetDlgItemText(DG_ELBOW,value);if(value!=L"1.5")++errors;
                     geometry->SendMessage(WM_VSCROLL,SB_TOP);Pump();Capture(content,L"drawing-geometry-top.png");
                     geometry->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"drawing-geometry-bottom.png");
-                    change(1);annotations->GetDlgItemText(DG_NETWORK,value);if(value!=L"Return Network 01")++errors;
+                    change(2);annotations->GetDlgItemText(DG_NETWORK,value);if(value!=L"Return Network 01")++errors;
                     for(UINT id:{DG_DIM,DG_FLOW,DG_BOD})if(annotations->IsDlgButtonChecked(id)!=BST_CHECKED)++errors;
                     for(UINT id:{DG_DIM,DG_FLOW,DG_BOD})annotations->SendDlgItemMessage(id,BM_CLICK);
                     annotations->SendDlgItemMessage(DG_GENERATE,BM_CLICK);Pump();
@@ -748,7 +804,7 @@ public:
                     if(!annotationRequest || !annotationRequest->remove || annotationRequest->network_id!="NET-002")++errors;
                     annotations->SendMessage(WM_VSCROLL,SB_TOP);Pump();Capture(content,L"drawing-annotations-top.png");
                     annotations->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"drawing-annotations-bottom.png");
-                    for(int i=0;i<12;++i){content.MoveWindow(0,0,i%2?540:460,i%2?740:340);change(i%2);content.GetDlgItem(6601+i%2)->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();content.GetDlgItem(6601+i%2)->SendMessage(WM_VSCROLL,SB_TOP);Pump();}
+                    for(int i=0;i<12;++i){content.MoveWindow(0,0,i%2?540:460,i%2?740:340);change(i%2?2:0);content.GetDlgItem(6601+i%2)->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();content.GetDlgItem(6601+i%2)->SendMessage(WM_VSCROLL,SB_TOP);Pump();}
                     change(0);geometry->GetDlgItemText(DG_REDUCER,value);if(value!=L"350")++errors;
                     geometry->SendDlgItemMessage(DG_REMOVE,BM_CLICK);Pump();
                     if(!geometryRequest || !geometryRequest->remove || geometryRequest->network_id!="NET-002")++errors;

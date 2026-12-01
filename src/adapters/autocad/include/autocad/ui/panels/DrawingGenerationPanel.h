@@ -1,5 +1,6 @@
 #pragma once
 #include "autocad/ui/layout/TabbedContent.h"
+#include "autocad/ui/panels/Drawing3DGeometryPage.h"
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/ApplicationSession.h"
@@ -150,7 +151,7 @@ protected:
         UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
         if(ScrollPage::OnCreate(cs)==-1)return -1;
         ReferenceTypography();
-        Label(m_annotations?L"Annotations":L"Geometry",DG_TITLE,true).SetFont(&m_title);
+        Label(m_annotations?L"Annotations":L"2D Geometry",DG_TITLE,true).SetFont(&m_title);
         static_cast<UiHeading*>(GetDlgItem(DG_TITLE))->SetPlainTitle();
         Label(m_annotations?L"Choose annotation content, appearance and placement.":L"Configure duct geometry, fittings and output layers.",DG_SUBTITLE);
         UiStyle::TextColor(*GetDlgItem(DG_SUBTITLE),UiStyle::ProjectReferenceStyle.muted);
@@ -311,14 +312,15 @@ public:
 class DrawingGenerationContent : public TabbedContent
 {
     DrawingGenerationPage m_geometry{false},m_annotations{true};
+    Drawing3DGeometryPage m_geometry3D;
 protected:
-    void PageActivated(int index) override{if(index==0)m_geometry.RefreshNetworks();else m_annotations.RefreshNetworks();}
+    void PageActivated(int index) override{if(index==0)m_geometry.RefreshNetworks();else if(index==2)m_annotations.RefreshNetworks();}
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
         if(CWnd::OnCreate(cs)==-1)return -1;
         if(!CreateHeader(L"Drawing Generation",L"DRAWING OUTPUT",6500,6501,6499))return -1;
-        if(!m_geometry.CreatePage(this,6601) || !m_annotations.CreatePage(this,6602))return -1;
-        AttachPages({&m_geometry,&m_annotations},{L"Geometry",L"Annotations"});return 0;
+        if(!m_geometry.CreatePage(this,6601) || !m_annotations.CreatePage(this,6602) || !m_geometry3D.CreatePage(this,6603))return -1;
+        AttachPages({&m_geometry,&m_geometry3D,&m_annotations},{L"2D Geometry",L"3D Geometry",L"Annotations"});return 0;
     }
 public:
     BOOL CreateView(CWnd* parent,UINT id){return TabbedContent::CreateView(parent,id,L"Drawing Generation");}
