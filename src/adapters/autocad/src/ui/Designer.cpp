@@ -6,9 +6,9 @@ namespace {
 void DuctLog(const wchar_t* message){OutputDebugStringW(message);OutputDebugStringW(L"\n");}
 static CAdUiPaletteSet* gPaletteSet=nullptr;
 using Factory=std::unique_ptr<CAdUiPalette>(*)();
-constexpr std::array<Factory,5> factories={MakeProjectInformationPanel,MakeNetworkPanel,MakePropertiesPanel,MakeDrawingGenerationPanel,MakeReportsPanel};
-constexpr std::array<const wchar_t*,5> titles={L"Project Information",L"Network",L"Properties",L"Drawing Generation",L"BOQ & Reports"};
-std::array<std::unique_ptr<CAdUiPalette>,5> pages;
+constexpr std::array<Factory,6> factories={MakeProjectInformationPanel,MakeNetworkPanel,MakePropertiesPanel,MakeDrawingGenerationPanel,MakeAnalysisPanel,MakeReportsPanel};
+constexpr std::array<const wchar_t*,6> titles={L"Project Information",L"Network",L"Properties",L"Drawing Generation",L"Analysis",L"BOQ & Reports"};
+std::array<std::unique_ptr<CAdUiPalette>,6> pages;
 bool CreatePanel(DuctUi::Panel id)
 {
     const auto index=static_cast<size_t>(id);
@@ -87,6 +87,8 @@ static bool CreateDesignerPalette()
         goto failure;
     if (!CreatePanel(DuctUi::Panel::DrawingGeneration))
         goto failure;
+    if (!CreatePanel(DuctUi::Panel::Analysis))
+        goto failure;
     if (!CreatePanel(DuctUi::Panel::Reports))
         goto failure;
 
@@ -139,6 +141,7 @@ failure:
 
     DestroyPanel(DuctUi::Panel::ProjectInformation);
     DestroyPanel(DuctUi::Panel::Reports);
+    DestroyPanel(DuctUi::Panel::Analysis);
     DestroyPanel(DuctUi::Panel::DrawingGeneration);
     DestroyPanel(DuctUi::Panel::Properties);
     DestroyPanel(DuctUi::Panel::Network);
@@ -224,6 +227,7 @@ static void DestroyDesignerPalette()
     DuctLog(L"Destroying palette");
     DestroyPanel(DuctUi::Panel::ProjectInformation);
     DestroyPanel(DuctUi::Panel::Reports);
+    DestroyPanel(DuctUi::Panel::Analysis);
     DestroyPanel(DuctUi::Panel::DrawingGeneration);
     DestroyPanel(DuctUi::Panel::Properties);
     DestroyPanel(DuctUi::Panel::Network);

@@ -6,5 +6,6 @@ std::unique_ptr<CAdUiPalette> MakePropertiesPanel();
 std::unique_ptr<CAdUiPalette> MakeReportsPanel();
 std::unique_ptr<CAdUiPalette> MakeProjectInformationPanel();
 std::unique_ptr<CAdUiPalette> MakeDrawingGenerationPanel();
+std::unique_ptr<CAdUiPalette> MakeAnalysisPanel();
 void DisconnectNetworkPanel();
 void ResetProjectInformationState();

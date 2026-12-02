@@ -8,6 +8,7 @@
 #include "autocad/ui/panels/PropertiesPanel.h"
 #include <stdexcept>
 #include "autocad/ui/panels/DrawingGenerationPanel.h"
+#include "autocad/ui/panels/AnalysisPanel.h"
 #include "autocad/ui/panels/ReportsPanel.h"
 #include "autocad/ui/panels/ProjectInformationPanel.h"
 
@@ -817,6 +818,79 @@ public:
                 fwprintf(log,L"Drawing Generation: tabs, network synchronization, defaults, validation, geometry requests, retained edits and resize/scroll cycles. Errors: %d\n",errors);
             }
 
+
+            {
+                AnalysisContent content;
+                NetworkActions::SetHandler(CapturePrototypeRequest);prototypeRequests.clear();
+                NetworkActions::SetGeometryHandler(CaptureGeometry);geometryRequest.reset();
+                NetworkActions::SetAnnotationHandler(CaptureAnnotations);annotationRequest.reset();
+                NetworkActions::SetVisibilityHandler(CaptureVisibility);visibilityRequest.reset();
+                const auto draftCount=NetworkSession::Drafts().size();
+                if(!content.CreateView(&frame,180))++errors;
+                else {
+                    content.MoveWindow(0,0,540,1000);content.ShowWindow(SW_SHOW);Pump();
+                    auto* tabs=static_cast<CTabCtrl*>(content.GetDlgItem(20501));
+                    auto* collision=static_cast<CollisionDetectionPage*>(content.GetDlgItem(20601));
+                    auto* sections=content.GetDlgItem(20602);
+                    const auto change=[&](int index){tabs->SetCurSel(index);NMHDR note={tabs->m_hWnd,20501,TCN_SELCHANGE};
+                        content.SendMessage(WM_NOTIFY,20501,reinterpret_cast<LPARAM>(&note));Pump();};
+                    const auto shown=[&](UINT id){return (collision->GetDlgItem(id)->GetStyle()&WS_VISIBLE)!=0;};
+                    const auto press=[&](UINT id){collision->SendDlgItemMessage(id,BM_CLICK);Pump();};
+                    if(tabs->GetItemCount()!=2 || tabs->GetCurSel()!=0 || !shown(CC_CLEARANCE) || shown(CC_BACK))++errors;
+                    collision->GetDlgItemText(CC_CLEARANCE,value);if(value!=L"0")++errors;
+                    collision->GetDlgItemText(CC_COUNT,value);if(value!=L"12 Clashes")++errors;
+                    for(int i=0;i<12;++i)if(!shown(CC_ROW_FIRST+i))++errors;
+                    Capture(content,L"analysis-collision-results.png");
+                    for(auto invalid:{L"-1",L"",L"abc",L"nan"}) {
+                        collision->SetDlgItemText(CC_CLEARANCE,invalid);press(CC_DETECT);
+                        collision->GetDlgItemText(CC_STATUS,value);if(value.Find(L"non-negative")<0)++errors;
+                    }
+                    collision->SetDlgItemText(CC_CLEARANCE,L"25");press(CC_DETECT);
+                    collision->GetDlgItemText(CC_STATUS,value);if(value.Find(L"12 mock clashes")<0)++errors;
+                    collision->SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,300));Pump();
+                    const int resultsScroll=collision->ScrollPosition();
+                    press(CC_ROW_FIRST);
+                    if(!shown(CC_TITLE) || !shown(CC_BACK) || !shown(CC_CLASH_ID) || shown(CC_CLEARANCE) || shown(CC_ROW_FIRST))++errors;
+                    collision->GetDlgItemText(CC_CLASH_ID,value);if(value!=L"CL-001")++errors;
+                    collision->GetDlgItemText(CC_FIRST_ID,value);if(value!=L"DUCT-014")++errors;
+                    collision->GetDlgItemText(CC_SECOND_ID,value);if(value!=L"ELBOW-008")++errors;
+                    collision->GetDlgItemText(CC_SECOND_SYSTEM,value);if(value!=L"Return 01")++errors;
+                    collision->GetDlgItemText(CC_DISTANCE,value);if(value!=L"-12 mm")++errors;
+                    Capture(content,L"analysis-clash-details.png");
+                    Capture(*collision,L"analysis-details-visible-controls.png",true);
+                    change(1);if(!(sections->GetStyle()&WS_VISIBLE) || (collision->GetStyle()&WS_VISIBLE))++errors;
+                    Capture(content,L"analysis-sections-placeholder.png");change(0);
+                    if(!shown(CC_CLASH_ID) || !shown(CC_BACK))++errors;
+                    press(CC_BACK);
+                    if(!shown(CC_ROW_FIRST) || shown(CC_BACK) || collision->ScrollPosition()!=resultsScroll)++errors;
+                    collision->GetDlgItemText(CC_CLEARANCE,value);if(value!=L"25")++errors;
+                    collision->GetDlgItemText(CC_MARKERS,value);if(value!=L"Show Markers")++errors;
+                    press(CC_MARKERS);collision->GetDlgItemText(CC_MARKERS,value);if(value!=L"Hide Markers")++errors;
+                    collision->GetDlgItemText(CC_STATUS,value);if(value.Find(L"all 12")<0)++errors;
+                    press(CC_ROW_FIRST);press(CC_BACK);change(1);change(0);
+                    collision->GetDlgItemText(CC_MARKERS,value);if(value!=L"Hide Markers")++errors;
+                    press(CC_MARKERS);collision->GetDlgItemText(CC_MARKERS,value);if(value!=L"Show Markers")++errors;
+                    collision->GetDlgItemText(CC_STATUS,value);if(value.Find(L"Results are retained")<0)++errors;
+                    collision->GetDlgItemText(CC_COUNT,value);if(value!=L"12 Clashes")++errors;
+                    collision->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"analysis-results-bottom.png");
+                    press(CC_ROW_FIRST+11);collision->GetDlgItemText(CC_CLASH_ID,value);if(value!=L"CL-012")++errors;
+                    collision->GetDlgItemText(CC_SECOND_ID,value);if(value!=L"DAMPER-011")++errors;
+                    for(int i=0;i<12;++i) {
+                        content.MoveWindow(0,0,i%2?540:420,i%2?940:380);
+                        collision->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                        collision->SendMessage(WM_VSCROLL,SB_TOP);Pump();change(1);change(0);
+                    }
+                    collision->GetDlgItemText(CC_CLASH_ID,value);if(value!=L"CL-012" || !shown(CC_BACK))++errors;
+                    content.MoveWindow(0,0,420,740);Pump();Capture(content,L"analysis-details-narrow.png");
+                    press(CC_BACK);collision->SendMessage(WM_VSCROLL,SB_TOP);Pump();Capture(content,L"analysis-results-narrow.png");
+                    if(geometryRequest || annotationRequest || visibilityRequest || !prototypeRequests.empty() ||
+                        NetworkSession::Drafts().size()!=draftCount)++errors;
+                    content.DestroyWindow();
+                }
+                NetworkActions::SetHandler(nullptr);NetworkActions::SetGeometryHandler(nullptr);
+                NetworkActions::SetAnnotationHandler(nullptr);NetworkActions::SetVisibilityHandler(nullptr);
+                fwprintf(log,L"Analysis UI: mock clash table, clearance validation, row details, back/scroll retention, preview actions, Sections tab, 12 resize/scroll cycles and drawing-action isolation. Errors: %d\n",errors);
+            }
 
             {
                 NetworkContent network;
