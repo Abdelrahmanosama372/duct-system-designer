@@ -9,7 +9,7 @@ class UiEdit : public CEdit
         if(m_placeholder.IsEmpty() || GetWindowTextLength()!=0)return;
         // Use the native edit formatting origin for both hint and entered text.
         CRect rect;GetRect(&rect);auto old=dc.SelectObject(GetFont());
-        dc.SetBkMode(TRANSPARENT);dc.SetTextColor(UiStyle::Colors(m_hWnd).muted);
+        dc.SetBkMode(TRANSPARENT);dc.SetTextColor(UiStyle::PlaceholderInk(UiStyle::Colors(m_hWnd)));
         dc.DrawText(m_placeholder,rect,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);dc.SelectObject(old);
     }
 

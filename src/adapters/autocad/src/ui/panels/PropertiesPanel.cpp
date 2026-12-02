@@ -102,7 +102,7 @@ void SegmentPropertiesPage::LayoutContent() {
     Place(PC_STATUS, margin, 770, full, 60);
 }
 int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this, UiStyle::ProjectReferenceStyle);
+    UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
     if (ScrollPage::OnCreate(cs) == -1)
         return -1;
     ReferenceTypography();
@@ -113,7 +113,7 @@ int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     Label(L"Segment properties", PC_TITLE, true).SetFont(&m_title);
     static_cast<UiHeading*>(GetDlgItem(PC_TITLE))->SetPlainTitle();
     Label(L"Adjust flow and dimensions for the selected duct segments.", PC_SUBTITLE);
-    UiStyle::TextColor(*GetDlgItem(PC_SUBTITLE), UiStyle::ProjectReferenceStyle.muted);
+    UiStyle::TextColor(*GetDlgItem(PC_SUBTITLE), UiStyle::GraphiteTechnicalBlueStyle.muted);
     Label(L"Selected segments:", PC_SEGMENT_LABEL);
     Control<CEdit>(L"", ES_READONLY | ES_AUTOHSCROLL, PC_SEGMENT);
     Label(L"Network name:", PC_NETWORK_LABEL);
@@ -129,7 +129,7 @@ int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     Control<CButton>(L"Apply Changes", BS_PUSHBUTTON, PC_APPLY);
     static_cast<UiButton*>(GetDlgItem(PC_APPLY))->SetPrimary(true);
     Label(emptySelection, PC_STATUS);
-    UiStyle::TextColor(*GetDlgItem(PC_STATUS), UiStyle::ProjectReferenceStyle.muted);
+    UiStyle::TextColor(*GetDlgItem(PC_STATUS), UiStyle::GraphiteTechnicalBlueStyle.muted);
     m_contentHeight = 856;
     m_layoutReady = true;
     Relayout();
@@ -190,7 +190,7 @@ void EquipmentPropertiesPage::LayoutContent() {
     Place(EP_STATUS, margin, buttonY + 62, full, 60);
 }
 int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this, UiStyle::ProjectReferenceStyle);
+    UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
     if (ScrollPage::OnCreate(cs) == -1)
         return -1;
     ReferenceTypography();
@@ -204,7 +204,7 @@ int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     Label(m_damper ? L"Adjust details for the selected dampers."
                    : L"Adjust flow and sizes for the selected air terminals.",
           EP_SUBTITLE);
-    UiStyle::TextColor(*GetDlgItem(EP_SUBTITLE), UiStyle::ProjectReferenceStyle.muted);
+    UiStyle::TextColor(*GetDlgItem(EP_SUBTITLE), UiStyle::GraphiteTechnicalBlueStyle.muted);
     Label(m_damper ? L"Selected dampers:" : L"Selected air terminals:", EP_SELECTED_LABEL);
     Control<CEdit>(L"", ES_READONLY | ES_AUTOHSCROLL, EP_SELECTED);
     Label(L"Network name:", EP_NETWORK_LABEL);
@@ -234,7 +234,7 @@ int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     Control<CButton>(L"Apply Changes", BS_PUSHBUTTON, EP_APPLY);
     static_cast<UiButton*>(GetDlgItem(EP_APPLY))->SetPrimary(true);
     Label(emptySelection, EP_STATUS);
-    UiStyle::TextColor(*GetDlgItem(EP_STATUS), UiStyle::ProjectReferenceStyle.muted);
+    UiStyle::TextColor(*GetDlgItem(EP_STATUS), UiStyle::GraphiteTechnicalBlueStyle.muted);
     m_contentHeight = m_damper ? 944 : 856;
     m_layoutReady = true;
     Relayout();

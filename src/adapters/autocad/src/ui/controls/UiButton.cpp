@@ -92,7 +92,8 @@ void UiButton::PaintChoice(CDC& dc,const CRect& bounds,COLORREF surface)
     const auto& colors=UiStyle::Colors(m_hWnd);
     const bool enabled=IsWindowEnabled()!=FALSE,focus=(GetState()&BST_FOCUS)!=0;
     auto px=[this](int value){return UiStyle::Px(m_hWnd,value);};
-    COLORREF fill=m_selected?UiStyle::Blend(colors.panel,colors.accent,6):colors.panel;
+    const auto base=UiStyle::SecondarySurface(colors);
+    COLORREF fill=m_selected?UiStyle::Blend(base,colors.accent,6):base;
     if(enabled && m_hover && !m_selected)fill=UiStyle::Blend(fill,colors.accent,8);
     if(enabled && (GetState()&BST_PUSHED))fill=UiStyle::Blend(fill,colors.input,18);
     dc.FillSolidRect(bounds,surface);

@@ -221,13 +221,13 @@ protected:
     }
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
-        UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+        UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
         if (ScrollPage::OnCreate(cs)==-1) return -1;
         ReferenceTypography();
         Label(L"Network registration",NC_TITLE,true).SetFont(&m_title);
         static_cast<UiHeading*>(GetDlgItem(NC_TITLE))->SetPlainTitle();
         Label(L"Define sizing, material and network settings.",NC_SUBTITLE);
-        UiStyle::TextColor(*GetDlgItem(NC_SUBTITLE),UiStyle::ProjectReferenceStyle.muted);
+        UiStyle::TextColor(*GetDlgItem(NC_SUBTITLE),UiStyle::GraphiteTechnicalBlueStyle.muted);
         Label(L"Network configuration",NC_CONFIG,true);
         Label(L"Name:",NC_NAME_LABEL); m_name=&Control<CEdit>(L"",WS_BORDER|ES_AUTOHSCROLL,NC_NAME);
         m_name->SetWindowText(NetworkSession::Current().form.name);
@@ -272,7 +272,7 @@ protected:
         const UINT sections[]={NC_CONFIG,NC_DEFINITION,NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
         for(int i=0;i<6;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+1);
         static_cast<UiEdit*>(m_name)->SetPlaceholder(L"Enter network name");
-        UiStyle::TextColor(*GetDlgItem(NC_NOTICE),UiStyle::ProjectReferenceStyle.muted);
+        UiStyle::TextColor(*GetDlgItem(NC_NOTICE),UiStyle::GraphiteTechnicalBlueStyle.muted);
         m_multiUi.Create(*this,m_font,m_sectionFont,m_title,m_buttonFont);
         m_demoSession=DuctUi::Session().identity;
         m_contentHeight=1780;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
@@ -500,7 +500,7 @@ protected:
     }
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
-        UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+        UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
         if(ScrollPage::OnCreate(cs)==-1)return -1;
         ReferenceTypography();
         Label(L"Registered networks",NC_LIST_TITLE,true).SetFont(&m_title);
@@ -515,6 +515,9 @@ protected:
         Label(L"No registered networks yet.\nUse the Registration tab to create your first draft.",NC_EMPTY);
         Label(L"Registered networks will appear here after successful analysis and registration.",NC_LIST_NOTICE);
         m_tooltips.Create(this,TTS_ALWAYSTIP);m_tooltips.Activate(TRUE);
+        SetWindowTheme(m_tooltips.GetSafeHwnd(),L"",L"");
+        m_tooltips.SetTipBkColor(UiStyle::Colors(m_hWnd).elevated);
+        m_tooltips.SetTipTextColor(UiStyle::Colors(m_hWnd).bright);
         m_layoutReady=true; Rebuild(); NetworkSession::Attach(m_hWnd);return 0;
     }
     afx_msg void OnDestroy()
@@ -635,7 +638,7 @@ public:
                 if(i<2)card->values[i].SetFont(&m_value);
                 UiStyle::TextColor(card->headings[i],UiStyle::Colors(m_hWnd).muted);
                 UiStyle::TextColor(card->values[i],i==2?
-                    ((draft.status==L"Analyzed" || draft.status==L"Registered")?UiStyle::Colors(m_hWnd).success:UiStyle::Colors(m_hWnd).amber):UiStyle::Colors(m_hWnd).bright);
+                    UiStyle::NetworkStatusInk(UiStyle::Colors(m_hWnd),draft.status):UiStyle::Colors(m_hWnd).bright);
             }
             CardControl(card->modify,L"Modify Network",WS_TABSTOP|BS_PUSHBUTTON,8000+static_cast<UINT>(index));
             CardControl(card->divider,L"",SS_ETCHEDHORZ,0);
@@ -700,7 +703,7 @@ class NetworkContent : public CWnd
 protected:
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
-        UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+        UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
         if(CWnd::OnCreate(cs)==-1)return -1;
         ModifyStyleEx(0,WS_EX_COMPOSITED);
 
@@ -715,7 +718,7 @@ protected:
         if(!m_header.Create(L"Network",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,CRect(0,0,1,1),this,2399))return -1;
         m_header.SetFont(&m_headingFont);m_header.SetPlainTitle();
         if(!m_tabs.Create(WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_CLIPSIBLINGS|TCS_TABS,CRect(0,0,1,1),this,2400))return -1;
-        m_tabs.SetFont(&m_tabFont);m_tabs.SetSurface(UiStyle::ProjectReferenceStyle.background);m_tabs.SetPadding(CSize(Px(12),Px(6)));m_tabs.InsertItem(0,L"Registration");m_tabs.InsertItem(1,L"Registered Networks");
+        m_tabs.SetFont(&m_tabFont);m_tabs.SetSurface(UiStyle::GraphiteTechnicalBlueStyle.background);m_tabs.SetPadding(CSize(Px(12),Px(6)));m_tabs.InsertItem(0,L"Registration");m_tabs.InsertItem(1,L"Registered Networks");
         if(!m_registration.CreatePage(this,2401) || !m_registered.CreatePage(this,2402))return -1;
         m_registration.SetLeadingSpace(124);m_registered.SetLeadingSpace(124);
         m_ready=true;SelectView(0);return 0;

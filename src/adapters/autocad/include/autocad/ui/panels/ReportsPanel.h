@@ -5,17 +5,9 @@
 #include <algorithm>
 #include <set>
 
-// Reports-only palette from the requested design tokens. Other panels keep their styling.
+// Reports share the application palette without duplicating color definitions.
 namespace ReportUi {
-inline const UiStyle::VisualStyle Style=[] {
-    auto style=UiStyle::ProjectReferenceStyle;
-    style.background=style.input=RGB(23,27,34);
-    style.section=style.card=RGB(32,38,48);
-    style.panel=RGB(38,50,68);style.border=style.sectionBorder=RGB(48,58,72);
-    style.bright=RGB(229,234,241);style.text=style.muted=RGB(155,168,184);
-    style.disabled=RGB(101,113,129);style.accent=RGB(52,136,232);style.darkPrimaryText=false;
-    return style;
-}();
+inline const UiStyle::VisualStyle& Style=UiStyle::GraphiteTechnicalBlueStyle;
 }
 
 // UI preview only. These selections do not generate reports or write files.

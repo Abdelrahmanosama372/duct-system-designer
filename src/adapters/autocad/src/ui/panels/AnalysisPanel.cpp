@@ -160,7 +160,7 @@ void CollisionDetectionPage::CreateDetails() {
     for(std::size_t i=first;i<m_controls.size();++i)m_detailControls.push_back(m_controls[i].get());
 }
 int CollisionDetectionPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
     if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
     Label(L"Collision Detection",CC_TITLE,true).SetFont(&m_title);static_cast<UiHeading*>(GetDlgItem(CC_TITLE))->SetPlainTitle();
     CreateResults();CreateDetails();UpdateOperationControls();UpdateVisibility();m_layoutReady=true;Relayout();return 0;
@@ -349,7 +349,7 @@ void AnalysisSectionsPage::LayoutContent() {
     Place(SC_SECTION,28,134,full,28);Place(SC_NOTICE,28,182,full,48);m_contentHeight=286;
 }
 int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
+    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
     Label(L"Sections",SC_TITLE,true).SetFont(&m_title);static_cast<UiHeading*>(GetDlgItem(SC_TITLE))->SetPlainTitle();
     Label(L"Section tools",SC_SUBTITLE);Label(L"Section configuration",SC_SECTION,true);
     static_cast<UiHeading*>(GetDlgItem(SC_SECTION))->SetNumber(1);

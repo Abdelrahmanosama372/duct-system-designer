@@ -75,11 +75,17 @@ private:
             const bool removal=m_role==UiStyle::ButtonRole::Removal;
             const bool primary=m_primary || generation;
             const COLORREF accent=generation?UiStyle::Colors(m_hWnd).green:(removal?UiStyle::Colors(m_hWnd).danger:UiStyle::Colors(m_hWnd).accent);
-            const COLORREF base=(m_disclosure||m_flat)?surface:UiStyle::Colors(m_hWnd).panel;
+            const COLORREF base=(m_disclosure||m_flat)?surface:UiStyle::SecondarySurface(UiStyle::Colors(m_hWnd));
             COLORREF fill=primary?accent:base;
             if(m_iconWithText && m_selected)fill=UiStyle::Blend(base,accent,10);
             if(enabled && down)fill=UiStyle::Blend(fill,UiStyle::Colors(m_hWnd).input,20);
             else if(enabled && m_hover)fill=UiStyle::Blend(fill,(primary||m_disclosure)?UiStyle::Colors(m_hWnd).bright:accent,m_disclosure?4:(primary?10:12));
+            // Explicit state colors are opt-in through the scoped palette.
+            const auto& stateColors=UiStyle::Colors(m_hWnd);
+            if(enabled && m_primary && !generation && stateColors.accentHover!=CLR_INVALID) {
+                if(down)fill=stateColors.accentPressed;
+                else if(m_hover)fill=stateColors.accentHover;
+            }
             if(!enabled)fill=UiStyle::Colors(m_hWnd).background;
             COLORREF border=m_flat?fill:(!enabled?UiStyle::Colors(m_hWnd).border:(primary||removal||focus||m_accentOutline?accent:(m_hover?UiStyle::Colors(m_hWnd).muted:UiStyle::Colors(m_hWnd).border)));
             if(m_iconWithText) {

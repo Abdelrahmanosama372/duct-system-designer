@@ -48,7 +48,7 @@ private:
         CWnd *damperLabel=nullptr,*damperCount=nullptr,*dampers=nullptr;
         std::vector<ConnectionControls> connections;
     };
-    UiStyle::VisualStyle m_cardStyle=UiStyle::ProjectReferenceStyle;
+    UiStyle::VisualStyle m_cardStyle=UiStyle::GraphiteTechnicalBlueStyle;
     CWnd* m_parent=nullptr;
     CFont *m_body=nullptr,*m_heading=nullptr,*m_titleFont=nullptr,*m_button=nullptr;
     bool m_multi=false;

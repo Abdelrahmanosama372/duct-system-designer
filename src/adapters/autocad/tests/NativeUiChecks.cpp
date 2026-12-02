@@ -729,8 +729,8 @@ public:
                     auto* generate=static_cast<UiButton*>(geometry->GetDlgItem(DG_GENERATE));
                     auto* remove=static_cast<UiButton*>(geometry->GetDlgItem(DG_REMOVE));
                     if(generate->Role()!=UiStyle::ButtonRole::Generation || remove->Role()!=UiStyle::ButtonRole::Removal)++errors;
-                    if(UiStyle::MainBackground!=RGB(43,50,61) || UiStyle::SectionBackground!=RGB(54,64,78) ||
-                        UiStyle::Blue!=RGB(57,143,235) || UiStyle::Green!=RGB(46,162,118) || UiStyle::Danger!=RGB(231,107,107))++errors;
+                    if(UiStyle::MainBackground!=RGB(25,29,36) || UiStyle::SectionBackground!=RGB(34,40,49) ||
+                        UiStyle::Blue!=RGB(57,143,229) || UiStyle::Green!=RGB(46,170,120) || UiStyle::Danger!=RGB(224,91,91))++errors;
                     geometry->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
                     Capture(content,L"modern-actions-default.png");
                     generate->SendMessage(WM_MOUSEMOVE,0,MAKELPARAM(20,15));Pump();Capture(content,L"modern-actions-hover.png");

@@ -6,25 +6,31 @@
 #pragma comment(lib,"gdiplus.lib")
 #pragma comment(lib,"uxtheme.lib")
 
-// Modern Dark styling tokens shared by all native controls. Layout and behavior stay in their pages.
+// Centralized interface styling tokens shared by all native controls. Layout and behavior stay in their pages.
 namespace UiStyle
 {
-    constexpr COLORREF MainBackground=RGB(43,50,61);    // #2B323D graphite canvas
+    // Graphite + Technical Blue interface tokens. Drawing entity colors are independent.
+    constexpr COLORREF MainBackground=RGB(25,29,36);    // #191D24
     constexpr COLORREF Background=MainBackground;
-    constexpr COLORREF SectionBackground=RGB(54,64,78); // #36404E lighter form panels
-    constexpr COLORREF Panel=RGB(61,75,94);             // #3D4B5E navy navigation
-    constexpr COLORREF Card=RGB(54,67,84);
-    constexpr COLORREF Input=RGB(36,44,55);             // #242C37 inset fields
-    constexpr COLORREF Border=RGB(79,94,113);           // #4F5E71 visible soft borders
-    constexpr COLORREF Text=RGB(192,203,216);           // #C0CBD8 labels
-    constexpr COLORREF Bright=RGB(239,243,248);         // #EFF3F8 primary text
-    constexpr COLORREF Muted=Text;
-    constexpr COLORREF Disabled=RGB(137,150,167);
-    constexpr COLORREF Blue=RGB(57,143,235);
-    constexpr COLORREF Green=RGB(46,162,118);
-    constexpr COLORREF SuccessText=RGB(129,215,176);
-    constexpr COLORREF Danger=RGB(231,107,107);
-    constexpr COLORREF Amber=RGB(224,177,92);
+    constexpr COLORREF SectionBackground=RGB(34,40,49); // #222831
+    constexpr COLORREF Panel=RGB(32,39,49);             // #202731 navigation
+    constexpr COLORREF Card=SectionBackground;
+    constexpr COLORREF Elevated=RGB(43,51,62);          // #2B333E
+    constexpr COLORREF Input=RGB(23,27,33);             // #171B21
+    constexpr COLORREF Border=RGB(58,67,80);            // #3A4350
+    constexpr COLORREF Text=RGB(232,237,243);           // #E8EDF3
+    constexpr COLORREF Bright=Text;
+    constexpr COLORREF Muted=RGB(163,173,186);          // #A3ADBA
+    constexpr COLORREF Disabled=RGB(98,109,123);        // #626D7B
+    constexpr COLORREF Placeholder=RGB(119,131,146);    // #778392
+    constexpr COLORREF Blue=RGB(57,143,229);            // #398FE5
+    constexpr COLORREF BlueHover=RGB(85,162,240);       // #55A2F0
+    constexpr COLORREF BluePressed=RGB(40,118,197);      // #2876C5
+    constexpr COLORREF Green=RGB(46,170,120);           // #2EAA78
+    constexpr COLORREF SuccessText=Green;
+    constexpr COLORREF Danger=RGB(224,91,91);           // #E05B5B
+    constexpr COLORREF Amber=RGB(217,164,65);            // #D9A441
+    constexpr COLORREF Information=RGB(66,184,200);     // #42B8C8
     constexpr COLORREF Purple=Blue;
     constexpr int ControlRadius=6;
     inline COLORREF Blend(COLORREF base,COLORREF overlay,int percent)
@@ -40,13 +46,27 @@ namespace UiStyle
         COLORREF background,section,panel,card,input,border,text,bright,muted,disabled;
         COLORREF accent,green,success,danger,amber,sectionBorder,badge;
         bool darkPrimaryText=false;
+        // Additional presentation tokens used by shared native controls.
+        COLORREF elevated=CLR_INVALID,placeholder=CLR_INVALID;
+        COLORREF accentHover=CLR_INVALID,accentPressed=CLR_INVALID,information=CLR_INVALID;
     };
-    inline const VisualStyle DefaultStyle={Background,SectionBackground,Panel,Card,Input,Border,Text,Bright,Muted,
-        Disabled,Blue,Green,SuccessText,Danger,Amber,Border,Panel,false};
-    // Colors sampled from the revised Figma reference image.
-    inline const VisualStyle ProjectReferenceStyle={RGB(37,45,57),RGB(53,65,83),RGB(40,51,66),RGB(53,65,83),
-        RGB(40,51,66),RGB(86,101,124),RGB(193,204,218),RGB(243,246,252),RGB(165,179,199),RGB(128,143,164),
-        RGB(157,195,255),Green,SuccessText,Danger,Amber,RGB(73,89,111),RGB(67,91,124),true};
+    // One shared application style keeps all panels and native controls consistent.
+    inline const VisualStyle GraphiteTechnicalBlueStyle=[] {
+        VisualStyle style{};
+        style.background=Background;style.section=SectionBackground;style.card=Card;
+        style.elevated=style.badge=Elevated;style.panel=Panel;style.input=Input;
+        style.border=style.sectionBorder=Border;style.text=Text;style.bright=Bright;
+        style.muted=Muted;style.disabled=Disabled;style.placeholder=Placeholder;
+        style.accent=Blue;style.accentHover=BlueHover;style.accentPressed=BluePressed;
+        style.green=Green;style.success=SuccessText;style.amber=Amber;
+        style.danger=Danger;style.information=Information;
+        return style;
+    }();
+    inline const VisualStyle& DefaultStyle=GraphiteTechnicalBlueStyle;
+    inline COLORREF PlaceholderInk(const VisualStyle& style)
+    {return style.placeholder==CLR_INVALID?style.muted:style.placeholder;}
+    inline COLORREF SecondarySurface(const VisualStyle& style)
+    {return style.elevated==CLR_INVALID?style.panel:style.elevated;}
     inline const VisualStyle& Colors(HWND window)
     {
         for(HWND current=window;current;current=::GetParent(current))
@@ -87,6 +107,14 @@ namespace UiStyle
         path.AddArc(x,y+h-diameter,diameter,diameter,90,90);path.CloseFigure();
         Gdiplus::SolidBrush brush(Color(fill));Gdiplus::Pen pen(Color(border),1.0f);
         graphics.FillPath(&brush,&path);graphics.DrawPath(&pen,&path);
+    }
+    inline COLORREF NetworkStatusInk(const VisualStyle& style,const CString& status) {
+        // Preserve the existing styles until they opt into the expanded palette.
+        if(style.information==CLR_INVALID)return status==L"Registered" || status==L"Analyzed"?style.success:style.amber;
+        if(status==L"Registered" || status==L"Analyzed" || status==L"Generated")return style.success;
+        if(status==L"Failed" || status==L"Error")return style.danger;
+        if(status==L"Inconsistent" || status==L"Incomplete")return style.amber;
+        return style.information;
     }
     inline COLORREF ConfigurationStatusInk(const VisualStyle& colors,const CString& status)
     {return status==L"Configured"?colors.success:(status==L"Incomplete"?colors.amber:colors.muted);}

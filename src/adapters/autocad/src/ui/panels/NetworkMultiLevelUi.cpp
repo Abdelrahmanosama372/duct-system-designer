@@ -71,7 +71,8 @@ void NetworkMultiLevelUi::Create(CWnd& parent,CFont& body,CFont& heading,CFont& 
     // a slight tonal lift, shared by their frame, labels, headers, and buttons.
     m_cardStyle=UiStyle::Colors(parent.m_hWnd);
     m_cardStyle.background=m_cardStyle.section;
-    m_cardStyle.section=UiStyle::Blend(m_cardStyle.section,m_cardStyle.bright,3);
+    m_cardStyle.section=m_cardStyle.elevated==CLR_INVALID?
+        UiStyle::Blend(m_cardStyle.section,m_cardStyle.bright,3):m_cardStyle.elevated;
     m_cardStyle.card=m_cardStyle.section;
     m_parent=&parent;m_body=&body;m_heading=&heading;m_titleFont=&title;m_button=&button;
     m_scopeLabel=&Label(m_mainControls,L"Network scope",ML_SCOPE_LABEL);

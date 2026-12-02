@@ -56,7 +56,7 @@ void Drawing3DGeometryPage::LayoutContent() {
     m_contentHeight=status+144;
 }
 int Drawing3DGeometryPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
     if(ScrollPage::OnCreate(cs)==-1)return -1;
     ReferenceTypography();
     Label(L"3D Geometry",D3_TITLE,true).SetFont(&m_title);

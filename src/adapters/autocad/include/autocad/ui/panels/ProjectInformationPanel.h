@@ -17,6 +17,8 @@ enum ProjectInfoControl : UINT {
 class ProjectInformationPage : public ScrollPage {
     bool m_loading=true;
     CFont m_caption,m_kicker;
+    CBrush m_levelSurface;
+    UiStyle::VisualStyle m_levelStyle=UiStyle::GraphiteTechnicalBlueStyle;
     std::set<std::string> m_expanded;
     std::size_t m_rowCount=0;
     std::vector<CRect> m_levelCards;

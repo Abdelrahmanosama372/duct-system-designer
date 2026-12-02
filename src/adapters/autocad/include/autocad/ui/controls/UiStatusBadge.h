@@ -11,7 +11,7 @@ public:
         CRect rect(item->rcItem);
         const auto& colors=UiStyle::Colors(m_hWnd);
         CString text;GetWindowText(text);
-        const COLORREF ink=(text==L"Registered" || text==L"Analyzed")?colors.success:colors.amber;
+        const COLORREF ink=UiStyle::NetworkStatusInk(colors,text);
         dc->FillSolidRect(rect,colors.card);
         CRect pill=rect;pill.DeflateRect(0,UiStyle::Px(m_hWnd,5));
         UiStyle::Rounded(*dc,pill,UiStyle::Blend(colors.card,ink,16),UiStyle::Blend(colors.card,ink,16),UiStyle::Px(m_hWnd,8));

@@ -148,13 +148,13 @@ protected:
     }
     afx_msg int OnCreate(LPCREATESTRUCT cs)
     {
-        UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);
+        UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
         if(ScrollPage::OnCreate(cs)==-1)return -1;
         ReferenceTypography();
         Label(m_annotations?L"Annotations":L"2D Geometry",DG_TITLE,true).SetFont(&m_title);
         static_cast<UiHeading*>(GetDlgItem(DG_TITLE))->SetPlainTitle();
         Label(m_annotations?L"Choose annotation content, appearance and placement.":L"Configure duct geometry, fittings and output layers.",DG_SUBTITLE);
-        UiStyle::TextColor(*GetDlgItem(DG_SUBTITLE),UiStyle::ProjectReferenceStyle.muted);
+        UiStyle::TextColor(*GetDlgItem(DG_SUBTITLE),UiStyle::GraphiteTechnicalBlueStyle.muted);
         Label(L"Network",DG_NETWORK_LABEL,true);
         static_cast<UiHeading*>(GetDlgItem(DG_NETWORK_LABEL))->SetNumber(1);
         Control<CComboBox>(L"",CBS_DROPDOWNLIST|WS_VSCROLL,DG_NETWORK);
@@ -190,7 +190,7 @@ protected:
         Control<CButton>(m_annotations?L"Remove Generated Annotations":L"Remove Generated Geometry",BS_PUSHBUTTON,DG_REMOVE);
         static_cast<UiButton*>(GetDlgItem(DG_REMOVE))->SetRole(UiStyle::ButtonRole::Removal);
         Label(m_annotations?L"Generate network geometry before generating annotations.":L"Select a registered network to generate geometry.",DG_STATUS);
-        UiStyle::TextColor(*GetDlgItem(DG_STATUS),UiStyle::ProjectReferenceStyle.muted);
+        UiStyle::TextColor(*GetDlgItem(DG_STATUS),UiStyle::GraphiteTechnicalBlueStyle.muted);
         NetworkSession::Attach(GetSafeHwnd());
         RefreshNetworks();m_contentHeight=m_annotations?1144:1002;m_layoutReady=true;Relayout();return 0;
     }
@@ -203,7 +203,7 @@ protected:
     afx_msg BOOL OnEraseBkgnd(CDC* dc)
     {
         ScrollPage::OnEraseBkgnd(dc);
-        dc->FillSolidRect(Px(24),Px(LayoutY(m_annotations?916:774))-m_scroll,Px(PageWidth()-56),1,UiStyle::ProjectReferenceStyle.border);return TRUE;
+        dc->FillSolidRect(Px(24),Px(LayoutY(m_annotations?916:774))-m_scroll,Px(PageWidth()-56),1,UiStyle::GraphiteTechnicalBlueStyle.border);return TRUE;
     }
     BOOL OnCommand(WPARAM wp,LPARAM lp) override
     {

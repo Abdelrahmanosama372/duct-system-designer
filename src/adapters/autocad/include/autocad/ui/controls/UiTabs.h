@@ -16,7 +16,9 @@ class UiTabs : public CTabCtrl
             item.top=max(0,item.top-UiStyle::Px(m_hWnd,2));
             item.bottom=min(client.bottom,item.top+UiStyle::Px(m_hWnd,32));
             COLORREF fill=active?UiStyle::Colors(m_hWnd).accent:UiStyle::Colors(m_hWnd).panel;
-            if(m_hover==i && !active)fill=UiStyle::Blend(fill,UiStyle::Colors(m_hWnd).accent,15);
+            const auto& colors=UiStyle::Colors(m_hWnd);
+            if(m_hover==i && active && colors.accentHover!=CLR_INVALID)fill=colors.accentHover;
+            if(m_hover==i && !active)fill=UiStyle::Blend(fill,colors.accent,15);
             UiStyle::Rounded(dc,item,fill,fill,UiStyle::Px(m_hWnd,6));
             wchar_t text[128]={};TCITEM value={};value.mask=TCIF_TEXT;value.pszText=text;value.cchTextMax=128;GetItem(i,&value);
             dc.SetTextColor(!IsWindowEnabled()?UiStyle::Colors(m_hWnd).disabled:

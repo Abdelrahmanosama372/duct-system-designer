@@ -34,6 +34,11 @@ HBRUSH ProjectInformationPage::OnCtlColor(CDC* dc,CWnd* window,UINT kind) {
     HBRUSH brush=ScrollPage::OnCtlColor(dc,window,kind);
     if(window && window->GetDlgCtrlID()>=PI_FIELD_FIRST && window->GetDlgCtrlID()<=PI_FIELD_LAST)
         dc->SetTextColor(ProjectInfo::Editing()?UiStyle::Colors(m_hWnd).bright:UiStyle::Colors(m_hWnd).muted);
+    if(window && window->GetDlgCtrlID()>=PI_LEVEL_FIRST &&
+        window->GetDlgCtrlID()<PI_LEVEL_FIRST+static_cast<UINT>(m_rowCount)*RowStride) {
+        dc->SetBkColor(UiStyle::Colors(m_hWnd).elevated);
+        return static_cast<HBRUSH>(m_levelSurface.GetSafeHandle());
+    }
     return brush;
 }
 BOOL ProjectInformationPage::OnEraseBkgnd(CDC* dc) {
@@ -41,7 +46,7 @@ BOOL ProjectInformationPage::OnEraseBkgnd(CDC* dc) {
     for(const auto& card:m_levelCards) {
         CRect rect(Px(card.left),Px(LayoutY(card.top))-m_scroll,Px(card.right),Px(LayoutY(card.bottom))-m_scroll);
         const auto& colors=UiStyle::Colors(m_hWnd);
-        UiStyle::Rounded(*dc,rect,colors.section,UiStyle::Blend(colors.section,colors.border,65),Px(8));
+        UiStyle::Rounded(*dc,rect,colors.elevated,colors.border,Px(8));
     }
     return TRUE;
 }
@@ -69,6 +74,8 @@ void ProjectInformationPage::UpdateLevelRows() {
         Control<CButton>(L"Edit Level",BS_PUSHBUTTON,id+5);
         auto& remove=static_cast<UiButton&>(Control<CButton>(L"Delete Level",BS_PUSHBUTTON,id+6));
         remove.SetIcon(UiButton::Icon::Delete);remove.SetRole(UiStyle::ButtonRole::Removal);
+        for(UINT offset=0;offset<7;++offset)
+            UiStyle::SetVisualStyle(*GetDlgItem(id+offset),m_levelStyle);
         ++m_rowCount;
     }
     for(size_t i=0;i<m_rowCount;++i) {
@@ -160,7 +167,10 @@ void ProjectInformationPage::LayoutContent() {
     Place(PI_NOTICE,margin,bottom+86,full,54);m_contentHeight=bottom+164;
 }
 int ProjectInformationPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
+    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
+    m_levelStyle=UiStyle::Colors(m_hWnd);
+    m_levelStyle.background=m_levelStyle.section=m_levelStyle.card=m_levelStyle.elevated;
+    m_levelSurface.CreateSolidBrush(m_levelStyle.elevated);
     m_caption.CreateFont(-Px(11),0,0,0,FW_NORMAL,FALSE,FALSE,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,Fonts::Face(FW_NORMAL));
     m_kicker.CreateFont(-Px(10),0,0,0,FW_MEDIUM,FALSE,FALSE,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,Fonts::Face(FW_MEDIUM));
     auto& kicker=Label(L"DRAWING PROPERTIES",PI_EYEBROW,true);kicker.SetFont(&m_kicker);static_cast<UiHeading*>(&kicker)->SetEyebrow();

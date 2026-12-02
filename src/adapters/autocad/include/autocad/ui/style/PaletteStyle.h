@@ -18,13 +18,13 @@ namespace PaletteStyle
         color(kPaletteBackground,UiStyle::Background);
         color(kPaletteCaptionBackground,UiStyle::MainBackground);color(kPaletteCaptionInactive,UiStyle::MainBackground);
         color(kPaletteCaptionText,UiStyle::Bright);color(kPaletteCaptionInactiveText,UiStyle::Muted);
-        color(kPaletteTabBackground,UiStyle::MainBackground);color(kPaletteTabText,UiStyle::Text);
-        color(kPaletteTabTextHilite,UiStyle::Bright);color(kPaletteTabSelectHilite,UiStyle::Panel);
+        color(kPaletteTabBackground,UiStyle::Panel);color(kPaletteTabText,UiStyle::Muted);
+        color(kPaletteTabTextHilite,UiStyle::Bright);color(kPaletteTabSelectHilite,UiStyle::Blend(UiStyle::Panel,UiStyle::Blue,18));
         color(kPaletteTabHighlight,UiStyle::Blue);color(kPaletteTabShadow,UiStyle::Border);
         color(kPaletteBorder,UiStyle::Border);color(kPaletteFrameInnerBorder,UiStyle::Border);
         color(kPaletteFrameOuterBorder,UiStyle::Border);color(kPaletteFrameBackground,UiStyle::MainBackground);
         color(kPaletteFrameShadow,UiStyle::MainBackground);
-        color(kPaletteToolTip,UiStyle::Panel);color(kPaletteToolTipText,UiStyle::Bright);
+        color(kPaletteToolTip,UiStyle::Elevated);color(kPaletteToolTipText,UiStyle::Bright);
         color(kPaletteButtonText,UiStyle::Bright);color(kPaletteButtonTextDisabled,UiStyle::Disabled);
         color(kPaletteButtonBorder,UiStyle::Border);color(kPaletteItemText,UiStyle::Bright);
         color(kPaletteScrollBackground,UiStyle::Background);color(kPaletteScrollThumb,UiStyle::Border);
@@ -33,7 +33,7 @@ namespace PaletteStyle
         color(kControlBackground,UiStyle::Input);color(kControlBorder,UiStyle::Border);
         color(kControlText,UiStyle::Bright);color(kControlDisabledText,UiStyle::Disabled);
         color(kControlHighlight,UiStyle::Blue);color(kControlActiveOuterBorder,UiStyle::Blue);
-        color(kTabControlActiveBackground,UiStyle::Panel);color(kTabControlInactiveBackground,UiStyle::MainBackground);
+        color(kTabControlActiveBackground,UiStyle::Blend(UiStyle::Panel,UiStyle::Blue,18));color(kTabControlInactiveBackground,UiStyle::MainBackground);
         const UINT dpi=GetDpiForWindow(palette.m_hWnd);
         for(auto element:{kPaletteFontCaption,kPaletteFontTab,kPaletteFont})
         {

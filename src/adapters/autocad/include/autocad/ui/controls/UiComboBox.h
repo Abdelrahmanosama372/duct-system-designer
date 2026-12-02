@@ -74,12 +74,15 @@ public:
     {
         CDC* dc=CDC::FromHandle(item->hDC);CRect rect=item->rcItem;
         const bool selected=(item->itemState&ODS_SELECTED)!=0;
-        dc->FillSolidRect(rect,selected?UiStyle::Colors(m_hWnd).accent:UiStyle::Colors(m_hWnd).input);
+        const auto& colors=UiStyle::Colors(m_hWnd);
+        const bool restrained=colors.accentHover!=CLR_INVALID;
+        const auto selectionFill=restrained?UiStyle::Blend(colors.input,colors.accent,22):colors.accent;
+        dc->FillSolidRect(rect,selected?selectionFill:colors.input);
         if(item->itemID==static_cast<UINT>(-1))return;
         CString text;GetLBText(static_cast<int>(item->itemID),text);
         rect.DeflateRect(UiStyle::Px(m_hWnd,12),UiStyle::Px(m_hWnd,4));
         auto old=dc->SelectObject(GetFont());dc->SetBkMode(TRANSPARENT);
-        dc->SetTextColor(!IsWindowEnabled()?UiStyle::Colors(m_hWnd).disabled:(selected?UiStyle::Colors(m_hWnd).input:UiStyle::Colors(m_hWnd).bright));
+        dc->SetTextColor(!IsWindowEnabled()?UiStyle::Colors(m_hWnd).disabled:(selected && !restrained?colors.input:colors.bright));
         dc->DrawText(text,rect,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);dc->SelectObject(old);
     }
     void MeasureItem(LPMEASUREITEMSTRUCT item) override{item->itemHeight=UiStyle::Px(m_hWnd,30);}

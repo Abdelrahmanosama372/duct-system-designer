@@ -47,7 +47,7 @@ protected:
     }
     bool CreateHeader(LPCTSTR title,LPCTSTR eyebrow,UINT headerId,UINT tabId,UINT eyebrowId)
     {
-        UiStyle::SetVisualStyle(*this,UiStyle::ProjectReferenceStyle);ModifyStyleEx(0,WS_EX_COMPOSITED);m_tabId=tabId;
+        UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);ModifyStyleEx(0,WS_EX_COMPOSITED);m_tabId=tabId;
         m_headingFont.CreateFont(-Px(22),0,0,0,FW_SEMIBOLD,FALSE,FALSE,0,DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,Fonts::Face(FW_SEMIBOLD));
         m_tabFont.CreateFont(-Px(13),0,0,0,FW_MEDIUM,FALSE,FALSE,0,DEFAULT_CHARSET,
@@ -59,7 +59,7 @@ protected:
         if(!m_header.Create(title,WS_CHILD|WS_VISIBLE|SS_NOPREFIX,CRect(0,0,1,1),this,headerId))return false;
         m_header.SetFont(&m_headingFont);m_header.SetPlainTitle();
         if(!m_tabs.Create(WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_CLIPSIBLINGS|TCS_TABS,CRect(0,0,1,1),this,tabId))return false;
-        m_tabs.SetFont(&m_tabFont);m_tabs.SetSurface(UiStyle::ProjectReferenceStyle.background);return true;
+        m_tabs.SetFont(&m_tabFont);m_tabs.SetSurface(UiStyle::GraphiteTechnicalBlueStyle.background);return true;
     }
     void AttachPages(std::initializer_list<ScrollPage*> pages,std::initializer_list<LPCTSTR> names)
     {
