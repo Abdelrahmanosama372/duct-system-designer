@@ -97,6 +97,39 @@ static void Capture(CWnd& window,LPCTSTR path,bool siblingOrder=false)
     image.ReleaseDC();image.Save(path);
 }
 
+struct NetworkAnalysisProbe {
+    ProbePage* page=nullptr;
+    CRect action;
+    int errors=0,runningUpdates=0;
+    bool captured=false,guardChecked=false;
+};
+static CRect AnalysisActionPosition(ProbePage& page) {
+    CRect rect;page.GetDlgItem(NC_ANALYZE)->GetWindowRect(&rect);page.ScreenToClient(&rect);
+    rect.OffsetRect(0,page.ScrollPosition());return rect;
+}
+static LRESULT CALLBACK ProbeNetworkAnalysis(HWND window,UINT message,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data) {
+    const auto result=DefSubclassProc(window,message,wp,lp);
+    auto& probe=*reinterpret_cast<NetworkAnalysisProbe*>(data);
+    if(message!=WM_DSD_NETWORK_UPDATED || !NetworkSession::Current().analysisUi.Running())return result;
+    ++probe.runningUpdates;
+    auto& page=*probe.page;CString caption;page.GetDlgItemText(NC_ANALYZE,caption);
+    if(caption!=L"Analyzing Network..." || page.GetDlgItem(NC_ANALYZE)->IsWindowEnabled() ||
+        !static_cast<UiButton*>(page.GetDlgItem(NC_ANALYZE))->Loading() || NetworkSession::CanRegister() ||
+        !(page.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle()&WS_VISIBLE) || AnalysisActionPosition(page)!=probe.action)++probe.errors;
+    if(!probe.guardChecked) {
+        probe.guardChecked=true;
+        bool blocked=false;try{NetworkSession::RegisterCurrent();}catch(const std::exception&){blocked=true;}
+        if(!blocked)++probe.errors;
+        blocked=false;try{NetworkSession::AnalyzeCurrent();}catch(const std::exception&){blocked=true;}
+        if(!blocked)++probe.errors;
+    }
+    if(!probe.captured && NetworkSession::Current().analysisUi.checks[2]==NetworkAnalysisPresentation::Check::Checking) {
+        Capture(page,L"network-analysis-running.png",true);probe.captured=true;
+    }
+    return result;
+}
+static void FailNetworkCommit(const std::function<void()>&) {throw std::runtime_error("Drawing persistence unavailable (test)");}
+
 static bool ScrollingHeader(CWnd& content,UINT headerId)
 {
     content.SendMessage(WM_VSCROLL,SB_TOP);Pump();CRect before,after,restored;
@@ -144,8 +177,10 @@ public:
             if(!value.IsEmpty())++errors;
             if(registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
                registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled() ||
-               registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+               NetworkSession::CanRegister())++errors;
             if(!NetworkSession::Drafts().empty())++errors;
+            if(registration.GetDlgItem(NC_REGISTER) || (registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle()&WS_VISIBLE))++errors;
+            registration.GetDlgItemText(NC_ANALYZE,value);if(value!=L"Analyze Network")++errors;
             { CClientDC dc(&registration);auto old=dc.SelectObject(registration.GetDlgItem(NC_TITLE)->GetFont());
               wchar_t face[128]={};GetTextFaceW(dc.m_hDC,128,face);fwprintf(log,L"Title font: %s\n",face);dc.SelectObject(old); }
             for(auto probe : {std::pair<UINT,const wchar_t*>{NC_NAME_LABEL,L"Inter"},
@@ -244,7 +279,7 @@ public:
                 if(!static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->Selected() ||
                     !byText(L"\x25BC  Riser R-01") || byText(L"Configure") || byText(L"Close configuration"))++errors;
                 value=static_cast<UiButton*>(registration.GetDlgItem(ML_LEVELS_SELECT))->ChoiceSummary();if(value.Find(L"3 levels")<0 || value.Find(L"3 configured")<0)++errors;
-                for(UINT id:{NC_ANALYZE,NC_REGISTER,NC_REFRESH}) {
+                for(UINT id:{NC_ANALYZE,NC_REFRESH}) {
                     if(registration.GetDlgItem(id)->IsWindowEnabled())++errors;
                     registration.SendMessage(WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);
                 }
@@ -471,24 +506,69 @@ public:
                 if(value.Find(L"non-negative")<0)++errors;
                 registration.SetDlgItemText(NC_ROUGHNESS,L"0.15");registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
                 registration.GetDlgItemText(NC_STATUS,value);if(value.Find(L"DUCT-001")<0)++errors;
-                if(registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                if(NetworkSession::CanRegister())++errors;
                 registration.SendMessage(WM_COMMAND,MAKEWPARAM(NC_REGISTER,BN_CLICKED),0);Pump();
                 if(NetworkSession::Drafts().size()!=3)++errors;
                 if(NetworkSession::Current().form.velocity!=L"1250")++errors;
+                using Presentation=NetworkAnalysisPresentation;
+                auto& presentation=NetworkSession::Current().analysisUi;
+                if(presentation.phase!=Presentation::Phase::Failed || presentation.checks[0]!=Presentation::Check::Passed ||
+                    presentation.checks[1]!=Presentation::Check::Passed || presentation.checks[2]!=Presentation::Check::Failed ||
+                    presentation.checks[3]!=Presentation::Check::NotRun || presentation.explanation.Find(L"DUCT-001")<0)++errors;
+                registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(registration,L"network-analysis-failed.png",true);
+                NetworkAnalysisProbe analysisProbe{&registration,AnalysisActionPosition(registration)};
+                SetWindowSubclass(registration.m_hWnd,ProbeNetworkAnalysis,2,reinterpret_cast<DWORD_PTR>(&analysisProbe));
                 PropertiesSession::Select({"NET-004",{"DUCT-001"},NetworkItemType::Segment});
                 PropertiesSession::Apply({"NET-004",{"DUCT-001"},NetworkItemType::Segment},{{"flow","300"}});
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
-                if(!registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                if(!NetworkSession::CanRegister())++errors;
+                RemoveWindowSubclass(registration.m_hWnd,ProbeNetworkAnalysis,2);
+                errors+=analysisProbe.errors;
+                if(analysisProbe.runningUpdates<7 || !analysisProbe.guardChecked || !analysisProbe.captured)++errors;
+                if(presentation.phase!=Presentation::Phase::Passed || !std::all_of(presentation.checks.begin(),presentation.checks.end(),
+                    [](auto state){return state==Presentation::Check::Passed;}))++errors;
+                registration.GetDlgItemText(NC_ANALYZE,value);if(value!=L"Register Network")++errors;
+                if(AnalysisActionPosition(registration)!=analysisProbe.action ||
+                    static_cast<UiButton*>(registration.GetDlgItem(NC_ANALYZE))->Role()!=UiStyle::ButtonRole::Generation)++errors;
+                CRect action,results,reset;
+                registration.GetDlgItem(NC_ANALYZE)->GetWindowRect(&action);
+                registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetWindowRect(&results);
+                registration.GetDlgItem(NC_NEW)->GetWindowRect(&reset);
+                if(action.left!=results.left || action.right!=results.right || results.top-action.bottom!=UiStyle::Px(registration.m_hWnd,12) ||
+                    reset.top-results.bottom!=UiStyle::Px(registration.m_hWnd,12))++errors;
+                Capture(registration,L"network-analysis-passed.png",true);
+                for(int cycle=0;cycle<8;++cycle) {
+                    registration.MoveWindow(0,0,cycle%2?540:420,cycle%2?700:480);
+                    registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                    registration.GetDlgItem(NC_ANALYZE)->GetWindowRect(&action);
+                    registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetWindowRect(&results);
+                    registration.GetDlgItem(NC_NEW)->GetWindowRect(&reset);
+                    if(action.left!=results.left || action.right!=results.right || results.top<action.bottom || reset.top<results.bottom ||
+                        !NetworkSession::CanRegister())++errors;
+                    if(cycle==0)Capture(registration,L"network-analysis-passed-narrow.png",true);
+                }
+                registration.MoveWindow(0,0,540,700);registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                // Failed persistence keeps the exact analyzed draft available for retry.
+                NetworkActions::SetDrawingChangeHandler(FailNetworkCommit);
+                registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
+                NetworkActions::SetDrawingChangeHandler(nullptr);
+                if(!NetworkSession::CanRegister() || presentation.phase!=Presentation::Phase::Passed || NetworkSession::Drafts().size()!=3)++errors;
+                registration.GetDlgItemText(NC_STATUS,value);if(value.Find(L"persistence unavailable")<0)++errors;
                 NetworkSession::UpdateForm(NetworkSession::Current().form);
                 if(!NetworkSession::CanRegister())++errors;
                 // A changed form value invalidates analysis immediately.
                 registration.SetDlgItemText(NC_VELOCITY,L"1300");Pump();
-                if(registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                if(presentation.phase!=Presentation::Phase::Outdated || !(registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle()&WS_VISIBLE) ||
+                    !std::all_of(presentation.checks.begin(),presentation.checks.end(),[](auto state){return state==Presentation::Check::NotRun;}))++errors;
+                registration.GetDlgItemText(NC_ANALYZE,value);if(value!=L"Analyze Network")++errors;
+                if(AnalysisActionPosition(registration)!=analysisProbe.action)++errors;
+                registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(registration,L"network-analysis-outdated.png",true);
+                if(NetworkSession::CanRegister())++errors;
                 registration.SetDlgItemText(NC_VELOCITY,L"1250");
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
                 PropertiesSession::Select({"NET-004",{"DUCT-001"},NetworkItemType::Segment});
                 PropertiesSession::Apply({"NET-004",{"DUCT-001"},NetworkItemType::Segment},{{"flow","400"}});
-                if(registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                if(NetworkSession::CanRegister())++errors;
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
                 // Selection temporarily blocks Register without changing the analysis.
                 NetworkSession::Current().busy=true;
@@ -496,10 +576,11 @@ public:
                 NetworkSession::Current().busy=false;
                 if(!NetworkSession::CanRegister())++errors;
                 NetworkSession::InvalidateAnalysis();
-                if(registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                if(NetworkSession::CanRegister())++errors;
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
-                registration.SendDlgItemMessage(NC_REGISTER,BM_CLICK);Pump();
-                if(NetworkSession::Current().network || NetworkSession::CanRegister())++errors;
+                registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
+                if(NetworkSession::Current().network || NetworkSession::CanRegister() ||
+                    (registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle()&WS_VISIBLE) || presentation.Visible())++errors;
                 if(NetworkSession::Drafts().size()!=4 || NetworkSession::Drafts().back().totalFlow!=L"400 CFM")++errors;
                 const auto& savedSizing=ProjectInfo::Application().registered_network("NET-004").sizing;
                 if(savedSizing.method!=NetworkSizingMethod::EqualVelocity || savedSizing.velocity_fpm!=1250 ||
@@ -519,13 +600,13 @@ public:
                 PropertiesSession::Select({"NET-004",{"DUCT-001"},NetworkItemType::Segment});
                 PropertiesSession::Apply({"NET-004",{"DUCT-001"},NetworkItemType::Segment},{{"flow","800"}});
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
-                registration.SendDlgItemMessage(NC_REGISTER,BM_CLICK);Pump();
+                registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
                 if(NetworkSession::Drafts().size()!=4 || NetworkSession::Drafts().back().totalFlow!=L"800 CFM")++errors;
                 if(network_total_flow(ProjectInfo::Application().registered_network("NET-004"))!=800)++errors;
                 if(registration.GetDlgItem(NC_NAME)->GetStyle()&ES_READONLY)++errors;
                 registration.NewDraft();
                 if(NetworkSession::Current().network || registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
-                   registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled() || registration.GetDlgItem(NC_REGISTER)->IsWindowEnabled())++errors;
+                   registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled() || NetworkSession::CanRegister())++errors;
                 if(static_cast<UiButton*>(registration.GetDlgItem(NC_ROOT))->SelectionComplete())++errors;
                 registration.SetDlgItemText(NC_NAME,L"New network");
                 registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
@@ -536,7 +617,33 @@ public:
                 setMethod(1);Pump();Capture(registration,L"network-sizing-velocity.png");setMethod(0);
                 registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(registration,L"network-sizing-bottom.png");
                 registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                fwprintf(log,L"Network checklist: real operation transitions, single fixed action, hidden initial/reset card, blocked concurrent analysis/registration, failed prerequisites, success, outdated data and failed persistence retention checked. Errors: %d\n",errors);
                 fwprintf(log,L"Network sizing: defaults, conditional fields, method value retention, numeric validation, root/equipment states, analysis invalidation, registration, root flow, modification copies and reset. Errors: %d\n",errors);
+            }
+            {
+                // Observation must preserve the analyzer's result and early-return behavior.
+                using namespace dsd::application;
+                DuctNetwork empty;
+                const SourcePath root{"OBS",L"Ducts",{{0,0},{1000,0}}};
+                DuctNetwork raw;raw.id="OBS";raw.root=root;raw.lines={root};
+                auto missingRoot=ProjectInfo::Application().prepare_network(raw,{});
+                auto missingInputs=missingRoot;missingRoot.root.reset();
+                auto valid=missingInputs;valid.segmented_lines_infos.front().metadata["flow"]="100";
+                const std::array<DuctNetwork,4> cases{empty,missingRoot,missingInputs,valid};
+                for(std::size_t i=0;i<cases.size();++i) {
+                    std::vector<std::pair<NetworkAnalysisCheck,NetworkAnalysisCheckState>> observed;
+                    const auto expected=NetworkAnalyzer{}.analyze(cases[i]);
+                    const auto actual=NetworkAnalyzer{}.analyze(cases[i],[&](auto check,auto state){observed.emplace_back(check,state);});
+                    if(actual.issues.size()!=expected.issues.size())++errors;
+                    else for(std::size_t j=0;j<actual.issues.size();++j)
+                        if(actual.issues[j].item_id!=expected.issues[j].item_id || actual.issues[j].message!=expected.issues[j].message)++errors;
+                    const auto terminal=i==0?NetworkAnalysisCheck::DuctSegments:
+                        (i==1?NetworkAnalysisCheck::RootSegment:NetworkAnalysisCheck::SegmentInputs);
+                    const auto lastState=i==3?NetworkAnalysisCheckState::Passed:NetworkAnalysisCheckState::Failed;
+                    if(observed.empty() || observed.back().first!=terminal || observed.back().second!=lastState ||
+                        observed.size()!=(i==0?2u:(i==1?4u:6u)))++errors;
+                }
+                fwprintf(log,L"Analyzer observation: unchanged issues and skipped dependent checks on missing segments/root; actual failed/valid segment metadata. Errors: %d\n",errors);
             }
             fwprintf(log,L"Native controls: 20 scroll/resize cycles, original label positions restored; dark scrollbar drag, track click, wheel and auto-hide; explicit card fixtures and search checked. Errors: %d\n",errors);
             registration.ShowWindow(SW_HIDE);registered.ShowWindow(SW_HIDE);

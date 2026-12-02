@@ -4,6 +4,7 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
+#include "autocad/ui/controls/NetworkAnalysisResults.h"
 #include "autocad/ui/panels/NetworkMultiLevelUi.h"
 #include <array>
 #include <cmath>
@@ -20,7 +21,7 @@ enum NetworkControl : UINT
     NC_SEGMENTS, NC_FLOW, NC_BOD, NC_DIMENSIONS, NC_REFRESH, NC_STATUS, NC_NOTICE,
     NC_METHOD_LABEL,NC_METHOD,NC_HEAD_LABEL,NC_HEAD,NC_VELOCITY_LABEL,NC_VELOCITY,
     NC_PARAMETERS,NC_MATERIAL_SECTION,NC_MATERIAL_LABEL,NC_MATERIAL,NC_ROUGHNESS_LABEL,NC_ROUGHNESS,
-    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE
+    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS
 };
 void RefreshNetworkCards();
 void EditNetworkDraft(size_t index);
@@ -29,6 +30,7 @@ class NetworkRegistrationPage : public ScrollPage
 {
     bool m_loading = true;
     NetworkMultiLevelUi m_multiUi;
+    NetworkAnalysisResults m_analysisResults;
     std::uint64_t m_demoSession=0;
     CEdit* m_name = nullptr;
     CComboBox *m_system = nullptr, *m_method = nullptr, *m_material = nullptr;
@@ -60,15 +62,24 @@ class NetworkRegistrationPage : public ScrollPage
         const auto& session=NetworkSession::Current();
         const auto* network=session.network.get();
         const bool root=network && network->root.has_value();
+        const auto& view=session.analysisUi;
+        for(auto& control:m_controls)control->EnableWindow(!view.Running());
         static_cast<UiButton*>(GetDlgItem(NC_ROOT))->SetSelectionComplete(root);
         static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && network->air_terminal_block_name.has_value());
         static_cast<UiButton*>(GetDlgItem(NC_DAMPER))->SetSelectionComplete(root && network->damper_block_name.has_value());
         GetDlgItem(NC_ROOT)->EnableWindow(!session.busy);
         for(UINT id:{NC_TERMINAL,NC_DAMPER,NC_REFRESH,NC_ANALYZE})GetDlgItem(id)->EnableWindow(root && !session.busy);
         GetDlgItem(NC_NEW)->EnableWindow(!session.busy);
-        if(m_multiUi.Multi()) {
-            for(UINT id:{NC_ANALYZE,NC_REGISTER,NC_REFRESH})GetDlgItem(id)->EnableWindow(FALSE);
-        } else GetDlgItem(NC_REGISTER)->EnableWindow(NetworkSession::CanRegister());
+        const bool passed=view.phase==NetworkAnalysisPresentation::Phase::Passed && session.analysis && session.analysis->ok();
+        auto* action=static_cast<UiButton*>(GetDlgItem(NC_ANALYZE));
+        action->SetWindowText(view.Running()?L"Analyzing Network...":(passed?L"Register Network":L"Analyze Network"));
+        action->SetRole(passed?UiStyle::ButtonRole::Generation:UiStyle::ButtonRole::Primary);
+        action->SetLoading(view.Running());
+        if(passed)action->EnableWindow(NetworkSession::CanRegister());
+        if(m_multiUi.Multi())for(UINT id:{NC_ANALYZE,NC_REFRESH})GetDlgItem(id)->EnableWindow(FALSE);
+        m_analysisResults.ShowWindow(view.Visible() && !m_multiUi.Multi()?SW_SHOW:SW_HIDE);
+        m_analysisResults.Refresh();
+        Relayout();
         for(UINT id:{ML_SINGLE,ML_MULTI})if(auto* control=GetDlgItem(id))control->EnableWindow(!session.busy);
         SetDlgItemText(NC_NOTICE,m_multiUi.Multi()?
             L"Multi-Level is a UI prototype. Riser and level data are mock; analysis, registration and drawing updates are unavailable.":
@@ -108,10 +119,12 @@ class NetworkRegistrationPage : public ScrollPage
         draft.dimensions=IsDlgButtonChecked(NC_DIMENSIONS)==BST_CHECKED;
         return draft;
     }
-    bool Validate()
+    bool Validate(std::optional<std::size_t>* failedCheck=nullptr)
     {
+        if(failedCheck)failedCheck->reset();
         if (Text(NC_NAME).IsEmpty())
         { Status(L"Enter a network name."); m_name->SetFocus(); EnsureVisible(m_name); return false; }
+        if(failedCheck)*failedCheck=3; // These fields belong to the sizing-configuration check.
         if(!ValidNumber(NC_ASPECT,1,true,L"Maximum aspect ratio must be at least 1.0.") ||
             !ValidNumber(NC_ROUGHNESS,0,true,L"Absolute roughness must be a non-negative value in millimeters."))return false;
         if(Text(NC_METHOD)==L"Equal Friction")
@@ -119,6 +132,7 @@ class NetworkRegistrationPage : public ScrollPage
         else if(!ValidNumber(NC_VELOCITY,0,false,L"Required velocity must be a positive number in FPM."))return false;
         if (_wtoi(Text(NC_MIN)) > _wtoi(Text(NC_MAX)))
         { Status(L"Minimum dimension must not exceed maximum dimension."); return false; }
+        if(failedCheck)failedCheck->reset();
         for (size_t i=0;i<NetworkSession::Drafts().size();++i)
             if (!(NetworkSession::Current().editing_network_id &&
                   NetworkSession::Drafts()[i].id==NetworkSession::Current().form.id) &&
@@ -141,7 +155,7 @@ protected:
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
         const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
         const int parameters=sizing+202,material=parameters+244;
-        const int visualization=material+326;
+        const int visualization=material+202;
         if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
             {sizing,sizing+190},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
         else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+190},
@@ -178,15 +192,20 @@ protected:
         heading(NC_MATERIAL_SECTION,material+12);
         Place(NC_MATERIAL_LABEL,margin,material+54,full,24);Place(NC_MATERIAL,margin,material+86,full,240);
         row(NC_ROUGHNESS_LABEL,NC_ROUGHNESS,material+144);
-        const int half=(full-12)/2;
-        Place(NC_ANALYZE,margin,material+220,half,36);Place(NC_REGISTER,margin+half+12,material+220,half,36);
-        Place(NC_NEW,margin,material+268,full,32);
         heading(NC_VISUALIZATION,visualization+12);
         Place(NC_SEGMENTS,margin,visualization+54,full,28);Place(NC_FLOW,margin,visualization+90,full,28);
         Place(NC_BOD,margin,visualization+126,full,28);Place(NC_DIMENSIONS,margin,visualization+162,full,28);
         Place(NC_REFRESH,margin,visualization+210,full,36);
-        Place(NC_STATUS,margin,visualization+266,full,44);Place(NC_NOTICE,margin,visualization+326,full,66);
-        m_contentHeight=visualization+414;
+        const int actionTop=visualization+270;
+        Place(NC_ANALYZE,margin,actionTop,full,36);
+        const bool results=NetworkSession::Current().analysisUi.Visible() && !multi;
+        const int resultsTop=actionTop+36+12;
+        const int resultsHeight=results?m_analysisResults.Height(full):0;
+        if(results)Place(m_analysisResults,margin,resultsTop,full,resultsHeight);
+        const int resetTop=results?resultsTop+resultsHeight+12:resultsTop;
+        Place(NC_NEW,margin,resetTop,full,32);
+        Place(NC_STATUS,margin,resetTop+44,full,44);Place(NC_NOTICE,margin,resetTop+104,full,66);
+        m_contentHeight=resetTop+192;
     }
     void ShowRegistrationControls()
     {
@@ -257,8 +276,7 @@ protected:
         Label(L"Absolute roughness (mm)",NC_ROUGHNESS_LABEL);NumberEdit(NC_ROUGHNESS,L"0.15");
         Control<CButton>(L"Analyze Network",BS_PUSHBUTTON,NC_ANALYZE);
         static_cast<UiButton*>(GetDlgItem(NC_ANALYZE))->SetPrimary(true);
-        Control<CButton>(L"Register",BS_PUSHBUTTON,NC_REGISTER,true);
-        static_cast<UiButton*>(GetDlgItem(NC_REGISTER))->SetPrimary(true);
+        if(!m_analysisResults.Create(this,NC_ANALYSIS_RESULTS,m_font,m_buttonFont))return -1;
         Control<CButton>(L"New Network / Reset Form",BS_PUSHBUTTON,NC_NEW);
         Label(L"Network visualization",NC_VISUALIZATION,true);
         Control<CButton>(L"Segments",BS_AUTOCHECKBOX,NC_SEGMENTS);
@@ -288,31 +306,38 @@ protected:
             if(code==BN_CLICKED && id==NC_ROOT) {
                 NetworkActions::Request(NetworkActions::Action::PickRoot,m_hWnd);
                 UpdateSelectionState();Status(NetworkSession::Current().message);
-            } else if(code==BN_CLICKED && (id==NC_ANALYZE || id==NC_REGISTER || id==NC_REFRESH))
+            } else if(code==BN_CLICKED && (id==NC_ANALYZE || id==NC_REFRESH))
                 Status(L"Multi-Level is a UI prototype. Switch to Single-Level for analysis and registration.");
             // Shared form controls retain edits, but prototype edits never reach the domain or DWG.
             return TRUE;
         }
         if (code==BN_CLICKED)
         {
-            if (id==NC_REGISTER)
-            {
-                try {
-                    NetworkSession::UpdateForm(Read());
-                    if(Validate()) {
-                        NetworkSession::RegisterCurrent();
-                        LoadForm(NetworkSession::Current().form);
-                        RefreshNetworkCards();
-                    }
-                } catch(const std::exception& error) { Status(CString(error.what())); }
-                return TRUE;
-            }
             if (id==NC_NEW) { NewDraft(); return TRUE; }
             if (id==NC_ANALYZE)
             {
+                if(NetworkSession::Current().busy)return TRUE;
+                // Capture the intent before UpdateForm can invalidate stale results.
+                const bool registering=NetworkSession::CanRegister();
+                std::optional<std::size_t> failedCheck;
                 try {
                     NetworkSession::UpdateForm(Read());
-                    if(Validate())NetworkSession::AnalyzeCurrent();
+                    if(registering) {
+                        if(Validate()) {
+                            NetworkSession::RegisterCurrent();
+                            LoadForm(NetworkSession::Current().form);RefreshNetworkCards();
+                        }
+                    } else if(Validate(&failedCheck))NetworkSession::AnalyzeCurrent();
+                    else {
+                        auto& view=NetworkSession::Current().analysisUi;
+                        view.phase=NetworkAnalysisPresentation::Phase::Failed;
+                        view.checks.fill(NetworkAnalysisPresentation::Check::NotRun);
+                        if(failedCheck)view.checks[*failedCheck]=NetworkAnalysisPresentation::Check::Failed;
+                        GetDlgItemText(NC_STATUS,view.explanation);
+                        NetworkSession::Current().analysis.reset();
+                        NetworkSession::Current().form.status=L"Needs analysis";
+                        NetworkSession::Current().message=view.explanation;
+                    }
                 } catch(const std::exception& error) { Status(CString(error.what())); }
                 UpdateSelectionState();return TRUE;
             }
@@ -362,7 +387,6 @@ public:
         CheckDlgButton(NC_FLOW,draft.flow?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(NC_BOD,draft.bod?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(NC_DIMENSIONS,draft.dimensions?BST_CHECKED:BST_UNCHECKED);
-        SetDlgItemText(NC_REGISTER,L"Register");
         Status(NetworkSession::Current().message);
         UpdateMethod();UpdateSelectionState();m_loading=false; ScrollTo(0);
     }
@@ -383,7 +407,10 @@ public:
             }
             LoadForm(NetworkSession::Current().form);
         }
-        UpdateSelectionState();Status(NetworkSession::Current().message);return 0;
+        UpdateSelectionState();Status(NetworkSession::Current().message);
+        if(NetworkSession::Current().analysisUi.Running())
+            RedrawWindow(nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        return 0;
     }
     DECLARE_MESSAGE_MAP()
 };

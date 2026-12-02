@@ -38,12 +38,19 @@ void NetworkSession::StopNotifications() {
 }
 void NetworkSession::InvalidateAnalysis() {
     Current().analysis.reset();
+    auto& presentation=Current().analysisUi;
+    if(presentation.Visible()) {
+        presentation.phase=NetworkAnalysisPresentation::Phase::Outdated;
+        presentation.checks.fill(NetworkAnalysisPresentation::Check::NotRun);
+        presentation.explanation=L"Previous analysis results are no longer valid for the current draft.\nRe-analyze the network to register.";
+    }
     Current().form.status = L"Draft";
     Current().message = L"The draft changed. Analyze the network before registering.";
     Notify();
 }
 bool NetworkSession::CanRegister() {
-    return !Current().busy && Current().network && Current().analysis && Current().analysis->ok();
+    return !Current().busy && Current().network && Current().analysis && Current().analysis->ok() &&
+        Current().analysisUi.phase==NetworkAnalysisPresentation::Phase::Passed;
 }
 void NetworkSession::ResetDraft() {
     Current() = NetworkDraftSession{};

@@ -3,6 +3,13 @@
 #include "autocad/ui/PalettePage.h"
 #endif
 
+BEGIN_MESSAGE_MAP(NetworkAnalysisResults,CWnd)
+    ON_WM_PAINT()
+    ON_WM_ERASEBKGND()
+    ON_WM_TIMER()
+    ON_MESSAGE(WM_PRINTCLIENT,OnPrintClient)
+END_MESSAGE_MAP()
+
 BEGIN_MESSAGE_MAP(NetworkRegistrationPage,ScrollPage)
     ON_MESSAGE(WM_DSD_NETWORK_UPDATED,OnNetworkUpdated)
     ON_WM_CREATE()

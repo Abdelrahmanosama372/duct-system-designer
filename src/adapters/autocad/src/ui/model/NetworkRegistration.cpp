@@ -44,21 +44,66 @@ void summarize(NetworkDraft& form, const dsd::application::DuctNetwork& network)
 }
 } // namespace
 void NetworkSession::AnalyzeCurrent() {
-    auto& session = Current();
-    if (session.busy || !session.network)
+    auto& session=Current();
+    if(session.busy || !session.network)
         throw std::invalid_argument("Select a root and finish drawing selection before analysis");
-    session.analysis = DuctUi::Application().analyze_network(*session.network);
-    summarize(session.form, *session.network);
-    if (session.analysis->ok()) {
-        session.form.status = L"Analyzed";
-        session.message = L"Analysis passed. The network can now be registered.";
-    } else {
-        session.form.status = L"Needs analysis";
-        session.message = L"Analysis failed: ";
-        for (const auto& issue : session.analysis->issues)
-            session.message += wide(issue.item_id) + L": " + wide(issue.message) + L". ";
+    using Presentation=NetworkAnalysisPresentation;
+    auto& view=session.analysisUi;
+    view={};view.phase=Presentation::Phase::Running;
+    session.analysis.reset();session.busy=true;
+    session.form.status=L"Analyzing";session.message=L"Analyzing network...";
+    // Notifications paint the actual transition immediately; there are no fake stages,
+    // delay loops, nested message pumps, or calls into AutoCAD from worker threads.
+    try {
+        Notify();
+        session.analysis=DuctUi::Application().analyze_network(*session.network,
+            [&](dsd::application::NetworkAnalysisCheck check,dsd::application::NetworkAnalysisCheckState state) {
+                const auto index=static_cast<std::size_t>(check);
+                using State=dsd::application::NetworkAnalysisCheckState;
+                view.checks[index]=state==State::Checking?Presentation::Check::Checking:
+                    (state==State::Passed?Presentation::Check::Passed:Presentation::Check::Failed);
+                Notify();
+            });
+        summarize(session.form,*session.network);
+        if(session.analysis->ok()) {
+            view.checks[3]=Presentation::Check::Checking;Notify();
+            try {
+                // Validate the same settings used during registration. Actual duct sizing
+                // remains in geometry generation; it must not be reported as completed here.
+                (void)sizing_config(session.form);
+                view.checks[3]=Presentation::Check::Passed;
+            } catch(const std::exception& error) {
+                view.checks[3]=Presentation::Check::Failed;
+                throw;
+            }
+            view.phase=Presentation::Phase::Passed;
+            view.explanation=L"Analysis completed successfully.";
+            session.form.status=L"Analyzed";
+            session.message=L"Analysis passed. The network can now be registered.";
+        } else {
+            view.phase=Presentation::Phase::Failed;
+            session.form.status=L"Needs analysis";
+            session.message=L"Analysis failed: ";
+            for(const auto& issue:session.analysis->issues) {
+                const CString detail=wide(issue.item_id)+L": "+wide(issue.message)+L".";
+                if(!view.explanation.IsEmpty())view.explanation+=L"\n";
+                view.explanation+=detail;session.message+=detail+L" ";
+            }
+        }
+    } catch(const std::exception& error) {
+        view.phase=Presentation::Phase::Failed;
+        view.explanation=wide(error.what());session.form.status=L"Needs analysis";
+        session.message=L"Analysis failed: "+view.explanation;
+        for(auto& check:view.checks)if(check==Presentation::Check::Checking)check=Presentation::Check::Failed;
+    } catch(...) {
+        view.phase=Presentation::Phase::Failed;
+        view.explanation=L"Unable to complete network analysis.";
+        session.form.status=L"Needs analysis";session.message=view.explanation;
+        for(auto& check:view.checks)if(check==Presentation::Check::Checking)check=Presentation::Check::Failed;
     }
-    Notify();
+    if(!view.Running())for(auto& check:view.checks)
+        if(check==Presentation::Check::Pending)check=Presentation::Check::NotRun;
+    session.busy=false;Notify();
 }
 void NetworkSession::RegisterCurrent() {
     auto& session = Current();

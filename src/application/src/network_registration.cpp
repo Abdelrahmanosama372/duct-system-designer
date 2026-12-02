@@ -18,8 +18,9 @@ std::wstring name_key(const std::wstring &name) {
     return key;
 }
 } // namespace
-NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network) const {
-    return network_analyzer_.analyze(network);
+NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network,
+    const NetworkAnalysisObserver& observer) const {
+    return network_analyzer_.analyze(network,observer);
 }
 void DsdApplication::register_network(DuctNetwork network) {
     const auto key = name_key(network.name);

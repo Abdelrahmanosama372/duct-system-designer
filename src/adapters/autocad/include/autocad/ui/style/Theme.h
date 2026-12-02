@@ -108,6 +108,14 @@ namespace UiStyle
         Gdiplus::SolidBrush brush(Color(fill));Gdiplus::Pen pen(Color(border),1.0f);
         graphics.FillPath(&brush,&path);graphics.DrawPath(&pen,&path);
     }
+    inline void Spinner(CDC& dc,const CRect& rect,COLORREF ink) {
+        Gdiplus::Graphics graphics(dc.GetSafeHdc());
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::Pen pen(Color(ink),2.f);
+        const float angle=static_cast<float>((GetTickCount64()/4)%360);
+        graphics.DrawArc(&pen,static_cast<float>(rect.left+2),static_cast<float>(rect.top+2),
+            static_cast<float>(rect.Width()-4),static_cast<float>(rect.Height()-4),angle,260.f);
+    }
     inline COLORREF NetworkStatusInk(const VisualStyle& style,const CString& status) {
         // Preserve the existing styles until they opt into the expanded palette.
         if(style.information==CLR_INVALID)return status==L"Registered" || status==L"Analyzed"?style.success:style.amber;

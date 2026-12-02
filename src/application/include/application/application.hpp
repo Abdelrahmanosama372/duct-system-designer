@@ -23,7 +23,8 @@ class DsdApplication {
                              const NetworkProcessingOptions& options = {}) const;
     [[nodiscard]] DuctNetwork prepare_network(DuctNetwork draft,
                                               const std::vector<geometry::Block>& blocks) const;
-    [[nodiscard]] NetworkAnalysisResult analyze_network(const DuctNetwork& network) const;
+    [[nodiscard]] NetworkAnalysisResult analyze_network(const DuctNetwork& network,
+        const NetworkAnalysisObserver& observer={}) const;
     [[nodiscard]] std::vector<VisualizationText>
     create_visualization_texts(const DuctNetwork& network,
                                const VisualizationTextFields& fields) const;

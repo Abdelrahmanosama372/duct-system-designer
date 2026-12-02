@@ -10,7 +10,7 @@ private:
     std::unique_ptr<Gdiplus::Bitmap> m_iconImage;
     void PaintIcon(CDC& dc,const CRect& rect,COLORREF ink);
     void PaintIconWithText(CDC& dc,const CRect& rect,const CString& text,COLORREF ink);
-    bool m_iconWithText=false;
+    bool m_iconWithText=false,m_loading=false;
     bool m_hover=false, m_primary=false, m_flat=false, m_disclosure=false;
     bool m_selectionComplete=false,m_accentOutline=false;
     CString m_disclosureStatus;
@@ -136,7 +136,17 @@ private:
                 dc.SelectObject(before);dc.SetTextColor(enabled?colors.bright:colors.disabled);
                 rect.right=badge.left-UiStyle::Px(m_hWnd,8);
             }
-            if(m_iconWithText && m_icon!=Icon::None) {
+            if(m_loading) {
+                const int side=UiStyle::Px(m_hWnd,18),gap=UiStyle::Px(m_hWnd,8);
+                const int width=min(dc.GetTextExtent(text).cx,max(0,rect.Width()-side-gap));
+                const int left=rect.CenterPoint().x-(side+gap+width)/2;
+                CRect spinner(left,rect.CenterPoint().y-side/2,left+side,rect.CenterPoint().y+(side+1)/2);
+                UiStyle::Spinner(dc,spinner,UiStyle::Colors(m_hWnd).accent);
+                CRect caption(left+side+gap,rect.top,left+side+gap+width,rect.bottom);
+                dc.SetTextColor(UiStyle::Colors(m_hWnd).bright);
+                dc.DrawText(text,caption,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            }
+            else if(m_iconWithText && m_icon!=Icon::None) {
                 const auto& colors=UiStyle::Colors(m_hWnd);
                 PaintIconWithText(dc,rect,text,!enabled?colors.disabled:(m_selected?colors.accent:colors.muted));
             }
@@ -152,6 +162,7 @@ private:
         dc.SelectObject(oldFont);
     }
 protected:
+    afx_msg void OnTimer(UINT_PTR id) {if(id==91 && m_loading)Invalidate(FALSE);else CButton::OnTimer(id);}
     afx_msg void OnPaint() { CPaintDC dc(this);Paint(dc); }
     afx_msg LRESULT OnPrintClient(WPARAM wp,LPARAM)
     { CDC* dc=CDC::FromHandle(reinterpret_cast<HDC>(wp));Paint(*dc);return 0; }
@@ -166,6 +177,11 @@ protected:
     afx_msg void OnKillFocus(CWnd* next) { CButton::OnKillFocus(next);Invalidate(FALSE); }
 public:
     afx_msg void OnEnable(BOOL enabled){CButton::OnEnable(enabled);Invalidate(FALSE);}
+    void SetLoading(bool value) {
+        if(m_loading==value)return;
+        m_loading=value;if(value)SetTimer(91,80,nullptr);else KillTimer(91);Invalidate(FALSE);
+    }
+    bool Loading() const {return m_loading;}
     void SetChoiceDescription(LPCTSTR description){m_choiceDescription=description;Invalidate(FALSE);}
     void SetChoiceSummary(LPCTSTR status,LPCTSTR summary) {m_choiceStatus=status;m_choiceSummary=summary;Invalidate(FALSE);}
     const CString& ChoiceStatus() const {return m_choiceStatus;}
