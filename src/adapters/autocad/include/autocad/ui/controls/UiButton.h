@@ -86,9 +86,6 @@ private:
             // Filled actions use dark text for contrast; removal keeps a restrained red outline.
             dc.SetTextColor(!enabled?UiStyle::Colors(m_hWnd).disabled:
                 (primary && UiStyle::Colors(m_hWnd).darkPrimaryText?UiStyle::Colors(m_hWnd).input:(m_accentOutline?accent:UiStyle::Colors(m_hWnd).bright)));
-            if(focus && enabled && !m_flat && !m_disclosure)
-                dc.FillSolidRect(rect.left+UiStyle::Px(m_hWnd,12),rect.bottom-UiStyle::Px(m_hWnd,3),
-                    max(1,rect.Width()-UiStyle::Px(m_hWnd,24)),1,primary?UiStyle::Colors(m_hWnd).bright:accent);
             rect.DeflateRect(UiStyle::Px(m_hWnd,m_flat?2:12),0);
             if((m_flat || m_disclosure) && !text.IsEmpty() && (text[0]==0x25BC || text[0]==0x25B6))
             {
