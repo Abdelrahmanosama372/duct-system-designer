@@ -66,18 +66,16 @@ BEGIN_MESSAGE_MAP(ClashRow,CButton)
     ON_MESSAGE(WM_PRINTCLIENT,OnPrint)
 END_MESSAGE_MAP()
 class DetectionProgress final : public CStatic {
-    std::optional<int> m_percent;
+    int m_percent=0;
     void DrawItem(LPDRAWITEMSTRUCT item) override {
         auto* dc=CDC::FromHandle(item->hDC);const auto& colors=UiStyle::Colors(m_hWnd);CRect rect(item->rcItem);
         dc->FillSolidRect(rect,colors.section);UiStyle::Rounded(*dc,rect,colors.input,colors.input,UiStyle::Px(m_hWnd,4));
         CRect fill=rect;fill.DeflateRect(1,1);
-        if(m_percent)fill.right=fill.left+MulDiv(fill.Width(),std::clamp(*m_percent,0,100),100);
-        else {const int segment=max(1,fill.Width()/5),travel=max(1,fill.Width()-segment);
-            fill.left+=static_cast<int>((GetTickCount64()/20)%travel);fill.right=fill.left+segment;}
+        fill.right=fill.left+MulDiv(fill.Width(),std::clamp(m_percent,0,100),100);
         if(fill.Width()>0)UiStyle::Rounded(*dc,fill,colors.accent,colors.accent,UiStyle::Px(m_hWnd,3));
     }
 public:
-    void SetProgress(std::optional<int> percent){m_percent=percent;Invalidate(FALSE);}
+    void SetProgress(int percent){m_percent=percent;Invalidate(FALSE);}
 };
 CString ElapsedText(std::chrono::milliseconds elapsed) {
     const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(elapsed).count();CString text;
@@ -177,6 +175,8 @@ void CollisionDetectionPage::UpdateVisibility() {
     show(CC_DETECT,!running);GetDlgItem(CC_CLEARANCE)->EnableWindow(!running);show(CC_INPUT_MESSAGE,m_invalidClearance);
     for(UINT id:{CC_PROGRESS_HEADING,CC_STAGE,CC_PERCENT,CC_PROGRESS_BAR,CC_PROCESSED_LABEL,CC_PROCESSED,
         CC_FOUND_LABEL,CC_FOUND,CC_ELAPSED_LABEL,CC_ELAPSED,CC_PREPARE_STEP,CC_IDENTIFY_STEP,CC_COMPARE_STEP,CC_COLLECT_STEP,CC_CANCEL})show(id,running);
+    const bool showProgress=running && (m_operation.Stage()==DuctUi::Demo::DetectionStage::Comparing || m_operation.Stage()==DuctUi::Demo::DetectionStage::Collecting);
+    show(CC_PERCENT,showProgress);show(CC_PROGRESS_BAR,showProgress);
     const bool summary=state==DetectionState::Completed || state==DetectionState::Failed || state==DetectionState::Cancelled;
     show(CC_SUMMARY_TITLE,summary);show(CC_SUMMARY_BODY,summary);
     show(CC_TABLE_HEADER,hasResults);show(CC_HINT,hasResults);show(CC_EMPTY_TITLE,!hasResults);show(CC_EMPTY_DETAIL,!hasResults);
@@ -200,8 +200,15 @@ void CollisionDetectionPage::UpdateOperationControls() {
         const wchar_t* current[]={L"Simulation: preparing sample network geometry...",L"Simulation: identifying sample duct components...",
             L"Simulation: comparing sample component pairs...",L"Simulation: collecting sample clash results..."};
         SetDlgItemText(CC_STAGE,current[stage]);const auto percent=m_operation.Percentage();
-        if(percent)text.Format(L"%d%% of component pairs",*percent);else text=L"Working...";
-        SetDlgItemText(CC_PERCENT,text);static_cast<DetectionProgress*>(GetDlgItem(CC_PROGRESS_BAR))->SetProgress(percent);
+        // Before comparison only the stage text is shown. A full comparison bar
+        // remains visible during collection; it does not imply publication is done.
+        const bool collecting=m_operation.Stage()==DetectionStage::Collecting;
+        const bool showProgress=percent.has_value() || collecting;
+        const int comparisonPercent=collecting?100:percent.value_or(0);
+        text.Format(L"%d%% of component pairs",comparisonPercent);
+        SetDlgItemText(CC_PERCENT,text);static_cast<DetectionProgress*>(GetDlgItem(CC_PROGRESS_BAR))->SetProgress(comparisonPercent);
+        GetDlgItem(CC_PERCENT)->ShowWindow(showProgress && !m_details?SW_SHOW:SW_HIDE);
+        GetDlgItem(CC_PROGRESS_BAR)->ShowWindow(showProgress && !m_details?SW_SHOW:SW_HIDE);
         text.Format(L"%zu / %zu",m_operation.ComponentsProcessed(),m_operation.TotalComponents());SetDlgItemText(CC_PROCESSED,text);
         text.Format(L"%zu",m_operation.ClashesFound());SetDlgItemText(CC_FOUND,text);SetDlgItemText(CC_ELAPSED,ElapsedText(m_operation.Elapsed()));
         const UINT ids[]={CC_PREPARE_STEP,CC_IDENTIFY_STEP,CC_COMPARE_STEP,CC_COLLECT_STEP};

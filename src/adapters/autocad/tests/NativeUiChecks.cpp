@@ -849,8 +849,13 @@ public:
                     }
                     collision->SetDlgItemText(CC_CLEARANCE,L"25");press(CC_DETECT);
                     if(collision->SimulationStateForCheck()!=State::Running || collision->GetDlgItem(CC_CLEARANCE)->IsWindowEnabled() || shown(CC_DETECT) || !shown(CC_CANCEL))++errors;
-                    collision->AdvanceSimulationForCheck();press(CC_DETECT); // A second request must not restart the active run.
+                    if(shown(CC_PERCENT) || shown(CC_PROGRESS_BAR))++errors;
+                    collision->AdvanceSimulationForCheck();
+                    if(shown(CC_PERCENT) || shown(CC_PROGRESS_BAR))++errors;
+                    press(CC_DETECT); // A second request must not restart the active run.
                     collision->AdvanceSimulationForCheck();collision->AdvanceSimulationForCheck();
+                    if(!shown(CC_PERCENT) || !shown(CC_PROGRESS_BAR))++errors;
+                    collision->GetDlgItemText(CC_PERCENT,value);if(value!=L"8% of component pairs")++errors;
                     collision->GetDlgItemText(CC_FOUND,value);if(value!=L"1")++errors;
                     collision->GetDlgItemText(CC_PROCESSED,value);if(value!=L"2 / 24")++errors;
                     collision->GetDlgItemText(CC_COUNT,value);if(value!=L"0 Clashes")++errors;
@@ -858,7 +863,11 @@ public:
                     press(CC_CANCEL);
                     if(collision->SimulationStateForCheck()!=State::Cancelled || !shown(CC_DETECT) || !collision->GetDlgItem(CC_CLEARANCE)->IsWindowEnabled())++errors;
                     Capture(*collision,L"analysis-cancelled.png",true);
-                    press(CC_DETECT);finish();
+                    press(CC_DETECT);
+                    for(int step=0;step<14;++step)collision->AdvanceSimulationForCheck();
+                    collision->GetDlgItemText(CC_PERCENT,value);
+                    if(value!=L"100% of component pairs" || !shown(CC_PROGRESS_BAR))++errors;
+                    Capture(*collision,L"analysis-collecting.png",true);finish();
                     if(collision->SimulationStateForCheck()!=State::Completed || !shown(CC_ROW_FIRST+11) || shown(CC_EMPTY_TITLE))++errors;
                     collision->GetDlgItemText(CC_COUNT,value);if(value!=L"12 Clashes")++errors;
                     collision->GetDlgItemText(CC_SUMMARY_BODY,value);if(value.Find(L"24 Components")<0)++errors;
