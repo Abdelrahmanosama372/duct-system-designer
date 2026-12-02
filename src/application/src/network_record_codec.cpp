@@ -64,6 +64,7 @@ std::wstring wide(const std::vector<std::uint32_t> &points) {
 class Writer {
   public:
     static constexpr bool reading = false;
+    std::uint32_t version=SchemaVersion;
     std::string bytes;
     template <class... T> void operator()(T &...x) { (value(x), ...); }
     void scalar(std::uint64_t x) {
@@ -124,6 +125,7 @@ class Reader {
 
   public:
     static constexpr bool reading = true;
+    std::uint32_t version=SchemaVersion;
     explicit Reader(std::string_view bytes) : bytes_(bytes) {
         if (bytes.size() > MaxBytes)
             throw std::invalid_argument("Persistent record exceeds size limit");
@@ -447,10 +449,14 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.registered, x.space_handle, x.visualization_fields.flow,
           x.visualization_fields.dimensions, x.visualization_fields.bod, x.visualization_visible,
           x.show_segments, x.entities);
-    else if constexpr (std::is_same_v<U, ProjectInformation>)
+    else if constexpr (std::is_same_v<U, BuildingLevel>)
+        a(x.id,x.name,x.elevation_mm,x.boundary_handle);
+    else if constexpr (std::is_same_v<U, ProjectInformation>) {
         a(x.project_name, x.project_number, x.building_name, x.project_address, x.client_name,
           x.organization_name, x.author, x.level_name, x.drawing_number, x.revision,
           x.additional_information);
+        if(a.version>=2)a(x.building_levels);
+    }
     else if constexpr (std::is_same_v<U, DrawingHeader>)
         a(x.project, x.next_network_id);
     else
@@ -467,7 +473,8 @@ std::uint64_t checksum(std::string_view bytes) {
 template <class T> std::string encode(T value) {
     Writer writer;
     std::string magic = "DSD-NOD";
-    std::uint32_t version = SchemaVersion;
+    std::uint32_t version = std::is_same_v<T,DrawingHeader>?2:SchemaVersion;
+    writer.version=version;
     writer(magic, version, value);
     writer.scalar(checksum(writer.bytes));
     if (writer.bytes.size() > MaxBytes)
@@ -484,8 +491,9 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || version != SchemaVersion)
+    if (magic != "DSD-NOD" || (version != SchemaVersion && !(std::is_same_v<T,DrawingHeader> && version==2)))
         throw std::invalid_argument("Unsupported network persistence format/version");
+    reader.version=version;
     T value{};
     reader(value);
     reader.finish();
@@ -553,12 +561,14 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
     return record;
 }
 std::string NetworkRecordCodec::encode_header(const DrawingHeader &header) {
+    if(header.project)validate_building_levels(header.project->building_levels);
     return encode(header);
 }
 DrawingHeader NetworkRecordCodec::decode_header(std::string_view data) {
     auto header = decode<DrawingHeader>(data);
     if (header.next_network_id <= 0)
         throw std::invalid_argument("Invalid persistent network counter");
+    if(header.project)validate_building_levels(header.project->building_levels);
     return header;
 }
 } // namespace dsd::application::persistence

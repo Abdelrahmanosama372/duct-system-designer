@@ -2,6 +2,8 @@
 #include "PersistenceDatabase.h"
 #include "dbdict.h"
 #include "dbxrecrd.h"
+#include "dbpl.h"
+#include <set>
 #include <algorithm>
 #include <charconv>
 #include <cwchar>
@@ -104,6 +106,55 @@ void write_record(AcDbDatabase &db, AcDbObjectId parent, const wchar_t *name,
         append();
     check(record->setFromRbChain(*chain), "Could not write NOD record");
 }
+
+// Store actual translated DWG object references alongside the portable header.
+void write_level_refs(AcDbDatabase& db,AcDbObjectId root,const DrawingHeader& header) {
+    const auto dictId=dictionary(db,root,L"LEVEL_AREAS");auto* dict=get<AcDbDictionary>(db,dictId,AcDb::kForWrite);
+    std::set<std::wstring> retained;
+    if(header.project)for(const auto& level:header.project->building_levels) {
+        const auto key=wide(level.id);retained.insert(key);AcDbObjectId recordId;AcDbXrecord* record=nullptr;
+        if(dict->has(key.c_str())){check(dict->getAt(key.c_str(),recordId),"Could not find level area reference");record=get<AcDbXrecord>(db,recordId,AcDb::kForWrite);}
+        else {auto value=std::make_unique<AcDbXrecord>();check(dict->setAt(key.c_str(),value.get(),recordId),"Could not create level area reference");record=value.release();adopted(db,record);}
+        record->setXlateReferences(true);
+        auto* raw=acutNewRb(1);if(!raw)throw std::bad_alloc{};raw->resval.rstring=nullptr;std::unique_ptr<resbuf,Release> chain(raw);
+        check(acutNewString(key.c_str(),raw->resval.rstring),"Could not store level identifier");
+        const auto boundary=resolve(db,level.boundary_handle);
+        if(!level.boundary_handle.empty() && boundary.isNull())throw std::runtime_error("Level area boundary is missing");
+        if(!boundary.isNull()) {
+            auto* reference=acutNewRb(330);if(!reference)throw std::bad_alloc{};raw->rbnext=reference;
+            check(acdbGetAdsName(reference->resval.rlname,boundary),"Could not reference level area boundary");
+        }
+        check(record->setFromRbChain(*raw),"Could not save level area reference");
+    }
+    std::vector<std::wstring> removed;std::unique_ptr<AcDbDictionaryIterator> iterator(dict->newIterator());
+    for(;!iterator->done();iterator->next())if(!retained.contains(iterator->name()))removed.emplace_back(iterator->name());
+    for(const auto& key:removed) {
+        AcDbObjectId id;check(dict->remove(key.c_str(),id),"Could not remove level reference");
+        check(get<AcDbXrecord>(db,id,AcDb::kForWrite)->erase(),"Could not erase unused level reference");
+    }
+}
+void read_level_refs(AcDbDatabase& db,AcDbDictionary& root,DrawingHeader& header) {
+    if(!header.project)return;
+    AcDbObjectId dictId;Object<AcDbDictionary> refs;
+    if(root.has(L"LEVEL_AREAS")){check(root.getAt(L"LEVEL_AREAS",dictId),"Could not read level area references");refs=open<AcDbDictionary>(dictId);}
+    for(auto& level:header.project->building_levels) {
+        auto id=resolve(db,level.boundary_handle);
+        if(refs && refs->has(wide(level.id).c_str())) {
+            AcDbObjectId recordId;check(refs->getAt(wide(level.id).c_str(),recordId),"Could not read level area reference");
+            auto record=open<AcDbXrecord>(recordId);resbuf* raw=nullptr;check(record->rbChain(&raw),"Could not read level area pointer");
+            std::unique_ptr<resbuf,Release> chain(raw);id=AcDbObjectId::kNull;
+            for(auto* item=raw;item;item=item->rbnext)if(item->restype==330) {
+                if(acdbGetObjectId(id,item->resval.rlname)!=Acad::eOk)id=AcDbObjectId::kNull;break;
+            }
+        }
+        level.boundary_handle.clear();
+        if(!id.isNull() && id.isValid() && !id.isErased()) {
+            auto entity=open<AcDbEntity>(id);const auto* poly=AcDbPolyline::cast(entity.get());double area=0;
+            if(poly && poly->isClosed() && poly->getArea(area)==Acad::eOk && std::abs(area)>1e-10)level.boundary_handle=handle(*poly);
+        }
+    }
+}
+
 } // namespace
 StoredDrawing NodNetworkRepository::Read(AcDbDatabase &database) const {
     StoredDrawing out;
@@ -119,6 +170,7 @@ StoredDrawing NodNetworkRepository::Read(AcDbDatabase &database) const {
             throw std::invalid_argument("DSD persistence header is missing");
         check(root->getAt(L"HEADER", id), "Could not read drawing persistence header");
         out.header = NetworkRecordCodec::decode_header(read_record(id));
+        read_level_refs(database,*root,out.header);
         if (!root->has(L"NETWORKS"))
             return out;
         check(root->getAt(L"NETWORKS", id), "Could not read network dictionary");
@@ -155,6 +207,7 @@ StoredDrawing NodNetworkRepository::Read(AcDbDatabase &database) const {
 void NodNetworkRepository::Write(AcDbDatabase &db, const DrawingHeader &header,
                                  const std::vector<NetworkRecord> &networks) const {
     const auto root = dictionary(db, db.namedObjectsDictionaryId(), L"DSD");
+    write_level_refs(db,root,header);
     write_record(db, root, L"HEADER", NetworkRecordCodec::encode_header(header));
     const auto dict = dictionary(db, root, L"NETWORKS");
     for (const auto &network : networks)

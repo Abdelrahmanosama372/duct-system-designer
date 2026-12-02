@@ -13,10 +13,13 @@ struct DrawingSession {
     int next_id = 1;
     std::array<CString,ProjectInfo::Count> project_draft{}, project_saved{};
     bool project_editing = true;
+    std::vector<ProjectInfo::LevelDraft> level_draft,level_saved;
+    ProjectInfo::LevelEditor level_editor;
 };
 using DrawingKeyProvider = void* (*)();
 void SetDrawingKeyProvider(DrawingKeyProvider provider);
 DrawingSession& Session();
+DrawingSession* FindDrawingSession(void* key);
 void ReleaseDrawingSession(void* key);
 void ClearDrawingSessions();
 dsd::application::DsdApplication& Application();

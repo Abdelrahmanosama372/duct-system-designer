@@ -277,6 +277,7 @@ void commit_change(const std::function<void()> &change) {
     const int old_next_id = NetworkSession::NextId();
     const auto old_project_draft = ProjectInfo::Draft(), old_project_saved = ProjectInfo::Saved();
     const bool old_editing = ProjectInfo::Editing();
+    const auto old_levels=ProjectInfo::Levels(),old_saved_levels=ProjectInfo::SavedLevels();
     try {
         Transaction transaction(*document->database());
         change();
@@ -296,6 +297,7 @@ void commit_change(const std::function<void()> &change) {
         ProjectInfo::Draft() = old_project_draft;
         ProjectInfo::Saved() = old_project_saved;
         ProjectInfo::Editing() = old_editing;
+        ProjectInfo::Levels()=old_levels;ProjectInfo::SavedLevels()=old_saved_levels;
         for (auto &[id, record] : state.records) {
             (void)id;
             Network::RebindPersistentNetwork(*document->database(), record);

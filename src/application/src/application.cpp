@@ -4,6 +4,7 @@
 namespace dsd::application {
 
 void DsdApplication::register_project_information(ProjectInformation information) {
+    validate_building_levels(information.building_levels);
     project_information_ = std::move(information);
 }
 

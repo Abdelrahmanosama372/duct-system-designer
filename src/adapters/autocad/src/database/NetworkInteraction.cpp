@@ -68,7 +68,9 @@ DocumentReactor documentReactor;
 
 bool is_visualization(const AcDbEntity& entity) {
     resbuf* data = entity.xData(visualizationApp);
-    const bool tagged = data != nullptr || Autocad::GeneratedGeometry::IsGenerated(entity);
+    resbuf* level_area=entity.xData(L"DSD_LEVEL_AREA");
+    const bool tagged = data != nullptr || level_area != nullptr || Autocad::GeneratedGeometry::IsGenerated(entity);
+    if(level_area)acutRelRb(level_area);
     if (data)
         acutRelRb(data);
     return tagged;

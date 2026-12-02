@@ -16,6 +16,10 @@ DuctUi::DrawingSession &DuctUi::Session() {
     }
     return *session;
 }
+DuctUi::DrawingSession* DuctUi::FindDrawingSession(void* key) {
+    const auto found=sessions.find(key);return found==sessions.end()?nullptr:found->second.get();
+}
+
 dsd::application::DsdApplication &DuctUi::Application() { return Session().application; }
 void DuctUi::ReleaseDrawingSession(void *key) { sessions.erase(key); }
 void DuctUi::ClearDrawingSessions() { sessions.clear(); }

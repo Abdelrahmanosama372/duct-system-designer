@@ -1,3 +1,4 @@
+#include "application/network_persistence.hpp"
 #include <afxwin.h>
 #include <afxext.h>
 #include <afxcmn.h>
@@ -1047,7 +1048,7 @@ public:
                         page.SendMessage(readOnly?WM_CTLCOLORSTATIC:WM_CTLCOLOREDIT,
                             reinterpret_cast<WPARAM>(dc.m_hDC),reinterpret_cast<LPARAM>(field->m_hWnd));
                         if(dc.GetTextColor()!=(editing?UiStyle::Colors(page.m_hWnd).bright:UiStyle::Colors(page.m_hWnd).muted))++errors;
-                        if(i!=ProjectInfo::AdditionalInformation)
+                        if(i!=ProjectInfo::AdditionalInformation && i!=ProjectInfo::LevelName)
                         {
                             auto oldFont=dc.SelectObject(field->GetFont());TEXTMETRIC metrics{};dc.GetTextMetrics(&metrics);dc.SelectObject(oldFont);
                             CRect client,window;field->GetClientRect(&client);field->GetWindowRect(&window);
@@ -1151,6 +1152,94 @@ public:
                     }
                 }
             }
+            {
+                ProjectInfo::Reset();ProjectInformationPage levels;
+                if(!levels.CreatePage(&frame,182))++errors;
+                else {
+                    levels.MoveWindow(0,0,540,820);levels.ShowWindow(SW_SHOW);Pump();
+                    const auto press=[&](UINT id){levels.SendDlgItemMessage(id,BM_CLICK);Pump();};
+                    const auto shown=[&](UINT id){return (levels.GetDlgItem(id)->GetStyle()&WS_VISIBLE)!=0;};
+                    if(shown(PI_FIELD_FIRST+ProjectInfo::LevelName) || !shown(PI_LEVELS_SECTION) || shown(PI_LEVEL_NAME))++errors;
+                    levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(levels,L"project-levels-empty-editing.png",true);
+                    CRect emptyBox,addBox;levels.GetDlgItem(PI_LEVEL_EMPTY)->GetWindowRect(&emptyBox);levels.GetDlgItem(PI_ADD_LEVEL)->GetWindowRect(&addBox);
+                    if(emptyBox.bottom+8>addBox.top)++errors;
+                    press(PI_SAVE);levels.GetDlgItemText(PI_LEVEL_EMPTY,value);
+                    if(shown(PI_ADD_LEVEL) || value.Find(L"Click Modify")<0)++errors;
+                    levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(levels,L"project-levels-empty-saved.png",true);
+                    press(PI_SAVE);ProjectInfo::Application().clear_project_information();
+
+                    press(PI_ADD_LEVEL);press(PI_SAVE_LEVEL);
+                    if(!ProjectInfo::Levels().empty())++errors;
+                    levels.GetDlgItemText(PI_LEVEL_MESSAGE,value);if(value.Find(L"name")<0)++errors;
+                    levels.SetDlgItemText(PI_LEVEL_NAME,L"Ground Floor");levels.SetDlgItemText(PI_LEVEL_ELEVATION,L"-400");
+                    // Native checks inject a boundary reference through the same UI draft the adapter fills.
+                    ProjectInfo::Editor().level->record.boundary_handle="AB1";
+                    levels.SendMessage(WM_DSD_LEVEL_AREA_CHANGED);press(PI_SAVE_LEVEL);
+                    if(ProjectInfo::Levels().size()!=1 || ProjectInfo::Levels()[0].record.elevation_mm!=-400)++errors;
+                    const auto firstId=ProjectInfo::Levels()[0].record.id;
+                    press(PI_ADD_LEVEL);levels.SetDlgItemText(PI_LEVEL_NAME,L" ground floor ");levels.SetDlgItemText(PI_LEVEL_ELEVATION,L"4000");press(PI_SAVE_LEVEL);
+                    if(ProjectInfo::Levels().size()!=1 || !ProjectInfo::Editor().level)++errors;
+                    levels.SetDlgItemText(PI_LEVEL_NAME,L"First Floor");levels.SetDlgItemText(PI_LEVEL_ELEVATION,L"nan");press(PI_SAVE_LEVEL);
+                    if(ProjectInfo::Levels().size()!=1)++errors;
+                    levels.SetDlgItemText(PI_LEVEL_ELEVATION,L"4000");press(PI_SAVE_LEVEL);
+                    if(ProjectInfo::Levels().size()!=2 || ProjectInfo::Levels()[1].record.id==firstId)++errors;
+                    press(PI_LEVEL_FIRST);if(!shown(PI_LEVEL_FIRST+5))++errors;
+                    press(PI_LEVEL_FIRST+5);levels.SetDlgItemText(PI_LEVEL_NAME,L"Ground Updated");press(PI_CANCEL_LEVEL);
+                    if(ProjectInfo::Levels()[0].record.name!=L"Ground Floor")++errors;
+                    levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(levels,L"project-building-levels-edit.png",true);
+                    ProjectInfo::SetPrepareLevelsHandler([](auto&){throw std::runtime_error("Boundary save rejected for regression check");});
+                    press(PI_SAVE);
+                    if(!ProjectInfo::Editing() || ProjectInfo::Application().project_information())++errors;
+                    ProjectInfo::SetPrepareLevelsHandler(nullptr);
+                    press(PI_SAVE);
+                    if(ProjectInfo::Editing() || ProjectInfo::SavedLevels().size()!=2 || shown(PI_ADD_LEVEL) || shown(PI_LEVEL_FIRST+5))++errors;
+                    auto record=ProjectInfo::Application().project_information();
+                    if(!record || record->building_levels.size()!=2 || record->building_levels[0].boundary_handle!="AB1")++errors;
+                    levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(levels,L"project-building-levels-saved.png",true);
+                    press(PI_SAVE);press(PI_LEVEL_FIRST+5);
+                    levels.SetDlgItemText(PI_LEVEL_ELEVATION,L"-2500");
+                    levels.SendMessage(WM_DSD_NETWORK_UPDATED,TRUE);levels.GetDlgItemText(PI_LEVEL_ELEVATION,value);if(value!=L"-2500")++errors;
+                    press(PI_SAVE_LEVEL);
+                    if(ProjectInfo::Levels()[0].record.elevation_mm!=-2500)++errors;
+                    ProjectInfo::SetLevelDependencyCheck([](const auto&){return std::wstring(L"Referenced by a network");});
+                    bool blocked=false;try{ProjectInfo::DeleteLevel(firstId);}catch(const std::exception&){blocked=true;}
+                    if(!blocked || ProjectInfo::Levels().size()!=2)++errors;ProjectInfo::SetLevelDependencyCheck({});
+                    ProjectInfo::DeleteLevel(firstId);if(ProjectInfo::Levels().size()!=1)++errors;
+                    press(PI_CANCEL);
+                    if(ProjectInfo::Editing() || ProjectInfo::Levels()!=ProjectInfo::SavedLevels() || ProjectInfo::Levels().size()!=2 || ProjectInfo::Levels()[0].record.elevation_mm!=-400)++errors;
+                    ProjectInfo::ReloadFromApplication();levels.SendMessage(WM_DSD_NETWORK_UPDATED,TRUE);
+                    if(ProjectInfo::Levels().size()!=2 || ProjectInfo::Levels()[0].record.id!=firstId)++errors;
+                    press(PI_SAVE);press(PI_ADD_LEVEL);levels.SetDlgItemText(PI_LEVEL_NAME,L"Second Floor");
+                    for(int i=0;i<12;++i){levels.MoveWindow(0,0,i%2?540:420,i%2?820:380);levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();levels.SendMessage(WM_VSCROLL,SB_TOP);Pump();}
+                    levels.GetDlgItemText(PI_LEVEL_NAME,value);if(value!=L"Second Floor")++errors;
+                    levels.MoveWindow(0,0,420,820);levels.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(levels,L"project-level-form-narrow.png",true);
+                    press(PI_CANCEL_LEVEL);press(PI_CANCEL);levels.DestroyWindow();
+                }
+                fwprintf(log,L"Building levels: hidden legacy field, inline validation, signed elevations, unique names, stable IDs, edit cancellation, project Save/Cancel, dependency guard, reload and resize. Errors: %d\n",errors);
+            }
+
+            {
+                using namespace dsd::application::persistence;
+                DrawingHeader header;dsd::application::ProjectInformation project;
+                project.level_name=L"Legacy level metadata";project.project_name=L"Project preserved";
+                project.building_levels={{"LVL-1",L"Basement",-4000,"AB1"},{"LVL-2",L"Ground Floor",0,""}};
+                header.project=project;header.next_network_id=17;
+                const auto bytes=NetworkRecordCodec::encode_header(header);
+                const auto restored=NetworkRecordCodec::decode_header(bytes);
+                if(restored.project!=header.project || restored.next_network_id!=17)++errors;
+                header.project->building_levels.clear();auto legacy=NetworkRecordCodec::encode_header(header);
+                legacy.erase(legacy.size()-24,8);legacy[15]=1;
+                std::uint64_t checksum=14695981039346656037ULL;
+                for(size_t i=0;i<legacy.size()-8;++i){checksum^=static_cast<unsigned char>(legacy[i]);checksum*=1099511628211ULL;}
+                for(int i=0;i<8;++i)legacy[legacy.size()-8+i]=static_cast<char>((checksum>>(8*i))&255);
+                const auto old=NetworkRecordCodec::decode_header(legacy);
+                if(old.project!=header.project || old.next_network_id!=17)++errors;
+                header.project->building_levels={{"LVL-1",L"Ground",0,"AB"},{"LVL-2",L"ground",4000,"CD"}};
+                bool rejected=false;try{(void)NetworkRecordCodec::encode_header(header);}catch(const std::invalid_argument&){rejected=true;}
+                if(!rejected)++errors;
+                fwprintf(log,L"Project persistence codec: levels and boundary handles round trip; legacy version-1 project fields retained; duplicate levels rejected. Errors: %d\n",errors);
+            }
+
             ProjectInfo::Reset();
             if(!ProjectInfo::Editing() || ProjectInfo::Application().project_information())++errors;
             fwprintf(log,L"Project information: optional fields, application registration, Save/Modify read-only and text-color toggle, centered native text, multiline notes, keyboard focus scrolling, hide/show and recreation retention, session reset. Errors: %d\n",errors);
@@ -1166,14 +1255,15 @@ public:
             int firstDrawing=0,secondDrawing=0;
             DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);simulatedDrawing=&firstDrawing;
             ProjectInfo::Draft()[ProjectInfo::ProjectName]=L"Drawing A";
+            ProjectInfo::BeginLevel();ProjectInfo::SaveLevel(L"Drawing A ground",L"0");
             ProjectInfo::RegisterProjectInformation();NetworkSession::NextId()=17;
             NetworkDraft item;item.id=16;item.name=L"A network";NetworkSession::Drafts().push_back(item);
             simulatedDrawing=&secondDrawing;
-            if(ProjectInfo::Application().project_information() || !NetworkSession::Drafts().empty() || NetworkSession::NextId()!=1)++errors;
+            if(ProjectInfo::Application().project_information() || !ProjectInfo::Levels().empty() || !NetworkSession::Drafts().empty() || NetworkSession::NextId()!=1)++errors;
             ProjectInfo::Draft()[ProjectInfo::ProjectName]=L"Drawing B";ProjectInfo::RegisterProjectInformation();
             NetworkSession::NextId()=33;
             simulatedDrawing=&firstDrawing;
-            if(ProjectInfo::Saved()[ProjectInfo::ProjectName]!=L"Drawing A" || NetworkSession::NextId()!=17 || NetworkSession::Drafts().size()!=1)++errors;
+            if(ProjectInfo::Saved()[ProjectInfo::ProjectName]!=L"Drawing A" || ProjectInfo::Levels().size()!=1 || NetworkSession::NextId()!=17 || NetworkSession::Drafts().size()!=1)++errors;
             simulatedDrawing=&secondDrawing;
             DuctUi::ReleaseDrawingSession(&firstDrawing);
             if(ProjectInfo::Saved()[ProjectInfo::ProjectName]!=L"Drawing B" || NetworkSession::NextId()!=33)++errors;

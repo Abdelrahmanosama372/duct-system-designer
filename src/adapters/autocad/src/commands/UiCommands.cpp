@@ -3,6 +3,7 @@
 #include "autocad/ui/platform/ObjectArx.h"
 #include "autocad/database/NetworkInteraction.h"
 #include "autocad/database/DrawingPersistence.h"
+#include "autocad/database/LevelAreas.h"
 
 namespace
 {
@@ -19,6 +20,8 @@ void HideNetworkPalette(){DuctUi::SelectProjectInformation();}
 void Autocad::Commands::RegisterUiCommands()
 {
         Autocad::Network::Initialize();
+        Autocad::LevelAreas::Initialize();
+        acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DSD_PICK_LEVEL_AREA",L"DSD_PICK_LEVEL_AREA",ACRX_CMD_MODAL|ACRX_CMD_REDRAW,Autocad::LevelAreas::ExecutePendingPick);
         acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DSD_RECOVER_NETWORKS"),
             _T("DSD_RECOVER_NETWORKS"),ACRX_CMD_MODAL | ACRX_CMD_REDRAW,Autocad::Persistence::RecoverCurrentDrawing);
         acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DSD_NETWORK_ACTION"),
@@ -73,6 +76,7 @@ void Autocad::Commands::RegisterUiCommands()
 
 void Autocad::Commands::UnregisterUiCommands()
 {
+    Autocad::LevelAreas::Shutdown();
     Autocad::Persistence::Shutdown();
     Autocad::Network::Shutdown();
     acedRegCmds->removeGroup(_T("DUCT_SYSTEM"));
