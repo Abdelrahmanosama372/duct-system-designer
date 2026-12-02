@@ -9,6 +9,8 @@ private:
     Icon m_icon=Icon::None;
     std::unique_ptr<Gdiplus::Bitmap> m_iconImage;
     void PaintIcon(CDC& dc,const CRect& rect,COLORREF ink);
+    void PaintIconWithText(CDC& dc,const CRect& rect,const CString& text,COLORREF ink);
+    bool m_iconWithText=false;
     bool m_hover=false, m_primary=false, m_flat=false, m_disclosure=false;
     bool m_selectionComplete=false,m_accentOutline=false;
     CString m_disclosureStatus;
@@ -75,10 +77,18 @@ private:
             const COLORREF accent=generation?UiStyle::Colors(m_hWnd).green:(removal?UiStyle::Colors(m_hWnd).danger:UiStyle::Colors(m_hWnd).accent);
             const COLORREF base=(m_disclosure||m_flat)?surface:UiStyle::Colors(m_hWnd).panel;
             COLORREF fill=primary?accent:base;
+            if(m_iconWithText && m_selected)fill=UiStyle::Blend(base,accent,10);
             if(enabled && down)fill=UiStyle::Blend(fill,UiStyle::Colors(m_hWnd).input,20);
             else if(enabled && m_hover)fill=UiStyle::Blend(fill,(primary||m_disclosure)?UiStyle::Colors(m_hWnd).bright:accent,m_disclosure?4:(primary?10:12));
             if(!enabled)fill=UiStyle::Colors(m_hWnd).background;
             COLORREF border=m_flat?fill:(!enabled?UiStyle::Colors(m_hWnd).border:(primary||removal||focus||m_accentOutline?accent:(m_hover?UiStyle::Colors(m_hWnd).muted:UiStyle::Colors(m_hWnd).border)));
+            if(m_iconWithText) {
+                const auto& colors=UiStyle::Colors(m_hWnd);
+                border=enabled && m_selected?UiStyle::Blend(colors.border,accent,55):colors.border;
+                // This optional treatment keeps inactive toggles neutral, including focus.
+                if(enabled && !down && m_hover)fill=UiStyle::Blend(m_selected?UiStyle::Blend(base,accent,10):base,
+                    m_selected?accent:colors.bright,4);
+            }
             if(m_disclosure)border=focus?accent:fill;
             if(enabled && m_selectionComplete)border=UiStyle::Colors(m_hWnd).green;
             dc.FillSolidRect(rect,surface);
@@ -120,7 +130,11 @@ private:
                 dc.SelectObject(before);dc.SetTextColor(enabled?colors.bright:colors.disabled);
                 rect.right=badge.left-UiStyle::Px(m_hWnd,8);
             }
-            if(m_icon!=Icon::None && !m_disclosure)
+            if(m_iconWithText && m_icon!=Icon::None) {
+                const auto& colors=UiStyle::Colors(m_hWnd);
+                PaintIconWithText(dc,rect,text,!enabled?colors.disabled:(m_selected?colors.accent:colors.muted));
+            }
+            else if(m_icon!=Icon::None && !m_disclosure)
             {
                 const auto& colors=UiStyle::Colors(m_hWnd);
                 const COLORREF ink=!enabled?colors.disabled:(removal?colors.danger:((m_hover||focus)?colors.accent:colors.muted));
@@ -153,6 +167,7 @@ public:
     void SetSelected(bool selected){m_selected=selected;SetCheck(selected?BST_CHECKED:BST_UNCHECKED);Invalidate(FALSE);}
     bool Selected() const{return m_selected;}
     void SetIcon(Icon icon);
+    void SetIconWithText(Icon icon) {m_iconWithText=true;SetIcon(icon);Invalidate(FALSE);}
     Icon GetIcon() const{return m_icon;}
     void SetDisclosureStatus(LPCTSTR status) {m_disclosureStatus=status;Invalidate(FALSE);}
     void SetAccentOutline() {m_accentOutline=true;Invalidate(FALSE);}

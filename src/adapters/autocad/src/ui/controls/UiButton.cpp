@@ -77,6 +77,16 @@ void UiButton::PaintIcon(CDC& dc,const CRect& rect,COLORREF ink)
                        m_iconImage->GetWidth(),m_iconImage->GetHeight(),Gdiplus::UnitPixel,&attributes);
 }
 
+void UiButton::PaintIconWithText(CDC& dc,const CRect& rect,const CString& text,COLORREF ink)
+{
+    const int iconWidth=UiStyle::Px(m_hWnd,18),gap=UiStyle::Px(m_hWnd,8);
+    const int textWidth=min(dc.GetTextExtent(text).cx,max(0,rect.Width()-iconWidth-gap));
+    const int left=rect.CenterPoint().x-(iconWidth+gap+textWidth)/2;
+    CRect icon(left,rect.top,left+iconWidth,rect.bottom);PaintIcon(dc,icon,ink);
+    CRect caption(icon.right+gap,rect.top,icon.right+gap+textWidth,rect.bottom);
+    dc.DrawText(text,caption,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+}
+
 void UiButton::PaintChoice(CDC& dc,const CRect& bounds,COLORREF surface)
 {
     const auto& colors=UiStyle::Colors(m_hWnd);

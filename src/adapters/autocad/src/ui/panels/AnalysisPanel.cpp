@@ -93,7 +93,8 @@ void CollisionDetectionPage::CreateResults() {
         row->SetFont(&m_font);m_controls.push_back(std::move(row));
     }
     Label(L"Select a clash to inspect its details",CC_HINT);
-    Control<CButton>(L"Show Markers",BS_PUSHBUTTON,CC_MARKERS);
+    auto& markers=static_cast<UiButton&>(Control<CButton>(L"Show Markers",BS_PUSHBUTTON,CC_MARKERS));
+    markers.SetIconWithText(UiButton::Icon::Eye);
     Label(L"Temporary clash data is shown for this UI preview.",CC_STATUS);
     for(std::size_t i=first;i<m_controls.size();++i)m_resultsControls.push_back(m_controls[i].get());
 }
@@ -168,6 +169,9 @@ BOOL CollisionDetectionPage::OnCommand(WPARAM wp,LPARAM lp) {
     if(code==BN_CLICKED && id==CC_MARKERS && !m_details) {
         m_markersVisible=!m_markersVisible;
         SetDlgItemText(CC_MARKERS,m_markersVisible?L"Hide Markers":L"Show Markers");
+        auto* markers=static_cast<UiButton*>(GetDlgItem(CC_MARKERS));
+        markers->SetIconWithText(m_markersVisible?UiButton::Icon::EyeOff:UiButton::Icon::Eye);
+        markers->SetSelected(m_markersVisible);
         Status(m_markersVisible?L"UI preview: markers shown for all 12 clashes.":L"UI preview: markers hidden. Results are retained.");
         return TRUE;
     }
