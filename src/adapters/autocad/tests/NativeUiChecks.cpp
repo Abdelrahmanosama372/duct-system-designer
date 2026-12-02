@@ -977,60 +977,87 @@ public:
             }
 
             if(!reports.CreateView(&frame,103))++errors;
-            else
-            {
+            else {
                 reports.MoveWindow(0,0,540,740);reports.ShowWindow(SW_SHOW);Pump();
-                if(!ScrollingHeader(reports,4700))++errors;
-                auto* tabs=static_cast<CTabCtrl*>(reports.GetDlgItem(4701));
-                CWnd* system=reports.GetDlgItem(4801);CWnd* summary=reports.GetDlgItem(4802);CWnd* exportPage=reports.GetDlgItem(4803);
-                auto switchTab=[&](int index)
-                {
-                    tabs->SetCurSel(index);NMHDR notification={tabs->m_hWnd,4701,TCN_SELCHANGE};
-                    reports.SendMessage(WM_NOTIFY,4701,reinterpret_cast<LPARAM>(&notification));Pump();
-                    for(int i=0;i<3;++i)
-                        if(((reports.GetDlgItem(4801+i)->GetStyle()&WS_VISIBLE)!=0)!=(i==index))++errors;
+                const auto check=[&](bool valid,int line){if(!valid){fwprintf(log,L"Reports wizard check failed at line %d\n",line);++errors;}};
+                check(ScrollingHeader(reports,4700),__LINE__);check(reports.GetDlgItem(4701)==nullptr,__LINE__);
+                auto* selection=reports.GetDlgItem(4801);auto* system=reports.GetDlgItem(4802);auto* exportPage=reports.GetDlgItem(4803);
+                const auto press=[&](CWnd* page,UINT id){page->SendDlgItemMessage(id,BM_CLICK);Pump();};
+                const auto step=[&](int expected) {
+                    check(reports.Step()==expected,__LINE__);
+                    for(int i=0;i<3;++i)check(((reports.GetDlgItem(4801+i)->GetStyle()&WS_VISIBLE)!=0)==(i==expected),__LINE__);
+                    CString header;reports.GetDlgItemText(4702,header);CString number;number.Format(L"Step %d of 3",expected+1);check(header.Find(number)>=0,__LINE__);
                 };
-                for(int i=0;i<5;++i)if((system->IsDlgButtonChecked(RC_SYSTEM_FIRST+i)==BST_CHECKED)!=(i!=3))++errors;
-                system->GetDlgItemText(RC_SYSTEM,value);if(value!=L"Supply Network 01")++errors;
-                Capture(reports,L"reports-system-preview.png");
-                system->SendDlgItemMessage(RC_SYSTEM_FIRST+3,BM_CLICK);Pump();if(ReportPreview::SystemCount()!=5)++errors;
-                switchTab(1);
-                for(int i=0;i<4;++i)if(summary->IsDlgButtonChecked(RC_SUMMARY_FIRST+i)!=BST_CHECKED)++errors;
-                Capture(reports,L"reports-summary-preview.png");
-                summary->SendDlgItemMessage(RC_SUMMARY_FIRST,BM_CLICK);Pump();if(ReportPreview::SummaryCount()!=3)++errors;
-                switchTab(0);if(system->IsDlgButtonChecked(RC_SYSTEM_FIRST+3)!=BST_CHECKED)++errors;
-                system->SendDlgItemMessage(RC_SYSTEM_FIRST+3,BM_CLICK);Pump();
-                auto* systemCombo=static_cast<CComboBox*>(system->GetDlgItem(RC_SYSTEM));systemCombo->SetCurSel(1);
-                system->SendMessage(WM_COMMAND,MAKEWPARAM(RC_SYSTEM,CBN_SELCHANGE),reinterpret_cast<LPARAM>(systemCombo->m_hWnd));
-                switchTab(2);exportPage->GetDlgItemText(RC_EXPORT_SYSTEM,value);if(value!=L"Return Network 01")++errors;
-                exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);if(value.Find(L"4 system report types and 3 project summary")<0)++errors;
-                auto* format=static_cast<CComboBox*>(exportPage->GetDlgItem(RC_FORMAT));format->SetCurSel(1);
-                exportPage->SendMessage(WM_COMMAND,MAKEWPARAM(RC_FORMAT,CBN_SELCHANGE),reinterpret_cast<LPARAM>(format->m_hWnd));
-                exportPage->SendDlgItemMessage(RC_EXPORT_PREVIEW,BM_CLICK);Pump();exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);
-                if(value.Find(L"PDF (.pdf)")<0 || value.Find(L"No files have been written")<0)++errors;
-                switchTab(1);summary->SendDlgItemMessage(RC_SUMMARY_FIRST,BM_CLICK);Pump();
-                switchTab(0);systemCombo->SetCurSel(0);
-                system->SendMessage(WM_COMMAND,MAKEWPARAM(RC_SYSTEM,CBN_SELCHANGE),reinterpret_cast<LPARAM>(systemCombo->m_hWnd));
-                for(int i=0;i<5;++i)if(system->IsDlgButtonChecked(RC_SYSTEM_FIRST+i)==BST_CHECKED)system->SendDlgItemMessage(RC_SYSTEM_FIRST+i,BM_CLICK);
-                system->SendDlgItemMessage(RC_SYSTEM_PREVIEW,BM_CLICK);Pump();system->GetDlgItemText(RC_SYSTEM_STATUS,value);
-                if(value.Find(L"Select at least one")<0)++errors;
-                for(int i=0;i<5;++i)if(i!=3)system->SendDlgItemMessage(RC_SYSTEM_FIRST+i,BM_CLICK);
-                CRect headerBefore;reports.GetDlgItem(4700)->GetWindowRect(&headerBefore);
-                system->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();CRect headerAfter;reports.GetDlgItem(4700)->GetWindowRect(&headerAfter);
-                if(headerBefore==headerAfter)++errors;
-                system->SendMessage(WM_VSCROLL,SB_TOP);
-                for(int i=0;i<12;++i)
-                {
-                    reports.MoveWindow(0,0,i%2?540:460,i%2?740:340);switchTab(i%3);
-                    reports.GetDlgItem(4801+i%3)->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
-                    reports.GetDlgItem(4801+i%3)->SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                step(0);
+                for(int i=0;i<5;++i)check((selection->IsDlgButtonChecked(RC_SYSTEM_FIRST+i)==BST_CHECKED)==(i!=3),__LINE__);
+                check(selection->IsDlgButtonChecked(RC_SYSTEM_ALL)==BST_INDETERMINATE && selection->IsDlgButtonChecked(RC_SUMMARY_ALL)==BST_CHECKED,__LINE__);
+                selection->GetDlgItemText(RC_SYSTEM_COUNT,value);check(value==L"4 of 5 selected",__LINE__);
+                selection->GetDlgItemText(RC_SUMMARY_COUNT,value);check(value==L"4 of 4 selected",__LINE__);
+                reports.MoveWindow(0,0,540,1080);Pump();Capture(reports,L"reports-selection-default.png");
+                press(selection,RC_SYSTEM_ALL);check(ReportPreview::SystemCount()==5 && ReportPreview::SummaryCount()==4,__LINE__);
+                press(selection,RC_SYSTEM_ALL);check(ReportPreview::SystemCount()==0 && selection->IsDlgButtonChecked(RC_SYSTEM_ALL)==BST_UNCHECKED,__LINE__);
+                press(selection,RC_SUMMARY_ALL);check(ReportPreview::SummaryCount()==0,__LINE__);
+                press(selection,RC_SELECTION_NEXT);step(0);selection->GetDlgItemText(RC_SELECTION_STATUS,value);check(value.Find(L"at least one")>=0,__LINE__);
+                reports.SendMessage(WM_DSD_REPORT_STEP,2);step(0); // A nonadjacent request cannot skip the wizard.
+                auto* row=selection->GetDlgItem(RC_SYSTEM_FIRST);CRect rect;row->GetClientRect(&rect);check(rect.Height()>=36,__LINE__);
+                const LPARAM hit=MAKELPARAM(rect.right-8,rect.Height()/2);row->SendMessage(WM_LBUTTONDOWN,MK_LBUTTON,hit);row->SendMessage(WM_LBUTTONUP,0,hit);Pump();
+                check(ReportPreview::SystemCount()==1 && selection->IsDlgButtonChecked(RC_SYSTEM_ALL)==BST_INDETERMINATE,__LINE__);
+                row->SetFocus();row->SendMessage(WM_KEYDOWN,VK_SPACE);row->SendMessage(WM_KEYUP,VK_SPACE);Pump();check(ReportPreview::SystemCount()==0,__LINE__);
+                press(selection,RC_SYSTEM_ALL);const auto systemsSelected=ReportPreview::systemSheets;
+                press(selection,RC_SUMMARY_FIRST);check(ReportPreview::SummaryCount()==1 && ReportPreview::systemSheets==systemsSelected && selection->IsDlgButtonChecked(RC_SUMMARY_ALL)==BST_INDETERMINATE,__LINE__);
+                press(selection,RC_SUMMARY_ALL);check(ReportPreview::SummaryCount()==4,__LINE__);
+                press(selection,RC_SELECTION_NEXT);step(1);
+                const auto available=NetworkSession::Drafts().size();check(available>=3 && ReportPreview::SelectedSystemCount()==available,__LINE__);
+                check(system->IsDlgButtonChecked(RC_ALL_SYSTEMS)==BST_CHECKED && !system->GetDlgItem(RC_NETWORK_FIRST)->IsWindowEnabled(),__LINE__);
+                Capture(reports,L"reports-all-systems.png");
+                press(system,RC_SELECTED_SYSTEMS);check(!ReportPreview::allSystems && system->GetDlgItem(RC_NETWORK_FIRST)->IsWindowEnabled(),__LINE__);
+                for(size_t i=0;i<available;++i)press(system,RC_NETWORK_FIRST+static_cast<UINT>(i));
+                check(ReportPreview::SelectedSystemCount()==0,__LINE__);press(system,RC_SYSTEM_NEXT);step(1);
+                system->GetDlgItemText(RC_SYSTEM_STATUS,value);check(value.Find(L"at least one system")>=0,__LINE__);
+                press(system,RC_NETWORK_FIRST);press(system,RC_NETWORK_FIRST+1);check(ReportPreview::SelectedSystemCount()==2,__LINE__);
+                const auto selectedIds=ReportPreview::selectedSystems;
+                press(system,RC_ALL_SYSTEMS);check(ReportPreview::SelectedSystemCount()==available,__LINE__);
+                press(system,RC_SELECTED_SYSTEMS);check(ReportPreview::selectedSystems==selectedIds && ReportPreview::SelectedSystemCount()==2,__LINE__);
+                Capture(reports,L"reports-selected-systems.png");press(system,RC_SYSTEM_NEXT);step(2);
+                exportPage->GetDlgItemText(RC_EXPORT_SYSTEM_SUMMARY,value);check(value.Find(L"2 Systems Selected")>=0,__LINE__);
+                exportPage->GetDlgItemText(RC_EXPORT_PROJECT_SUMMARY,value);check(value==L"4 Reports Selected",__LINE__);
+                auto* folderField=exportPage->GetDlgItem(RC_FOLDER);
+                check((folderField->GetStyle()&ES_READONLY)!=0,__LINE__);
+                folderField->SendMessage(WM_CHAR,L'X');Pump();
+                exportPage->GetDlgItemText(RC_FOLDER,value);check(value.IsEmpty() && ReportPreview::outputFolder.IsEmpty(),__LINE__);
+                press(exportPage,RC_EXPORT_PREVIEW);exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);check(value.Find(L"output folder")>=0,__LINE__);
+                exportPage->SetDlgItemText(RC_FOLDER,L"Z:\\__dsd_missing_folder__");press(exportPage,RC_EXPORT_PREVIEW);
+                exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);check(value.Find(L"existing output folder")>=0,__LINE__);
+                wchar_t folder[32768]{};GetCurrentDirectory(32768,folder);exportPage->SetDlgItemText(RC_FOLDER,folder);
+                press(exportPage,RC_SEPARATE_WORKBOOKS);check(ReportPreview::separateWorkbooks,__LINE__);press(exportPage,RC_EXPORT_PREVIEW);
+                exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);check(value.Find(L"separate workbooks")>=0 && value.Find(L"No files have been written")>=0,__LINE__);
+                Capture(reports,L"reports-export-configuration.png");press(exportPage,RC_EXPORT_BACK);step(1);press(system,RC_SYSTEM_BACK);step(0);
+                check(ReportPreview::SystemCount()==5 && ReportPreview::SummaryCount()==4 && ReportPreview::selectedSystems==selectedIds,__LINE__);
+                const auto savedSystems=ReportPreview::systemSheets;const auto savedSummary=ReportPreview::summarySheets;
+                for(int i=0;i<12;++i) {
+                    reports.MoveWindow(0,0,i%2?540:420,i%2?740:380);selection->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();selection->SendMessage(WM_VSCROLL,SB_TOP);Pump();
+                    press(selection,RC_SELECTION_NEXT);press(system,RC_SYSTEM_NEXT);press(exportPage,RC_EXPORT_BACK);press(system,RC_SYSTEM_BACK);
                 }
-                reports.MoveWindow(0,0,540,740);switchTab(2);format->SetCurSel(0);
-                exportPage->SendMessage(WM_COMMAND,MAKEWPARAM(RC_FORMAT,CBN_SELCHANGE),reinterpret_cast<LPARAM>(format->m_hWnd));Pump();
-                Capture(reports,L"reports-export-preview.png");
+                check(ReportPreview::systemSheets==savedSystems && ReportPreview::summarySheets==savedSummary && ReportPreview::selectedSystems==selectedIds && ReportPreview::separateWorkbooks && ReportPreview::outputFolder==folder,__LINE__);
+                reports.MoveWindow(0,0,420,940);press(selection,RC_SELECTION_NEXT);Pump();Capture(reports,L"reports-systems-narrow.png");
+                press(system,RC_SYSTEM_NEXT);Pump();Capture(reports,L"reports-export-narrow.png");press(exportPage,RC_EXPORT_BACK);press(system,RC_SYSTEM_BACK);
+                // Removed systems stop contributing immediately; scope and explicit selections stay intact.
+                auto drafts=NetworkSession::Drafts();NetworkSession::Drafts().clear();press(selection,RC_SELECTION_NEXT);step(1);press(system,RC_SYSTEM_NEXT);step(1);
+                system->GetDlgItemText(RC_SYSTEM_STATUS,value);check(value.Find(L"Register a network")>=0,__LINE__);
+                press(system,RC_SYSTEM_BACK);press(selection,RC_SYSTEM_ALL);press(selection,RC_SELECTION_NEXT);step(1);press(system,RC_SYSTEM_NEXT);step(2);
+                check(!exportPage->GetDlgItem(RC_ONE_WORKBOOK)->IsWindowEnabled(),__LINE__);
+                press(exportPage,RC_EXPORT_PREVIEW);exportPage->GetDlgItemText(RC_EXPORT_STATUS,value);check(value.Find(L"Export preview ready")>=0,__LINE__);
+                NetworkSession::Drafts()=std::move(drafts);press(exportPage,RC_EXPORT_BACK);press(system,RC_SYSTEM_BACK);press(selection,RC_SYSTEM_ALL);
                 reports.DestroyWindow();
+                ReportsContent reopened;
+                if(!reopened.CreateView(&frame,183))++errors;
+                else {
+                    reopened.MoveWindow(0,0,540,900);reopened.ShowWindow(SW_SHOW);Pump();
+                    check(ReportPreview::systemSheets==savedSystems && ReportPreview::summarySheets==savedSummary && ReportPreview::selectedSystems==selectedIds,__LINE__);
+                    check(ReportPreview::separateWorkbooks && ReportPreview::outputFolder==folder,__LINE__);reopened.DestroyWindow();
+                }
             }
-            fwprintf(log,L"Reports: default sheets, native tab notifications, selection retention, shared export settings, validation, 12 resize/scroll cycles, centered Save and session snapshot. Errors: %d\n",errors);
+            fwprintf(log,L"Reports wizard: independent tri-state groups, full-row mouse/keyboard selection, sequential Next/Back with no tabs, all/selected systems, zero/stale system validation, folder and workbook options, live export summary, recreation and resize retention. Errors: %d\n",errors);
             if(!projectInfo.CreatePage(&frame,104))++errors;
             else
             {
