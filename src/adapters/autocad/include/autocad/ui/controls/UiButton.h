@@ -188,6 +188,8 @@ public:
     const CString& ChoiceSummary() const {return m_choiceSummary;}
     void SetSelected(bool selected){m_selected=selected;SetCheck(selected?BST_CHECKED:BST_UNCHECKED);Invalidate(FALSE);}
     bool Selected() const{return m_selected;}
+    static std::unique_ptr<Gdiplus::Bitmap> LoadIconAsset(const wchar_t* filename);
+    static void DrawIconAsset(CDC& dc,const CRect& rect,Gdiplus::Bitmap& bitmap,COLORREF ink);
     void SetIcon(Icon icon);
     void SetIconWithText(Icon icon) {m_iconWithText=true;SetIcon(icon);Invalidate(FALSE);}
     Icon GetIcon() const{return m_icon;}
