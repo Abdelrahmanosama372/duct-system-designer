@@ -268,6 +268,9 @@ void ForgetDocument(const std::string &prefix) {
 void Clear() { displayed.clear(); }
 } // namespace Autocad::GeneratedGeometry
 
+void Autocad::GeneratedGeometry::ForgetNetwork(const dsd::application::DuctNetwork& network) {
+    displayed.erase(key(network));
+}
 void Autocad::GeneratedGeometry::AdoptPersistentEntities(
     AcDbDatabase &database, const dsd::application::persistence::NetworkRecord &record) {
     auto &output = displayed[key(record.registered.network)];

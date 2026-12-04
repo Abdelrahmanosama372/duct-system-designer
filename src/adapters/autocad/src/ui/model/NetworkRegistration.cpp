@@ -147,3 +147,22 @@ void NetworkSession::EditRegistered(size_t index) {
         L"Modifying a copy of the registered network. Analyze before registering changes.";
     Notify();
 }
+void NetworkSession::DeleteRegistered(const std::string& id) {
+    // Resolve the ID before modifying either registry. Drawing cleanup is part of the
+    // persistence transaction supplied by CommitDrawingChange.
+    (void)DuctUi::Application().registered_network_record(id);
+    const bool editing = Current().editing_network_id == id ||
+        (Current().network && Current().network->id == id);
+    auto records = Drafts();
+    std::erase_if(records, [&](const auto& form) {
+        return dsd::application::network_item_id("NET", form.id) == id;
+    });
+    NetworkActions::CommitDrawingChange([&] {
+        DuctUi::Application().delete_network(id);
+        Drafts().swap(records);
+    });
+    // Leave the editing draft intact if drawing/NOD cleanup failed.
+    if (editing) ResetDraft();
+    Current().message = L"Network deleted. Original source lines and blocks retained.";
+    Notify(true);
+}

@@ -90,6 +90,10 @@ void DsdApplication::clear_network_generation(const std::string &id) {
     registered_networks_.at(id).generation.reset();
     registered_networks_.at(id).annotation_settings.reset();
 }
+void DsdApplication::delete_network(const std::string& id) {
+    if (registered_networks_.erase(id) == 0)
+        throw std::invalid_argument("Registered network not found");
+}
 void DsdApplication::clear_networks() noexcept { registered_networks_.clear(); }
 AnnotationGenerationResult
 DsdApplication::prepare_network_annotations(const std::string &id,

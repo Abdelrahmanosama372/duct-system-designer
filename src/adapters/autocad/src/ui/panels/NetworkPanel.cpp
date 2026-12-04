@@ -23,18 +23,36 @@ BEGIN_MESSAGE_MAP(RegisteredNetworksPage,ScrollPage)
     ON_WM_ERASEBKGND()
 END_MESSAGE_MAP()
 
-void RegisteredNetworksPage::PreviewDeleteNetwork(size_t slot) {
-    const auto index=CurrentIndex(slot);
-    if(!index || NetworkSession::Current().busy)return;
-    const auto identity=DuctUi::Session().identity;
-    const auto draft=NetworkSession::Drafts()[*index];
-    CString prompt;prompt.Format(L"Delete network \"%s\"?\n\nUI preview only. This test does not delete network data or drawing objects.",draft.name.GetString());
-    if(MessageBox(prompt,L"Delete Network",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
-    if(identity!=DuctUi::Session().identity)return;
-    const auto confirmed=CurrentIndex(slot);
-    if(!confirmed || NetworkSession::Drafts()[*confirmed].id!=draft.id)return;
-    // Intentionally no deletion, model mutation, drawing request or persistence call.
-    SetDlgItemText(NC_LIST_NOTICE,L"Delete preview confirmed. No network was removed.");
+void RegisteredNetworksPage::DeleteNetwork(size_t slot) {
+    const auto index = CurrentIndex(slot);
+    if (!index || NetworkSession::Current().busy)
+        return;
+    const auto identity = DuctUi::Session().identity;
+    const auto draft = NetworkSession::Drafts()[*index];
+    CString prompt;
+    prompt.Format(L"Delete network \"%s\"?\n\nIts visualizations, generated "
+                  L"geometry and annotations will be removed. Original source "
+                  L"lines and blocks will be kept.",
+                  draft.name.GetString());
+    if (MessageBox(prompt, L"Delete Network", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
+        return;
+    if (identity != DuctUi::Session().identity)
+        return;
+    const auto confirmed = CurrentIndex(slot);
+    if (!confirmed || NetworkSession::Drafts()[*confirmed].id != draft.id)
+        return;
+    if (NetworkSession::Current().busy)
+        return;
+    try {
+        const auto id = dsd::application::network_item_id("NET", draft.id);
+        NetworkActions::RequestDeletion(id, m_hWnd);
+        SetDlgItemText(NC_LIST_NOTICE, NetworkSession::Current().message);
+    } catch (const std::exception &error) {
+        SetDlgItemText(NC_LIST_NOTICE, CString(error.what()));
+    } catch (CException *error) {
+        error->Delete();
+        SetDlgItemText(NC_LIST_NOTICE, L"Network could not be deleted. Please try again.");
+    }
 }
 
 BEGIN_MESSAGE_MAP(NetworkContent,CWnd)

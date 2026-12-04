@@ -29,6 +29,15 @@ bool CaptureAnnotations(const NetworkActions::AnnotationRequest& request,HWND) {
 }
 std::vector<std::wstring> TextStyleFixture() {return {L"Standard",L"Office HVAC",L"Notes"};}
 std::optional<NetworkActions::VisibilityRequest> visibilityRequest;
+std::optional<std::string> deletionRequest;
+bool CaptureDeletion(const std::string& id, HWND) {
+    deletionRequest=id;
+    NetworkSession::Current().message=L"Deletion command queued.";
+    return true;
+}
+void RejectDrawingChange(const std::function<void()>&) {
+    throw std::runtime_error("Simulated drawing transaction failure");
+}
 bool CaptureVisibility(const NetworkActions::VisibilityRequest& request,HWND) {
     visibilityRequest=request;
     for(auto& record:NetworkSession::Drafts())
@@ -449,7 +458,9 @@ public:
             if(deleteButton->GetIcon()!=UiButton::Icon::Delete || deleteButton->Role()!=UiStyle::ButtonRole::Removal)++errors;
             const auto formCount=NetworkSession::Drafts().size(),applicationCount=DuctUi::Application().registered_networks().size();
             const auto retained=NetworkSession::Drafts().front();
+            NetworkActions::SetDeletionHandler(CaptureDeletion);
             for(int answer:{IDNO,IDYES}) {
+                deletionRequest.reset();
                 previewAnswer=answer;previewSeen=previewNamed=false;
                 const auto timer=SetTimer(nullptr,0,100,AnswerPreview);
                 registered.SendDlgItemMessage(10000,BM_CLICK);KillTimer(nullptr,timer);
@@ -457,9 +468,12 @@ public:
                     DuctUi::Application().registered_networks().size()!=applicationCount ||
                     NetworkSession::Drafts().front().id!=retained.id || NetworkSession::Drafts().front().name!=retained.name ||
                     NetworkSession::Drafts().front().visualizationVisible!=retained.visualizationVisible)++errors;
+                if(answer==IDNO && deletionRequest)++errors;
+                if(answer==IDYES && deletionRequest!=std::optional<std::string>{"NET-001"})++errors;
             }
-            registered.GetDlgItemText(NC_LIST_NOTICE,value);if(value.Find(L"No network was removed")<0)++errors;
-            fwprintf(log,L"Network delete preview: direct trash button opens named confirmation; Yes/No leave cards and saved records unchanged. Errors: %d\n",errors);
+            NetworkActions::SetDeletionHandler(nullptr);
+            registered.GetDlgItemText(NC_LIST_NOTICE,value);if(value.Find(L"queued")<0)++errors;
+            fwprintf(log,L"Network delete: named confirmation queues the exact network ID only after Yes; model changes wait for command execution. Errors: %d\n",errors);
             if(registered.GetDlgItem(8000)->GetStyle()&WS_VISIBLE)++errors;
             NetworkSession::EditRegistered(0);
             if(NetworkSession::Current().form.visualizationVisible)++errors;
@@ -1416,6 +1430,46 @@ public:
             wcscmp(Fonts::Face(FW_SEMIBOLD),L"Segoe UI")!=0)++errors;
         fwprintf(log,L"Private font load/unload and missing-font fallback: final errors %d\n",errors);
         {
+            int deletionDrawing=0;
+            DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);simulatedDrawing=&deletionDrawing;
+            using namespace dsd::application;
+            DuctNetwork input;input.id="NET-001";input.name=L"Deletion test";
+            input.root=SourcePath{"SOURCE",L"Ducts",{{0,0},{4000,0}}};input.lines={*input.root};
+            auto data=DuctUi::Application().prepare_network(input,{});
+            for(auto& segment:data.segmented_lines_infos)
+                segment.metadata={{"width","300"},{"height","200"},{"flow","100"}};
+            DuctUi::Application().register_network(data);
+            NetworkDraft form;form.id=1;form.name=L"Deletion test";
+            NetworkSession::Drafts().push_back(form);
+            auto other=data;other.id="NET-002";other.name=L"Other";
+            DuctUi::Application().register_network(other);
+            auto otherForm=form;otherForm.id=2;otherForm.name=L"Other";
+            NetworkSession::Drafts().push_back(otherForm);NetworkSession::NextId()=9;
+            NetworkSession::EditRegistered(0);
+            PropertiesSession::Select({"NET-001",{"DUCT-001"},NetworkItemType::Segment});
+            if(!PropertiesSession::Read())++errors;
+            // A rejected transaction must not discard the user's editing copy.
+            NetworkActions::SetDrawingChangeHandler(RejectDrawingChange);
+            bool rejected=false;
+            try{NetworkSession::DeleteRegistered("NET-001");}catch(const std::runtime_error&){rejected=true;}
+            NetworkActions::SetDrawingChangeHandler(nullptr);
+            if(!rejected || DuctUi::Application().registered_networks().size()!=2 ||
+                NetworkSession::Drafts().size()!=2 || !NetworkSession::Current().network ||
+                !PropertiesSession::Read() || NetworkSession::NextId()!=9)++errors;
+            // Deleting another network preserves the current editing copy and its selection.
+            NetworkSession::DeleteRegistered("NET-002");
+            if(!NetworkSession::Current().network || NetworkSession::Current().network->id!="NET-001" ||
+                !PropertiesSession::Read() || NetworkSession::NextId()!=9)++errors;
+            DuctUi::Application().update_source_consistency("NET-001",{"SOURCE"});
+            NetworkSession::DeleteRegistered("NET-001");
+            if(!DuctUi::Application().registered_networks().empty() || !NetworkSession::Drafts().empty() ||
+                NetworkSession::Current().network || NetworkSession::Current().editing_network_id ||
+                PropertiesSession::Read() || NetworkSession::NextId()!=9)++errors;
+            DuctUi::ReleaseDrawingSession(&deletionDrawing);
+            DuctUi::SetDrawingKeyProvider(nullptr);simulatedDrawing=nullptr;
+            fwprintf(log,L"Network deletion: transaction rejection retains edits, other drafts remain intact, inconsistent networks delete, selected properties clear, IDs are not reused. Errors: %d\n",errors);
+        }
+        {
             int firstDrawing=0,secondDrawing=0;
             DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);simulatedDrawing=&firstDrawing;
             ProjectInfo::Draft()[ProjectInfo::ProjectName]=L"Drawing A";
@@ -1462,25 +1516,26 @@ public:
 
             NetworkActions::SetVisibilityHandler(CaptureVisibility);
             // A and B deliberately share NET-001. Old buttons must never target B.
-            for(UINT button:{6000,8000,9000}) {
+            NetworkActions::SetDeletionHandler(CaptureDeletion);
+            for(UINT button:{6000,8000,9000,10000}) {
                 simulatedDrawing=&drawingA;
                 NetworkSession::Drafts()={first};page.Rebuild();
                 simulatedDrawing=&drawingB;
                 NetworkDraft second=first;second.name=L"Drawing B network";
                 NetworkSession::Drafts()={second};
-                visibilityRequest.reset();
+                visibilityRequest.reset();deletionRequest.reset();
                 page.SendMessage(WM_COMMAND,MAKEWPARAM(button,BN_CLICKED),0);Pump();
-                if(visibilityRequest || !NetworkSession::Drafts()[0].visualizationVisible)++errors;
+                if(visibilityRequest || deletionRequest || !NetworkSession::Drafts()[0].visualizationVisible)++errors;
                 CString title;page.GetDlgItemText(6000,title);
                 if(title.Find(L"Drawing B network")<0)++errors;
             }
             // Removal in the same drawing must also reject a queued card action.
-            for(UINT button:{6000,8000,9000}) {
+            for(UINT button:{6000,8000,9000,10000}) {
                 simulatedDrawing=&drawingA;
                 NetworkSession::Drafts()={first};page.Rebuild();
-                NetworkSession::Drafts().clear();visibilityRequest.reset();
+                NetworkSession::Drafts().clear();visibilityRequest.reset();deletionRequest.reset();
                 page.SendMessage(WM_COMMAND,MAKEWPARAM(button,BN_CLICKED),0);Pump();
-                if(visibilityRequest || page.GetDlgItem(6000))++errors;
+                if(visibilityRequest || deletionRequest || page.GetDlgItem(6000))++errors;
             }
             // A reused drawing key still gets a distinct session identity.
             NetworkSession::Drafts()={first};page.Rebuild();
@@ -1507,6 +1562,7 @@ public:
             if(count!=L"0 of 0 networks" || page.GetDlgItem(6000))++errors;
             page.DestroyWindow();frame.DestroyWindow();
             NetworkActions::SetVisibilityHandler(nullptr);
+            NetworkActions::SetDeletionHandler(nullptr);
             DuctUi::ReleaseDrawingSession(&drawingB);DuctUi::ReleaseDrawingSession(nullptr);
             DuctUi::SetDrawingKeyProvider(nullptr);simulatedDrawing=nullptr;
             fwprintf(log,L"Drawing close: cached card layout, 12 visible/hidden resize cycles, cross-drawing ID collisions, stale expand/modify/eye actions, reused drawing keys, deferred last-drawing refresh and shutdown cancellation. Errors: %d\n",errors);

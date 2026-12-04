@@ -21,7 +21,8 @@ enum class Action {
     RemoveGeometry,
     GenerateAnnotations,
     RemoveAnnotations,
-    SetVisualizationVisibility
+    SetVisualizationVisibility,
+    DeleteNetwork
 };
 enum class GeometryRepresentation { Outline, OutlineWithCenterlines };
 struct GeometryRequest {
@@ -43,6 +44,9 @@ struct VisibilityRequest {
     bool visible = true;
 };
 using VisibilityHandler = bool (*)(const VisibilityRequest&, HWND);
+using DeletionHandler = bool (*)(const std::string&, HWND);
+void SetDeletionHandler(DeletionHandler handler);
+bool RequestDeletion(const std::string& network_id, HWND notifyWindow);
 void SetVisibilityHandler(VisibilityHandler handler);
 bool RequestVisibility(const VisibilityRequest& request, HWND notifyWindow);
 using LayerProvider = std::vector<std::wstring> (*)();

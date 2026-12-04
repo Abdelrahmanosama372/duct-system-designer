@@ -40,6 +40,7 @@ struct Pending {
     std::optional<NetworkActions::GeometryRequest> geometry;
     std::optional<NetworkActions::AnnotationRequest> annotations;
     std::optional<NetworkActions::VisibilityRequest> visibility;
+    std::optional<std::string> deletion;
 };
 std::optional<Pending> pending;
 struct DisplayedNetwork {
@@ -550,6 +551,14 @@ bool request_visibility(const NetworkActions::VisibilityRequest& options, HWND w
     NetworkSession::Notify();
     return true;
 }
+bool request_deletion(const std::string& id, HWND window) {
+    (void)DuctUi::Application().registered_network_record(id);
+    if (!request(NetworkActions::Action::DeleteNetwork, window)) return false;
+    pending->deletion = id;
+    NetworkSession::Current().message = L"Deleting network...";
+    NetworkSession::Notify();
+    return true;
+}
 } // namespace
 
 void Autocad::Network::Initialize() {
@@ -561,6 +570,7 @@ void Autocad::Network::Initialize() {
     NetworkActions::SetLayerProvider(drawing_layers);
     NetworkActions::SetTextStyleProvider(drawing_text_styles);
     NetworkActions::SetAnnotationHandler(request_annotations);
+    NetworkActions::SetDeletionHandler(request_deletion);
 }
 void Autocad::Network::Shutdown() {
     Autocad::VisualizationSelection::Shutdown();
@@ -570,6 +580,7 @@ void Autocad::Network::Shutdown() {
     NetworkActions::SetLayerProvider(nullptr);
     NetworkActions::SetTextStyleProvider(nullptr);
     NetworkActions::SetAnnotationHandler(nullptr);
+    NetworkActions::SetDeletionHandler(nullptr);
     Autocad::GeneratedGeometry::Clear();
     acDocManager->removeReactor(&documentReactor);
     pending.reset();
@@ -588,6 +599,13 @@ void Autocad::Network::ExecutePendingAction() {
         if (!document || document != operation.document)
             throw std::runtime_error("The active drawing changed; repeat the selection");
         auto* database = document->database();
+        if (operation.deletion) {
+            NetworkSession::DeleteRegistered(*operation.deletion);
+            session.busy = false;
+            acedUpdateDisplay();
+            NetworkSession::Notify(true);
+            return;
+        }
         const auto space = database->currentSpaceId();
         const double scale = millimetres_per_unit(*database);
         const auto key = document_key(*database, space);
@@ -823,6 +841,10 @@ void Autocad::Network::IdentifyVisualization() {
     }
 }
 
+void Autocad::Network::ForgetPersistentNetwork(const dsd::application::DuctNetwork& network) {
+    displayed.erase(network.document_key + ":" + network.id);
+    Autocad::GeneratedGeometry::ForgetNetwork(network);
+}
 void Autocad::Network::RebindPersistentNetwork(
     AcDbDatabase &database, dsd::application::persistence::NetworkRecord &record) {
     using Autocad::Persistence::detail::resolve;

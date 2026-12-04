@@ -186,6 +186,8 @@ void load(AcApDocument *document, bool force, bool recover_missing) {
             acutPrintf(L"\nDSD network could not be loaded: %hs", error.what());
         }
     }
+    for (const auto& [id, record] : state.records)
+        if (!restored.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
     state = std::move(restored);
     publish(db, state, true);
     if (!stored.issues.empty()) {
@@ -199,6 +201,13 @@ void load(AcApDocument *document, bool force, bool recover_missing) {
         queue_recovery(document, state);
 }
 void capture(AcDbDatabase &db, DrawingState &state) {
+    for (const auto& [id, record] : state.records) {
+        (void)record;
+        if (!DuctUi::Application().registered_networks().contains(id)) {
+            entities.EraseNetworkOutputs(db, id);
+            repository.RemoveNetwork(db, id);
+        }
+    }
     std::map<std::string, NetworkRecord> records;
     for (const auto &[id, registered] : DuctUi::Application().registered_networks()) {
         NetworkRecord record;
@@ -217,8 +226,6 @@ void capture(AcDbDatabase &db, DrawingState &state) {
             record.space_handle = registered.network.document_key.substr(separator + 1);
         }
         const auto space = resolve(db, record.space_handle);
-        if (space.isNull())
-            throw std::runtime_error("Network drawing space is missing");
         const auto ui =
             std::find_if(NetworkSession::Drafts().begin(), NetworkSession::Drafts().end(),
                          [&](const auto &f) { return network_item_id("NET", f.id) == id; });
@@ -227,7 +234,8 @@ void capture(AcDbDatabase &db, DrawingState &state) {
             record.visualization_visible = ui->visualizationVisible;
             record.show_segments = ui->segments;
         }
-        auto captured = entities.Capture(db, space, id, record.entities);
+        auto captured = space.isNull() ? std::vector<EntityDefinition>{}
+                                      : entities.Capture(db, space, id, record.entities);
         if (!registration_changed && NetworkSession::Current().editing_network_id == id)
             std::erase_if(captured,
                           [](const auto &e) { return e.group == OutputGroup::Visualization; });
@@ -287,6 +295,8 @@ void commit_change(const std::function<void()> &change) {
             (void)id;
             Network::RebindPersistentNetwork(*document->database(), record);
         }
+        for (const auto& [id, record] : old_state.records)
+            if (!state.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
         transaction.commit();
     } catch (...) {
         DuctUi::Application() = std::move(old_application);

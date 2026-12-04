@@ -204,6 +204,22 @@ StoredDrawing NodNetworkRepository::Read(AcDbDatabase &database) const {
     }
     return out;
 }
+void NodNetworkRepository::RemoveNetwork(AcDbDatabase& db, const std::string& network_id) const {
+    auto* nod = get<AcDbDictionary>(db, db.namedObjectsDictionaryId());
+    AcDbObjectId root_id, networks_id;
+    if (!nod->has(L"DSD")) return;
+    check(nod->getAt(L"DSD", root_id), "Could not find DSD dictionary");
+    auto* root = get<AcDbDictionary>(db, root_id);
+    if (!root->has(L"NETWORKS")) return;
+    check(root->getAt(L"NETWORKS", networks_id), "Could not find network dictionary");
+    auto* networks = get<AcDbDictionary>(db, networks_id, AcDb::kForWrite);
+    const auto key = wide(network_id);
+    if (!networks->has(key.c_str())) return;
+    AcDbObjectId record_id;
+    check(networks->remove(key.c_str(), record_id), "Could not remove network record");
+    check(get<AcDbXrecord>(db, record_id, AcDb::kForWrite)->erase(),
+          "Could not erase deleted network record");
+}
 void NodNetworkRepository::Write(AcDbDatabase &db, const DrawingHeader &header,
                                  const std::vector<NetworkRecord> &networks) const {
     const auto root = dictionary(db, db.namedObjectsDictionaryId(), L"DSD");

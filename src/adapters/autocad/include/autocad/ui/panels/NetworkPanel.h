@@ -472,7 +472,7 @@ class RegisteredNetworksPage : public ScrollPage
         return count==m_cards.size();
     }
 protected:
-    void PreviewDeleteNetwork(size_t slot);
+    void DeleteNetwork(size_t slot);
     void OffsetDecorations(int delta) override
     {for(auto& rect:m_cardRects)rect.OffsetRect(0,delta); }
     void LayoutContent() override
@@ -615,7 +615,7 @@ protected:
             }
             return TRUE;
         }
-        if(code==BN_CLICKED && id>=10000 && id<11000) {PreviewDeleteNetwork(id-10000);return TRUE;}
+        if(code==BN_CLICKED && id>=10000 && id<11000) {DeleteNetwork(id-10000);return TRUE;}
         return ScrollPage::OnCommand(wp,lp);
     }
     void UpdateHeight()

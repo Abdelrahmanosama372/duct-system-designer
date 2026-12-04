@@ -29,6 +29,7 @@ class DsdApplication {
     create_visualization_texts(const DuctNetwork& network,
                                const VisualizationTextFields& fields) const;
     void register_network(DuctNetwork network);
+    void delete_network(const std::string& id);
     [[nodiscard]] const std::map<std::string, RegisteredNetwork>& registered_networks() const noexcept;
     [[nodiscard]] const DuctNetwork& registered_network(const std::string& id) const;
     [[nodiscard]] const RegisteredNetwork& registered_network_record(const std::string& id) const;

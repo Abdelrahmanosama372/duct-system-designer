@@ -19,6 +19,7 @@ void RemoveAnnotations(AcDbDatabase& database, const dsd::application::DuctNetwo
 bool IsGenerated(const AcDbEntity &entity);
 void ForgetDocument(const std::string &documentPrefix);
 void Clear();
+void ForgetNetwork(const dsd::application::DuctNetwork& network);
 void AdoptPersistentEntities(AcDbDatabase& database,
     const dsd::application::persistence::NetworkRecord& record);
 } // namespace Autocad::GeneratedGeometry

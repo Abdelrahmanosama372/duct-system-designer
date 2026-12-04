@@ -8,6 +8,7 @@ NetworkActions::GeometryHandler geometryHandler = nullptr;
 NetworkActions::LayerProvider layerProvider = nullptr, textStyleProvider = nullptr;
 NetworkActions::AnnotationHandler annotationHandler = nullptr;
 NetworkActions::VisibilityHandler visibilityHandler = nullptr;
+NetworkActions::DeletionHandler deletionHandler = nullptr;
 }
 void NetworkActions::SetHandler(Handler value) { handler = value; }
 void NetworkActions::SetLayerProvider(LayerProvider value) { layerProvider = value; }
@@ -54,4 +55,10 @@ bool NetworkActions::RequestVisibility(const VisibilityRequest& request, HWND wi
 void NetworkActions::SetDrawingChangeHandler(DrawingChangeHandler value) {drawingChangeHandler=value;}
 void NetworkActions::CommitDrawingChange(const std::function<void()>& change) {
     if(drawingChangeHandler)drawingChangeHandler(change);else change();
+}
+void NetworkActions::SetDeletionHandler(DeletionHandler value) { deletionHandler = value; }
+bool NetworkActions::RequestDeletion(const std::string& id, HWND window) {
+    if (deletionHandler) return deletionHandler(id, window);
+    NetworkSession::Current().message = L"Network deletion requires AutoCAD.";
+    return false;
 }

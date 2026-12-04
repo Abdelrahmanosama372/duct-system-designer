@@ -214,6 +214,48 @@ bool kind_matches(const AcDbEntity &entity, EntityKind kind) {
     return false;
 }
 } // namespace
+void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase& db,
+                                                     const std::string& network_id) const {
+    // Scan layout spaces, not source handles: deletion must also work for inconsistent
+    // networks and for outputs created while editing a registered network's copy.
+    std::vector<AcDbObjectId> hatches, other;
+    auto table = open<AcDbBlockTable>(db.blockTableId());
+    AcDbBlockTableIterator* raw_spaces = nullptr;
+    check(table->newIterator(raw_spaces), "Could not inspect network drawing spaces");
+    std::unique_ptr<AcDbBlockTableIterator> spaces(raw_spaces);
+    for (; !spaces->done(); spaces->step()) {
+        AcDbObjectId space_id;
+        check(spaces->getRecordId(space_id), "Could not read drawing space");
+        auto space = open<AcDbBlockTableRecord>(space_id);
+        if (!space->isLayout()) continue;
+        AcDbBlockTableRecordIterator* raw = nullptr;
+        check(space->newIterator(raw), "Could not inspect network output");
+        std::unique_ptr<AcDbBlockTableRecordIterator> iterator(raw);
+        for (; !iterator->done(); iterator->step()) {
+            AcDbObjectId id;
+            check(iterator->getEntityId(id), "Could not read network output ID");
+            auto entity = open<AcDbEntity>(id);
+            EntityDefinition tag;
+            if (identity(*entity, tag, network_id))
+                (AcDbHatch::cast(entity.get()) ? hatches : other).push_back(id);
+        }
+    }
+    // Erase associative hatches before their boundaries and preserve layer locks.
+    hatches.insert(hatches.end(), other.begin(), other.end());
+    std::map<AcDbObjectId, bool> locks;
+    for (const auto id : hatches) {
+        if (id.isErased()) continue;
+        auto* entity = get<AcDbEntity>(db, id);
+        const auto layer_id = entity->layerId();
+        auto* layer = get<AcDbLayerTableRecord>(db, layer_id, AcDb::kForWrite);
+        if (!locks.contains(layer_id)) locks.emplace(layer_id, layer->isLocked());
+        layer->setIsLocked(false);
+        check(get<AcDbEntity>(db, id, AcDb::kForWrite)->erase(),
+              "Could not erase deleted network output");
+    }
+    for (const auto& [id, locked] : locks)
+        get<AcDbLayerTableRecord>(db, id, AcDb::kForWrite)->setIsLocked(locked);
+}
 std::vector<EntityDefinition>
 PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space, const std::string &network,
                                    const std::vector<EntityDefinition> &previous) const {

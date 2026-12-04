@@ -120,6 +120,39 @@ TEST(NetworkRegistryTest, RejectsMissingIdentityAndBlankNames) {
     EXPECT_THROW(application.register_network(network), std::invalid_argument);
     EXPECT_THROW((void)application.registered_network("missing"), std::invalid_argument);
 }
+TEST(NetworkRegistryTest, DeletesOnlyTheChosenNetworkAndItsGeneratedData) {
+    DsdApplication application;
+    application.register_project_information({});
+    auto first = valid_network();
+    for (auto& segment : first.segmented_lines_infos)
+        segment.metadata = {{"width", "200"}, {"height", "100"}, {"flow", "100"}};
+    application.register_network(first);
+    application.commit_network_generation(application.prepare_network_generation(first.id, {150, 300, 1.5}));
+    application.commit_network_annotations(application.prepare_network_annotations(first.id,
+        {true, true, true, 150, 100, AnnotationPlacement::Above, L"Notes", L"Standard"}));
+    std::weak_ptr<const ductsystem::DuctSystem> generated =
+        application.registered_network_record(first.id).generation->system;
+    auto second = first;
+    second.id = "NET-002";
+    second.name = L"Other network";
+    application.register_network(second);
+    application.delete_network(first.id);
+    EXPECT_TRUE(generated.expired());
+    EXPECT_THROW((void)application.registered_network(first.id), std::invalid_argument);
+    EXPECT_THROW((void)application.prepare_network_generation(first.id, {150, 300, 1.5}), std::invalid_argument);
+    ASSERT_EQ(application.registered_networks().size(), 1);
+    EXPECT_EQ(application.registered_network(second.id).name, second.name);
+    EXPECT_TRUE(application.project_information());
+    EXPECT_THROW(application.delete_network(first.id), std::invalid_argument);
+    EXPECT_EQ(application.registered_networks().size(), 1);
+}
+TEST(NetworkRegistryTest, DeletingInconsistentNetworkDoesNotRequireItsSourcesOrAnalysis) {
+    DsdApplication application;
+    application.register_network(valid_network());
+    application.update_source_consistency("NET-001", {"missing-source"});
+    EXPECT_NO_THROW(application.delete_network("NET-001"));
+    EXPECT_TRUE(application.registered_networks().empty());
+}
 TEST(NetworkRegistryTest, ClearingTheRegistryKeepsProjectInformationAndOtherApplicationInstances) {
     DsdApplication first, second;
     first.register_project_information({});

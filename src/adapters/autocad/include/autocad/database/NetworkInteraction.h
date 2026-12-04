@@ -11,6 +11,7 @@ struct VisualizationIdentity {
 };
 void Initialize();
 void Shutdown();
+void ForgetPersistentNetwork(const dsd::application::DuctNetwork& network);
 void ExecutePendingAction();
 void IdentifyVisualization();
 void RebindPersistentNetwork(AcDbDatabase& database,

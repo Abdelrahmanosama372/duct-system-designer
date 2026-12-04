@@ -38,6 +38,7 @@ bool CanRegister();
 void AnalyzeCurrent();
 void RegisterCurrent();
 void EditRegistered(size_t index);
+void DeleteRegistered(const std::string& id);
 void ResetDraft();
 void Reset();
 } // namespace NetworkSession
