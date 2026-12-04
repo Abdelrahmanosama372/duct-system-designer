@@ -36,7 +36,7 @@ DuctNetwork consecutive(double first = 2000, double second = 2000, double turn =
     n.air_terminal_blocks_infos = {
         {"AT-001",
          block("T", L"Terminal", n.segmented_lines_infos.back().raw_line.end),
-         {{"flow", "0"}, {"elevation", "1000"}}}};
+         {{"flow", "0"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}}};
     return n;
 }
 bool has_issue(const NetworkAnalysisResult &result, const std::string &id,
@@ -47,6 +47,54 @@ bool has_issue(const NetworkAnalysisResult &result, const std::string &id,
 }
 void elevation(DuctNetwork &n, std::size_t index, double value) {
     n.segmented_lines_infos[index].metadata["elevation"] = std::to_string(value);
+}
+TEST(TerminalNeckAnalysis, RequiresBothPositiveFiniteDimensionsForEveryEndAndInlineTerminal) {
+    auto network = consecutive();
+    network.air_terminal_blocks_infos.push_back(
+        {"AT-002", block("INLINE", L"Other terminal", {2000, 0}),
+         {{"flow", "0"}, {"elevation", "1000"}, {"width", "200.5"}, {"height", "150.25"}}});
+    const auto original = network.air_terminal_blocks_infos;
+    std::map<NetworkAnalysisCheck, NetworkAnalysisCheckState> states;
+    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network, [&](auto check, auto state) {
+        states[check] = state;
+    }).ok());
+    EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions),
+              NetworkAnalysisCheckState::Passed);
+    for (std::size_t i = 0; i < original.size(); ++i) {
+        EXPECT_EQ(network.air_terminal_blocks_infos[i].metadata, original[i].metadata);
+        for (const auto *key : {"width", "height"}) {
+            for (const auto *value : {"", "none", "AC", "0", "-1", "nan", "inf", "200mm"}) {
+                SCOPED_TRACE(original[i].id + " " + key + "=" + value);
+                auto invalid = network;
+                invalid.air_terminal_blocks_infos[i].metadata[key] = value;
+                const auto result = NetworkAnalyzer{}.analyze(invalid, [&](auto check, auto state) {
+                    states[check] = state;
+                });
+                ASSERT_EQ(result.issues.size(), 1);
+                EXPECT_TRUE(has_issue(result, original[i].id, "neck width and height"));
+                EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions),
+                          NetworkAnalysisCheckState::Failed);
+            }
+            auto missing = network;
+            missing.air_terminal_blocks_infos[i].metadata.erase(key);
+            EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(missing), original[i].id,
+                                  "neck width and height"));
+        }
+    }
+}
+TEST(TerminalNeckAnalysis, RegistrationIsBlockedUntilNeckDimensionsAreProvided) {
+    auto network = consecutive();
+    network.air_terminal_blocks_infos[0].metadata.erase("width");
+    network.air_terminal_blocks_infos[0].metadata.erase("height");
+    DsdApplication application;
+    EXPECT_THROW(application.register_network(network), std::invalid_argument);
+    EXPECT_TRUE(application.registered_networks().empty());
+    network.air_terminal_blocks_infos[0].metadata["width"] = "200";
+    network.air_terminal_blocks_infos[0].metadata["height"] = "150";
+    EXPECT_NO_THROW(application.register_network(network));
+    ASSERT_EQ(application.registered_networks().size(), 1);
+    EXPECT_EQ(application.registered_network(network.id).air_terminal_blocks_infos[0].metadata,
+              network.air_terminal_blocks_infos[0].metadata);
 }
 TEST(NetworkAnalysisRules, TerminalCoverageIsMandatoryEvenWithExplicitFlowsAndDimensions) {
     auto n = consecutive();
@@ -103,9 +151,11 @@ TEST(NetworkInputResolution, SumsBranchAndInlineTerminalDemandsExactlyOnceToward
     n.air_terminal_blocks_infos[0].metadata["flow"] = "200";
     n.air_terminal_blocks_infos.push_back({"AT-002",
                                            block("T2", L"Terminal", {2000, 2000}),
-                                           {{"flow", "300"}, {"elevation", "1000"}}});
+                                           {{"flow", "300"}, {"elevation", "1000"},
+                                            {"width", "200"}, {"height", "150"}}});
     n.air_terminal_blocks_infos.push_back(
-        {"AT-003", block("T3", L"Terminal", {2000, 0}), {{"flow", "50"}, {"elevation", "1000"}}});
+        {"AT-003", block("T3", L"Terminal", {2000, 0}),
+         {{"flow", "50"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
     auto topology = TopologyAnalyzer{}.analyze(n);
     ASSERT_TRUE(NetworkInputResolver{}.resolve_terminal_flows(topology));
     EXPECT_DOUBLE_EQ(topology.ducts[0].flow, 550);
@@ -240,7 +290,8 @@ TEST(NetworkAnalysisRules, BranchConnectionsAreCheckedUsingTheirResolvedFlows) {
         {"DUCT-003", {{2000, 0}, {2000, 2000}}, n.segmented_lines_infos[0].metadata, {{"C", 0}}});
     n.air_terminal_blocks_infos[0].metadata["flow"] = "200";
     n.air_terminal_blocks_infos.push_back(
-        {"AT-002", block("T2", L"Terminal", {2000, 2000}), {{"flow", "300"}, {"elevation", "1000"}}});
+        {"AT-002", block("T2", L"Terminal", {2000, 2000}),
+         {{"flow", "300"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
     elevation(n, 2, 5000);
     const auto result = NetworkAnalyzer{}.analyze(n);
     ASSERT_EQ(result.issues.size(), 1);
@@ -303,7 +354,8 @@ TEST(TerminalElevationAnalysis, ChecksInlineTerminalsUsingTheirOwnUpstreamDuctDi
     n.segmented_lines_infos[0].metadata["width"] = "500";
     n.air_terminal_blocks_infos.push_back({"AT-002",
                                            block("INLINE", L"Terminal", {2000, 0}),
-                                           {{"flow", "0"}, {"elevation", "2000"}}});
+                                           {{"flow", "0"}, {"elevation", "2000"},
+                                            {"width", "200"}, {"height", "150"}}});
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
     n.air_terminal_blocks_infos[1].metadata["elevation"] = "2100";
     const auto result = NetworkAnalyzer{}.analyze(n);

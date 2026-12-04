@@ -195,6 +195,8 @@ TEST(ElevationGeneration, RejectsActualSpaceShortagesIncludingTwoOffsetsSharingO
     n.segmented_lines_infos.push_back({"DUCT-003", {start, end}, values, {{"C", 0}}});
     n.lines.push_back(path("C", {start, end}));
     n.air_terminal_blocks_infos[0].raw_block = block("T", L"Terminal", end);
+    n.air_terminal_blocks_infos[0].metadata["width"] = "400";
+    n.air_terminal_blocks_infos[0].metadata["height"] = "200";
     ASSERT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
     EXPECT_THROW((void)generate(n), geometry::PlacementError);
 }
@@ -211,6 +213,8 @@ TEST(ElevationGeneration, FailedRegenerationWithTheSelectedRadiusPreservesPublis
     auto n = elevated_network(400);
     for (auto &segment : n.segmented_lines_infos)
         segment.metadata["height"] = "400";
+    n.air_terminal_blocks_infos[0].metadata["width"] = "400";
+    n.air_terminal_blocks_infos[0].metadata["height"] = "400";
     DsdApplication app;
     ASSERT_TRUE(app.analyze_network(n).ok());
     app.register_network(n);

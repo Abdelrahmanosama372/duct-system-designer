@@ -21,6 +21,7 @@ enum class NetworkAnalysisCheck {
     Elevations,
     MinimumLength,
     ElevationTransitions,
+    TerminalNeckDimensions,
     TerminalElevationClearance,
     Count
 };

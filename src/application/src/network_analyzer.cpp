@@ -188,6 +188,18 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     report(Check::ElevationTransitions, !transitions_ok            ? State::Failed
                                         : dependent_inputs_missing ? State::NotRun
                                                                    : State::Passed);
+    report(Check::TerminalNeckDimensions, State::Checking);
+    bool neck_dimensions_ok = true;
+    for (const auto &terminal : topology.air_terminals) {
+        const auto &metadata = terminal.block.metadata;
+        if (!positive_metadata_value(metadata, "width") ||
+            !positive_metadata_value(metadata, "height")) {
+            neck_dimensions_ok = false;
+            issue(terminal.block.id,
+                  "Provide positive finite air-terminal neck width and height in mm");
+        }
+    }
+    report(Check::TerminalNeckDimensions, neck_dimensions_ok ? State::Passed : State::Failed);
     report(Check::TerminalElevationClearance, State::Checking);
     bool terminals_ok = true, terminal_dependencies_missing = false;
     for (const auto &terminal : topology.air_terminals) {

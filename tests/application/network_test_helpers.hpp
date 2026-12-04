@@ -51,6 +51,10 @@ inline void supply_registration_inputs(DuctNetwork& network) {
             network_item_id("AT", network.air_terminal_blocks_infos.size() + 1),
             block("fixture-terminal-" + duct.id, L"Terminal", duct.line.end), {{"flow", "0"}, {"elevation", "1000"}}});
     }
-    for (auto& terminal : network.air_terminal_blocks_infos) terminal.metadata.try_emplace("elevation", "1000");
+    for (auto& terminal : network.air_terminal_blocks_infos) {
+        terminal.metadata.try_emplace("elevation", "1000");
+        terminal.metadata.try_emplace("width", "200");
+        terminal.metadata.try_emplace("height", "150");
+    }
 }
 } // namespace dsd::application::test
