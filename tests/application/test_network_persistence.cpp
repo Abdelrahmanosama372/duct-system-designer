@@ -25,7 +25,7 @@ class NetworkPersistenceTest : public ::testing::Test {
                             path("A3", {{3000, 0}, {3000, -3000}})});
         input.name = L"شبكة \U0001F600";
         input.document_key = "runtime-pointer:AA";
-        input.air_terminal_block_name = L"Terminal";
+        input.air_terminal_block_names = {L"Terminal"};
         input.damper_block_name = L"Damper";
         auto network =
             app.prepare_network(std::move(input), {block("B1", L"Terminal", {12000, 3000}),
@@ -219,6 +219,7 @@ TEST_F(NetworkPersistenceTest, ProjectRoundTripPreservesUnicodeBlankAndMultiline
     header.next_network_id = 42;
     ProjectInformation info;
     info.project_name = L"مشروع \U0001F600";
+    info.building_levels = {{"LVL-1", L"Basement", -4000, "AB1"}, {"LVL-2", L"Ground", 0, ""}};
     info.additional_information = L"First line\r\nSecond line";
     header.project = info;
     const auto restored =
@@ -282,33 +283,6 @@ TEST_F(NetworkPersistenceTest, RestoresMultipleNetworksAtomicallyWithoutRegistra
                  std::invalid_argument);
     EXPECT_EQ(app.registered_networks().size(), 2);
 }
-TEST_F(NetworkPersistenceTest, PersistsExplicitTerminalSelectionsIncludingAnEmptySelection) {
-    auto record = sample();
-    record.registered.network.air_terminal_source_ids = std::vector<std::string>{"B1", "B3"};
-    auto restored = NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
-    EXPECT_EQ(restored.registered.network.air_terminal_source_ids,
-              record.registered.network.air_terminal_source_ids);
-    record.registered.network.air_terminal_source_ids = std::vector<std::string>{};
-    restored = NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
-    ASSERT_TRUE(restored.registered.network.air_terminal_source_ids);
-    EXPECT_TRUE(restored.registered.network.air_terminal_source_ids->empty());
-}
-TEST_F(NetworkPersistenceTest, ReadsVersionOneNetworksWithLegacyBlockNameDiscovery) {
-    auto record = sample();
-    auto legacy = NetworkRecordCodec::encode_network(record);
-    record.registered.network.air_terminal_source_ids = std::vector<std::string>{};
-    const auto explicitEmpty = NetworkRecordCodec::encode_network(record);
-    // The first differing byte starts the version-2/3 optional fields appended to DuctNetwork.
-    const auto field = std::mismatch(legacy.begin(), legacy.end(), explicitEmpty.begin()).first;
-    ASSERT_NE(field, legacy.end());
-    legacy.erase(static_cast<std::size_t>(field - legacy.begin()), 2);
-    legacy[15] = 1;
-    update_checksum(legacy);
-    const auto restored = NetworkRecordCodec::decode_network(legacy);
-    EXPECT_FALSE(restored.registered.network.air_terminal_source_ids);
-    EXPECT_EQ(restored.registered.network.air_terminal_block_name, L"Terminal");
-    EXPECT_EQ(restored.registered.network.air_terminal_blocks_infos.size(), 1);
-}
 TEST_F(NetworkPersistenceTest, PersistsSelectedTerminalBlockTypes) {
     auto record=sample();
     record.registered.network.air_terminal_block_names=std::vector<std::wstring>{L"Diffuser",L"Linear Slot"};
@@ -316,21 +290,21 @@ TEST_F(NetworkPersistenceTest, PersistsSelectedTerminalBlockTypes) {
     EXPECT_EQ(restored.registered.network.air_terminal_block_names,record.registered.network.air_terminal_block_names);
     record.registered.network.air_terminal_block_names=std::vector<std::wstring>{};
     restored=NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
-    ASSERT_TRUE(restored.registered.network.air_terminal_block_names);
-    EXPECT_TRUE(restored.registered.network.air_terminal_block_names->empty());
+    EXPECT_TRUE(restored.registered.network.air_terminal_block_names.empty());
 }
-TEST_F(NetworkPersistenceTest, ReadsVersionTwoTerminalSelections) {
-    auto record=sample();
-    auto legacy=NetworkRecordCodec::encode_network(record);
-    record.registered.network.air_terminal_block_names=std::vector<std::wstring>{};
-    const auto withNames=NetworkRecordCodec::encode_network(record);
-    const auto field=std::mismatch(legacy.begin(),legacy.end(),withNames.begin()).first;
-    ASSERT_NE(field,legacy.end());
-    legacy.erase(static_cast<std::size_t>(field-legacy.begin()),1);
-    legacy[15]=2;update_checksum(legacy);
-    const auto restored=NetworkRecordCodec::decode_network(legacy);
-    EXPECT_FALSE(restored.registered.network.air_terminal_block_names);
-    EXPECT_EQ(restored.registered.network.air_terminal_block_name,L"Terminal");
+TEST_F(NetworkPersistenceTest, RejectsPreviousSchemaVersionsForNetworksAndProjectHeaders) {
+    const auto network = NetworkRecordCodec::encode_network(sample());
+    const auto header = NetworkRecordCodec::encode_header({});
+    for (int version : {1, 2, 3}) {
+        auto old_network = network;
+        old_network[15] = static_cast<char>(version);
+        update_checksum(old_network);
+        EXPECT_THROW((void)NetworkRecordCodec::decode_network(old_network), std::invalid_argument);
+        auto old_header = header;
+        old_header[15] = static_cast<char>(version);
+        update_checksum(old_header);
+        EXPECT_THROW((void)NetworkRecordCodec::decode_header(old_header), std::invalid_argument);
+    }
 }
 } // namespace
 } // namespace dsd::application::test

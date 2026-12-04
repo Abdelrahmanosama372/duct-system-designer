@@ -530,7 +530,7 @@ public:
                 if(!static_cast<UiButton*>(registration.GetDlgItem(NC_ROOT))->SelectionComplete())++errors;
                 if(!registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
                    !registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled())++errors;
-                NetworkSession::Current().network->air_terminal_block_name=L"Terminal";
+                NetworkSession::Current().network->air_terminal_block_names={L"Terminal"};
                 NetworkSession::Current().network->damper_block_name=L"Damper";
                 registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
                 // The picker summary describes selected instances, not a template name.
@@ -729,7 +729,7 @@ public:
                 using namespace dsd::application;
                 auto draft=DuctNetwork{};draft.id="NET-QA";draft.name=L"Properties QA";
                 draft.root=SourcePath{"QA",L"Ducts",{{0,0},{10000,0}}};draft.lines={*draft.root};
-                draft.air_terminal_block_name=L"Terminal";draft.damper_block_name=L"Damper";
+                draft.air_terminal_block_names={L"Terminal"};draft.damper_block_name=L"Damper";
                 const std::vector<dsd::geometry::Block> blocks{
                     {"T",L"Terminal",{2000,0},{{1980,-10},{2020,10}}},
                     {"T2",L"Terminal",{4000,0},{{3980,-10},{4020,10}}},
@@ -1433,23 +1433,16 @@ public:
             {
                 using namespace dsd::application::persistence;
                 DrawingHeader header;dsd::application::ProjectInformation project;
-                project.level_name=L"Legacy level metadata";project.project_name=L"Project preserved";
+                project.level_name=L"Level metadata";project.project_name=L"Project preserved";
                 project.building_levels={{"LVL-1",L"Basement",-4000,"AB1"},{"LVL-2",L"Ground Floor",0,""}};
                 header.project=project;header.next_network_id=17;
                 const auto bytes=NetworkRecordCodec::encode_header(header);
                 const auto restored=NetworkRecordCodec::decode_header(bytes);
                 if(restored.project!=header.project || restored.next_network_id!=17)++errors;
-                header.project->building_levels.clear();auto legacy=NetworkRecordCodec::encode_header(header);
-                legacy.erase(legacy.size()-24,8);legacy[15]=1;
-                std::uint64_t checksum=14695981039346656037ULL;
-                for(size_t i=0;i<legacy.size()-8;++i){checksum^=static_cast<unsigned char>(legacy[i]);checksum*=1099511628211ULL;}
-                for(int i=0;i<8;++i)legacy[legacy.size()-8+i]=static_cast<char>((checksum>>(8*i))&255);
-                const auto old=NetworkRecordCodec::decode_header(legacy);
-                if(old.project!=header.project || old.next_network_id!=17)++errors;
                 header.project->building_levels={{"LVL-1",L"Ground",0,"AB"},{"LVL-2",L"ground",4000,"CD"}};
                 bool rejected=false;try{(void)NetworkRecordCodec::encode_header(header);}catch(const std::invalid_argument&){rejected=true;}
                 if(!rejected)++errors;
-                fwprintf(log,L"Project persistence codec: levels and boundary handles round trip; legacy version-1 project fields retained; duplicate levels rejected. Errors: %d\n",errors);
+                fwprintf(log,L"Project persistence codec: levels and boundary handles round trip; duplicate levels rejected. Errors: %d\n",errors);
             }
 
             ProjectInfo::Reset();

@@ -293,7 +293,7 @@ TEST_F(NetworkGenerationTest, CannotPublishGeometryPreparedBeforeNetworkModifica
 TEST_F(NetworkGenerationTest, GeneratesFromActualDiscoveryAndEquipmentSegmentation) {
     auto value = draft({path("a", {{0, 0}, {8000, 0}})});
     value.name = L"Discovered network";
-    value.air_terminal_block_name = L"Terminal";
+    value.air_terminal_block_names = {L"Terminal"};
     value.damper_block_name = L"Damper";
     value = application.prepare_network(
         std::move(value), {block("t", L"Terminal", {8000, 0}), block("d", L"Damper", {4000, 0})});

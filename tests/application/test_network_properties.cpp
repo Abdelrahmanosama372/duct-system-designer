@@ -5,7 +5,7 @@ namespace dsd::application::test {
 namespace {
 DuctNetwork network_with_equipment() {
     auto input = draft({path("A", {{0, 0}, {3000, 0}})});
-    input.air_terminal_block_name = L"Terminal";
+    input.air_terminal_block_names = {L"Terminal"};
     input.damper_block_name = L"Damper";
     return DsdApplication{}.prepare_network(
         input, {block("T", L"Terminal", {1000, 0}), block("D", L"Damper", {2000, 0})});

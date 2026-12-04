@@ -18,7 +18,7 @@ MatchedEquipment match_equipment(const DuctNetwork& draft,
     std::set<std::string> seen_blocks;
     for (const auto& block : sorted_blocks) {
         const bool terminal =
-            matches_air_terminal(draft,block.source_id,block.name);
+            matches_air_terminal(draft,block.name);
         const bool damper = draft.damper_block_name && block.name == *draft.damper_block_name;
         if(terminal && damper)throw std::invalid_argument("An air terminal cannot also match the selected damper block type");
         if ((!terminal && !damper) || !seen_blocks.insert(block.source_id).second)

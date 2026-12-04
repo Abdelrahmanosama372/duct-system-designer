@@ -228,10 +228,10 @@ Snapshot snapshot(AcDbObjectId space, double scale, const DuctNetwork& draft) {
         if (layer_name(*entity) == visualizationLayer || is_visualization(*entity))
             continue;
         if (const auto* block = AcDbBlockReference::cast(entity.get())) {
-            if (!draft.air_terminal_block_names && !draft.air_terminal_source_ids && !draft.air_terminal_block_name && !draft.damper_block_name)
+            if (draft.air_terminal_block_names.empty() && !draft.damper_block_name)
                 continue;
             const auto name = original_name(*block);
-            if (!matches_air_terminal(draft, handle(*block), name) &&
+            if (!matches_air_terminal(draft, name) &&
                 (!draft.damper_block_name || name != *draft.damper_block_name))
                 continue;
             AcDbExtents bounds;
@@ -734,13 +734,7 @@ void Autocad::Network::ExecutePendingAction() {
                 throw std::invalid_argument("Select a root line first");
             if (operation.action == NetworkActions::Action::PickAirTerminal ||
                 operation.action == NetworkActions::Action::RemoveAirTerminalType) {
-                std::vector<std::wstring> names;
-                if(draft.air_terminal_block_names) names=*draft.air_terminal_block_names;
-                else {
-                    if(draft.air_terminal_block_name)names.push_back(*draft.air_terminal_block_name);
-                    for(const auto& terminal:draft.air_terminal_blocks_infos)
-                        names.push_back(terminal.raw_block.name);
-                }
+                auto names = draft.air_terminal_block_names;
                 if(operation.action == NetworkActions::Action::PickAirTerminal) {
                     auto selected=open<AcDbEntity>(select(L"\nSelect an air terminal block reference: "));
                     const auto* block=AcDbBlockReference::cast(selected.get());
@@ -754,12 +748,8 @@ void Autocad::Network::ExecutePendingAction() {
                 }
                 std::sort(names.begin(),names.end());names.erase(std::unique(names.begin(),names.end()),names.end());
                 draft.air_terminal_block_names=std::move(names);
-                draft.air_terminal_source_ids.reset();
-                draft.air_terminal_block_name.reset();
             } else if (operation.action == NetworkActions::Action::ClearAirTerminals) {
-                draft.air_terminal_block_names=std::vector<std::wstring>{};
-                draft.air_terminal_source_ids.reset();
-                draft.air_terminal_block_name.reset();
+                draft.air_terminal_block_names.clear();
             } else if (operation.action == NetworkActions::Action::PickDamper) {
                 auto selected = open<AcDbEntity>(select(L"\nSelect an equipment block reference: "));
                 const auto* block = AcDbBlockReference::cast(selected.get());

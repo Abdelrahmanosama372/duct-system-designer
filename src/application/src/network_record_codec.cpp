@@ -64,7 +64,6 @@ std::wstring wide(const std::vector<std::uint32_t> &points) {
 class Writer {
   public:
     static constexpr bool reading = false;
-    std::uint32_t version=SchemaVersion;
     std::string bytes;
     template <class... T> void operator()(T &...x) { (value(x), ...); }
     void scalar(std::uint64_t x) {
@@ -125,7 +124,6 @@ class Reader {
 
   public:
     static constexpr bool reading = true;
-    std::uint32_t version=SchemaVersion;
     explicit Reader(std::string_view bytes) : bytes_(bytes) {
         if (bytes.size() > MaxBytes)
             throw std::invalid_argument("Persistent record exceeds size limit");
@@ -387,12 +385,10 @@ template <class A, class T> void fields(A &a, T &x) {
           x.dynamic_viscosity_pa_s);
     else if constexpr (std::is_same_v<U, DuctNetwork>) {
         a(x.id, x.name, x.system_type, x.material, x.sizing, x.root, x.lines,
-          x.air_terminal_block_name, x.damper_block_name, x.segmented_lines_infos,
+          x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos,
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index);
-        if(a.version>=2)a(x.air_terminal_source_ids);
-        if(a.version>=3)a(x.air_terminal_block_names);
     }
     else if constexpr (std::is_same_v<U, DuctInfo>)
         a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children);
@@ -457,8 +453,7 @@ template <class A, class T> void fields(A &a, T &x) {
     else if constexpr (std::is_same_v<U, ProjectInformation>) {
         a(x.project_name, x.project_number, x.building_name, x.project_address, x.client_name,
           x.organization_name, x.author, x.level_name, x.drawing_number, x.revision,
-          x.additional_information);
-        if(a.version>=2)a(x.building_levels);
+          x.additional_information, x.building_levels);
     }
     else if constexpr (std::is_same_v<U, DrawingHeader>)
         a(x.project, x.next_network_id);
@@ -476,8 +471,7 @@ std::uint64_t checksum(std::string_view bytes) {
 template <class T> std::string encode(T value) {
     Writer writer;
     std::string magic = "DSD-NOD";
-    std::uint32_t version = std::is_same_v<T,DrawingHeader>?2:SchemaVersion;
-    writer.version=version;
+    std::uint32_t version = SchemaVersion;
     writer(magic, version, value);
     writer.scalar(checksum(writer.bytes));
     if (writer.bytes.size() > MaxBytes)
@@ -494,9 +488,8 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || (version != SchemaVersion && version != 2 && version != 1))
+    if (magic != "DSD-NOD" || version != SchemaVersion)
         throw std::invalid_argument("Unsupported network persistence format/version");
-    reader.version=version;
     T value{};
     reader(value);
     reader.finish();
@@ -520,17 +513,11 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         network.material != NetworkMaterial::Aluminum &&
         network.material != NetworkMaterial::CarbonSteel)
         throw std::invalid_argument("Invalid saved material");
-    if(network.air_terminal_block_names) {
+    {
         std::set<std::wstring> names;
-        for(const auto& name:*network.air_terminal_block_names)
+        for(const auto& name:network.air_terminal_block_names)
             if(name.empty() || !names.insert(name).second)
                 throw std::invalid_argument("Invalid saved air terminal block types");
-    }
-    if(network.air_terminal_source_ids) {
-        std::set<std::string> selected;
-        for(const auto& source:*network.air_terminal_source_ids)
-            if(source.empty() || !selected.insert(source).second)
-                throw std::invalid_argument("Invalid saved air terminal selection");
     }
     std::set<std::string> ids;
     for (const auto &segment : network.segmented_lines_infos)

@@ -94,10 +94,7 @@ struct DuctNetwork {
     std::string document_key;
     std::optional<SourcePath> root;
     std::vector<SourcePath> lines;
-    std::optional<std::wstring> air_terminal_block_name; // Legacy block-name discovery.
-    // nullopt retains legacy discovery; an empty vector explicitly selects no terminals.
-    std::optional<std::vector<std::string>> air_terminal_source_ids; // Version-2 compatibility.
-    std::optional<std::vector<std::wstring>> air_terminal_block_names;
+    std::vector<std::wstring> air_terminal_block_names;
     std::optional<std::wstring> damper_block_name;
     std::vector<LineInfo> segmented_lines_infos;
     std::vector<VisualizationRectangle> segmented_lines_vis_rectangles;
@@ -110,17 +107,9 @@ struct DuctNetwork {
     short color_index = 11;
 };
 
-inline bool matches_air_terminal(const DuctNetwork& network,const std::string& source_id,
-                                 const std::wstring& name) {
-    if(network.air_terminal_block_names) {
-        const auto& names=*network.air_terminal_block_names;
-        return std::find(names.begin(),names.end(),name)!=names.end();
-    }
-    if(network.air_terminal_source_ids) {
-        const auto& ids=*network.air_terminal_source_ids;
-        return std::find(ids.begin(),ids.end(),source_id)!=ids.end();
-    }
-    return network.air_terminal_block_name && name==*network.air_terminal_block_name;
+inline bool matches_air_terminal(const DuctNetwork& network, const std::wstring& name) {
+    const auto& names = network.air_terminal_block_names;
+    return std::find(names.begin(), names.end(), name) != names.end();
 }
 
 inline constexpr std::array<short, 12> NetworkColorPool{11,  31,  51,  71,  91,  111,
