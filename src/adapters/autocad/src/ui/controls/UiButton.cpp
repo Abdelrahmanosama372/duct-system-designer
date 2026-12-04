@@ -29,22 +29,6 @@ std::wstring IconAssetPath(const wchar_t* name)
     return path.substr(0,separator+1)+L"icons\\"+name;
 }
 }
-std::unique_ptr<Gdiplus::Bitmap> UiButton::LoadIconAsset(const wchar_t* filename) {
-    const auto path=IconAssetPath(filename);
-    auto image=std::make_unique<Gdiplus::Bitmap>(path.c_str());
-    return image->GetLastStatus()==Gdiplus::Ok?std::move(image):nullptr;
-}
-void UiButton::DrawIconAsset(CDC& dc,const CRect& rect,Gdiplus::Bitmap& bitmap,COLORREF ink) {
-    Gdiplus::Graphics graphics(dc.GetSafeHdc());
-    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-    Gdiplus::ColorMatrix tint={{
-        {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,1,0},
-        {GetRValue(ink)/255.f,GetGValue(ink)/255.f,GetBValue(ink)/255.f,0,1}}};
-    Gdiplus::ImageAttributes attributes;attributes.SetColorMatrix(&tint);
-    graphics.DrawImage(&bitmap,Gdiplus::Rect(rect.left,rect.top,rect.Width(),rect.Height()),0,0,
-        bitmap.GetWidth(),bitmap.GetHeight(),Gdiplus::UnitPixel,&attributes);
-}
 void UiButton::SetIcon(Icon icon)
 {
     const wchar_t* asset=nullptr;
@@ -81,8 +65,17 @@ void UiButton::PaintIcon(CDC& dc,const CRect& rect,COLORREF ink)
         return;
     }
     if(!m_iconImage)return;
+    Gdiplus::Graphics graphics(dc.GetSafeHdc());
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    // Preserve PNG transparency while applying the native button state color.
+    Gdiplus::ColorMatrix tint={{
+        {0,0,0,0,0},{0,0,0,0,0},{0,0,0,0,0},{0,0,0,1,0},
+        {GetRValue(ink)/255.f,GetGValue(ink)/255.f,GetBValue(ink)/255.f,0,1}}};
+    Gdiplus::ImageAttributes attributes;attributes.SetColorMatrix(&tint);
     const int size=px(m_icon==Icon::SingleLevel || m_icon==Icon::MultiLevel || m_icon==Icon::Risers?24:18);
-    DrawIconAsset(dc,CRect(x-size/2,y-size/2,x-size/2+size,y-size/2+size),*m_iconImage,ink);
+    graphics.DrawImage(m_iconImage.get(),Gdiplus::Rect(x-size/2,y-size/2,size,size),0,0,
+                       m_iconImage->GetWidth(),m_iconImage->GetHeight(),Gdiplus::UnitPixel,&attributes);
 }
 
 void UiButton::PaintIconWithText(CDC& dc,const CRect& rect,const CString& text,COLORREF ink)

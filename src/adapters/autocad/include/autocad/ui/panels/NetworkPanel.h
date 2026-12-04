@@ -424,7 +424,7 @@ class RegisteredNetworksPage : public ScrollPage
         int networkId=0;
         CString name,status;
         bool expanded=true;
-        UiButton title, modify, eye, more;
+        UiButton title, modify, eye, remove;
         UiStatusBadge badge;
         CStatic meta, headings[3], values[3];
         UiSeparator divider;
@@ -433,12 +433,6 @@ class RegisteredNetworksPage : public ScrollPage
     std::vector<CRect> m_cardRects;
     CEdit* m_search=nullptr;
     CToolTipCtrl m_tooltips;
-    CBrush m_actionsMenuSurface;
-    std::unique_ptr<Gdiplus::Bitmap> m_deleteMenuIcon;
-    static constexpr UINT DeleteNetworkPreview=11000;
-    void ShowNetworkActions(size_t slot);
-    afx_msg void OnDrawItem(int id,LPDRAWITEMSTRUCT item);
-    afx_msg void OnMeasureItem(int id,LPMEASUREITEMSTRUCT item);
     std::uint64_t m_sessionIdentity=0;
     template<class T>
     void CardControl(T& control,LPCTSTR text,DWORD style,UINT id,bool bold=false)
@@ -501,7 +495,7 @@ protected:
             Place(card.title,margin+16,y+14,max(24,full-32-toolbar),32);
             Place(card.badge,margin+full-16-toolbar,y+14,badgeWidth,32);
             Place(card.eye,margin+full-76,y+14,28,32);
-            Place(card.more,margin+full-44,y+14,28,32);
+            Place(card.remove,margin+full-44,y+14,28,32);
             if(card.expanded)
             {
                 Place(card.meta,margin+18,y+74,full-36,26);
@@ -548,8 +542,6 @@ protected:
         Label(L"0 networks",NC_COUNT);
         Label(L"No registered networks yet.\nUse the Registration tab to create your first draft.",NC_EMPTY);
         Label(L"Registered networks will appear here after successful analysis and registration.",NC_LIST_NOTICE);
-        m_actionsMenuSurface.CreateSolidBrush(UiStyle::Colors(m_hWnd).elevated);
-        m_deleteMenuIcon=UiButton::LoadIconAsset(L"delete.png");
         m_tooltips.Create(this,TTS_ALWAYSTIP);m_tooltips.Activate(TRUE);
         SetWindowTheme(m_tooltips.GetSafeHwnd(),L"",L"");
         m_tooltips.SetTipBkColor(UiStyle::Colors(m_hWnd).elevated);
@@ -572,7 +564,7 @@ protected:
             card->name=draft.name;card->status=draft.status;
             card->eye.SetIcon(draft.visualizationVisible?UiButton::Icon::Eye:UiButton::Icon::EyeOff);
             card->eye.EnableWindow(!NetworkSession::Current().busy);
-            card->more.EnableWindow(!NetworkSession::Current().busy);
+            card->remove.EnableWindow(!NetworkSession::Current().busy);
             m_tooltips.UpdateTipText(draft.visualizationVisible?L"Hide network visualization":L"Show network visualization",&card->eye);
             card->badge.SetWindowText(draft.status);card->badge.Invalidate(FALSE);
         }
@@ -623,7 +615,7 @@ protected:
             }
             return TRUE;
         }
-        if(code==BN_CLICKED && id>=10000 && id<11000) {ShowNetworkActions(id-10000);return TRUE;}
+        if(code==BN_CLICKED && id>=10000 && id<11000) {PreviewDeleteNetwork(id-10000);return TRUE;}
         return ScrollPage::OnCommand(wp,lp);
     }
     void UpdateHeight()
@@ -639,8 +631,8 @@ public:
         // Release control wrappers only after their HWNDs have been destroyed.
         for(auto& card:m_cards)
         {
-            m_tooltips.DelTool(&card->eye);m_tooltips.DelTool(&card->more);
-            card->eye.DestroyWindow();card->more.DestroyWindow();card->badge.DestroyWindow();
+            m_tooltips.DelTool(&card->eye);m_tooltips.DelTool(&card->remove);
+            card->eye.DestroyWindow();card->remove.DestroyWindow();card->badge.DestroyWindow();
             card->title.DestroyWindow(); card->modify.DestroyWindow(); card->meta.DestroyWindow();
             card->divider.DestroyWindow();
             for(int i=0;i<3;++i){card->headings[i].DestroyWindow();card->values[i].DestroyWindow();}
@@ -658,11 +650,12 @@ public:
             card->eye.SetFlat(true);card->eye.SetSurface(UiStyle::Colors(m_hWnd).card);
             card->eye.SetIcon(draft.visualizationVisible?UiButton::Icon::Eye:UiButton::Icon::EyeOff);
             card->eye.EnableWindow(!NetworkSession::Current().busy);
-            CardControl(card->more,L"More network actions",WS_TABSTOP|BS_PUSHBUTTON,10000+static_cast<UINT>(index));
-            card->more.SetFlat(true);card->more.SetSurface(UiStyle::Colors(m_hWnd).card);card->more.SetIcon(UiButton::Icon::More);
+            CardControl(card->remove,L"Delete network",WS_TABSTOP|BS_PUSHBUTTON,10000+static_cast<UINT>(index));
+            card->remove.SetFlat(true);card->remove.SetSurface(UiStyle::Colors(m_hWnd).card);card->remove.SetIcon(UiButton::Icon::Delete);
+            card->remove.SetRole(UiStyle::ButtonRole::Removal);card->remove.SetRemovalHoverOnly(true);
             m_tooltips.AddTool(&card->eye,draft.visualizationVisible?L"Hide network visualization":L"Show network visualization");
-            card->more.EnableWindow(!NetworkSession::Current().busy);
-            m_tooltips.AddTool(&card->more,L"More network actions");
+            card->remove.EnableWindow(!NetworkSession::Current().busy);
+            m_tooltips.AddTool(&card->remove,L"Delete network");
             card->modify.SetSurface(UiStyle::Colors(m_hWnd).card);
             CString meta;meta.Format(L"ID: NET-%03d  |  System: %s",draft.id,draft.system.GetString());
             CardControl(card->meta,meta,SS_LEFT|SS_NOPREFIX,0);

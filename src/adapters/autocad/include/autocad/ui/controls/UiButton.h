@@ -12,7 +12,7 @@ private:
     void PaintIconWithText(CDC& dc,const CRect& rect,const CString& text,COLORREF ink);
     bool m_iconWithText=false,m_loading=false;
     bool m_hover=false, m_primary=false, m_flat=false, m_disclosure=false;
-    bool m_selectionComplete=false,m_accentOutline=false;
+    bool m_selectionComplete=false,m_accentOutline=false,m_removalHoverOnly=false;
     CString m_disclosureStatus;
     CFont m_statusFont;
     UiStyle::ButtonRole m_role=UiStyle::ButtonRole::Secondary;
@@ -153,7 +153,9 @@ private:
             else if(m_icon!=Icon::None && !m_disclosure)
             {
                 const auto& colors=UiStyle::Colors(m_hWnd);
-                const COLORREF ink=!enabled?colors.disabled:(removal?colors.danger:((m_hover||focus)?colors.accent:colors.muted));
+                const bool emphasized=m_hover||focus;
+                const COLORREF removalInk=m_removalHoverOnly && !emphasized?colors.muted:colors.danger;
+                const COLORREF ink=!enabled?colors.disabled:(removal?removalInk:(emphasized?colors.accent:colors.muted));
                 PaintIcon(dc,rect,ink);
                 if(focus && enabled)dc.DrawFocusRect(rect);
             }
@@ -188,8 +190,6 @@ public:
     const CString& ChoiceSummary() const {return m_choiceSummary;}
     void SetSelected(bool selected){m_selected=selected;SetCheck(selected?BST_CHECKED:BST_UNCHECKED);Invalidate(FALSE);}
     bool Selected() const{return m_selected;}
-    static std::unique_ptr<Gdiplus::Bitmap> LoadIconAsset(const wchar_t* filename);
-    static void DrawIconAsset(CDC& dc,const CRect& rect,Gdiplus::Bitmap& bitmap,COLORREF ink);
     void SetIcon(Icon icon);
     void SetIconWithText(Icon icon) {m_iconWithText=true;SetIcon(icon);Invalidate(FALSE);}
     Icon GetIcon() const{return m_icon;}
@@ -200,6 +200,7 @@ public:
     void SetSelectionComplete(bool value){m_selectionComplete=value;Invalidate(FALSE);}
     bool SelectionComplete() const{return m_selectionComplete;}
     void SetPrimary(bool value) {m_primary=value;m_role=value?UiStyle::ButtonRole::Primary:UiStyle::ButtonRole::Secondary;Invalidate(FALSE);}
+    void SetRemovalHoverOnly(bool value){m_removalHoverOnly=value;Invalidate(FALSE);}
     void SetRole(UiStyle::ButtonRole role){m_role=role;m_primary=role==UiStyle::ButtonRole::Primary;Invalidate(FALSE);}
     UiStyle::ButtonRole Role() const{return m_role;}
     void SetSurface(COLORREF color) {m_surface=color;}

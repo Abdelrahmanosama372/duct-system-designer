@@ -130,23 +130,6 @@ static LRESULT CALLBACK ProbeNetworkAnalysis(HWND window,UINT message,WPARAM wp,
 }
 static void FailNetworkCommit(const std::function<void()>&) {throw std::runtime_error("Drawing persistence unavailable (test)");}
 
-class ProbeRegisteredNetworksPage : public RegisteredNetworksPage {
-public: using RegisteredNetworksPage::PreviewDeleteNetwork;
-};
-struct MenuPreviewProbe {bool opened=false,drawn=false,measured=false;};
-static LRESULT CALLBACK ProbeMenuPreview(HWND window,UINT message,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data) {
-    auto& probe=*reinterpret_cast<MenuPreviewProbe*>(data);
-    if(message==WM_DRAWITEM && reinterpret_cast<LPDRAWITEMSTRUCT>(lp)->itemID==11000)probe.drawn=true;
-    if(message==WM_MEASUREITEM && reinterpret_cast<LPMEASUREITEMSTRUCT>(lp)->itemID==11000)probe.measured=true;
-    const auto result=DefSubclassProc(window,message,wp,lp);
-    if(message==WM_ENTERIDLE && wp==MSGF_MENU) {
-        probe.opened=true;
-        if(IsWindow(reinterpret_cast<HWND>(lp)))Capture(*CWnd::FromHandle(reinterpret_cast<HWND>(lp)),L"registered-network-actions-menu.png");
-        EndMenu();PostMessage(window,WM_NULL,0,0);
-    }
-    if(message==WM_TIMER && wp==95){KillTimer(window,95);EndMenu();PostMessage(window,WM_NULL,0,0);}
-    return result;
-}
 static int previewAnswer=IDNO;
 static bool previewSeen=false,previewNamed=false;
 static BOOL CALLBACK AnswerPreviewDialog(HWND window,LPARAM) {
@@ -192,7 +175,7 @@ public:
             QaFrame frame;
             if(!frame.Create(nullptr,L"Network controls QA",WS_OVERLAPPEDWINDOW,CRect(0,0,700,900)))return FALSE;
             frame.SetWindowPos(nullptr,-30000,-30000,700,900,SWP_NOACTIVATE|SWP_NOZORDER|SWP_SHOWWINDOW);
-            ProbePage registration;ProbeRegisteredNetworksPage registered;ReportsContent reports;ProjectInformationPage projectInfo;
+            ProbePage registration;RegisteredNetworksPage registered;ReportsContent reports;ProjectInformationPage projectInfo;
             NetworkSession::Reset();
             if(!registration.CreatePage(&frame,100) || !registered.CreatePage(&frame,101))return FALSE;
             registration.MoveWindow(0,0,540,700);registration.ShowWindow(SW_SHOW);
@@ -462,24 +445,21 @@ public:
                 NetworkSession::Drafts()[0].visualizationVisible)++errors;
             if(static_cast<UiButton*>(registered.GetDlgItem(9000))->GetIcon()!=UiButton::Icon::EyeOff ||
                 (registered.GetDlgItem(8000)->GetStyle()&WS_VISIBLE))++errors;
-            MenuPreviewProbe menuProbe;
-            SetWindowSubclass(registered.m_hWnd,ProbeMenuPreview,3,reinterpret_cast<DWORD_PTR>(&menuProbe));
-            registered.SetTimer(95,1000,nullptr);registered.SendDlgItemMessage(10000,BM_CLICK);
-            registered.KillTimer(95);RemoveWindowSubclass(registered.m_hWnd,ProbeMenuPreview,3);Pump();
-            if(!menuProbe.opened || !menuProbe.drawn || !menuProbe.measured || !UiButton::LoadIconAsset(L"delete.png"))++errors;
+            auto* deleteButton=static_cast<UiButton*>(registered.GetDlgItem(10000));
+            if(deleteButton->GetIcon()!=UiButton::Icon::Delete || deleteButton->Role()!=UiStyle::ButtonRole::Removal)++errors;
             const auto formCount=NetworkSession::Drafts().size(),applicationCount=DuctUi::Application().registered_networks().size();
             const auto retained=NetworkSession::Drafts().front();
             for(int answer:{IDNO,IDYES}) {
                 previewAnswer=answer;previewSeen=previewNamed=false;
                 const auto timer=SetTimer(nullptr,0,100,AnswerPreview);
-                registered.PreviewDeleteNetwork(0);KillTimer(nullptr,timer);
+                registered.SendDlgItemMessage(10000,BM_CLICK);KillTimer(nullptr,timer);
                 if(!previewSeen || !previewNamed || NetworkSession::Drafts().size()!=formCount ||
                     DuctUi::Application().registered_networks().size()!=applicationCount ||
                     NetworkSession::Drafts().front().id!=retained.id || NetworkSession::Drafts().front().name!=retained.name ||
                     NetworkSession::Drafts().front().visualizationVisible!=retained.visualizationVisible)++errors;
             }
             registered.GetDlgItemText(NC_LIST_NOTICE,value);if(value.Find(L"No network was removed")<0)++errors;
-            fwprintf(log,L"Network delete preview: native menu opens and dismisses; Yes/No confirmations leave cards and saved records unchanged. Errors: %d\n",errors);
+            fwprintf(log,L"Network delete preview: direct trash button opens named confirmation; Yes/No leave cards and saved records unchanged. Errors: %d\n",errors);
             if(registered.GetDlgItem(8000)->GetStyle()&WS_VISIBLE)++errors;
             NetworkSession::EditRegistered(0);
             if(NetworkSession::Current().form.visualizationVisible)++errors;
