@@ -37,7 +37,7 @@ protected:
         return value;
     }
     NetworkGenerationResult generate(DuctNetwork value) {
-        application.register_network(std::move(value));
+        restore_network_fixture(application, std::move(value));
         return application.prepare_network_generation("NET-001", fittings);
     }
     template <class T> std::vector<const T *> components(const NetworkGenerationResult &result) {
@@ -109,7 +109,7 @@ TEST_F(NetworkGenerationTest, InsertsReducerAtFixedOffsetAndTrimsAdjacentDucts) 
 TEST_F(NetworkGenerationTest, RejectsReducerThatLeavesNoDownstreamLength) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {3700, 0}})});
     value.segmented_lines_infos[1].metadata["width"] = "300";
-    application.register_network(value);
+    restore_network_fixture(application, value);
     EXPECT_THROW((void)application.prepare_network_generation(value.id, fittings),
                  geometry::PlacementError);
 }
@@ -119,7 +119,7 @@ TEST_F(NetworkGenerationTest, BuildsPlanElbowAndValidatesEqualDimensions) {
     ASSERT_EQ(components<RectangularElbow>(result).size(), 1);
     EXPECT_NEAR(components<RectangularElbow>(result)[0]->angle, std::numbers::pi / 2, 1e-12);
     value.segmented_lines_infos[1].metadata["height"] = "150";
-    application.register_network(value);
+    restore_network_fixture(application, value);
     EXPECT_THROW((void)application.prepare_network_generation(value.id, fittings),
                  std::invalid_argument);
 }
@@ -152,7 +152,7 @@ TEST_F(NetworkGenerationTest, StraightContinuationAtCrossingHasTwoShoesAndNoCap)
 TEST_F(NetworkGenerationTest, RejectsSkewBranchJunction) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {7000, 0}}),
                           path("c", {{3000, 0}, {6000, 3000}})});
-    application.register_network(value);
+    restore_network_fixture(application, value);
     EXPECT_THROW((void)application.prepare_network_generation(value.id, fittings),
                  std::invalid_argument);
 }
@@ -173,7 +173,7 @@ TEST_P(TerminalElbowPlacementTest, CentersRectangleOnInsertionAndJoinsDuctAtUpst
                        {insertion.x + 100, insertion.y + 50}};
     value.air_terminal_blocks_infos.push_back({"AT-001", terminal,
         {{"width", "200"}, {"height", "100"}, {"flow", "1000"}}});
-    application.register_network(value);
+    restore_network_fixture(application, value);
     const auto result = application.prepare_network_generation(value.id, {150, 300, radius_ratio});
     const auto elbows = components<RectangularElbow>(result);
     ASSERT_EQ(elbows.size(), 1);
@@ -246,6 +246,7 @@ TEST_F(NetworkGenerationTest, PublishesOnlyOnCommitAndReregistrationInvalidatesR
     EXPECT_THROW((void)application.prepare_network_generation("missing", fittings),
                  std::invalid_argument);
     EXPECT_EQ(application.registered_network_record(value.id).generation->system, system);
+    supply_registration_inputs(value);
     application.register_network(value);
     EXPECT_FALSE(application.registered_network_record(value.id).generation);
 }
@@ -264,6 +265,7 @@ TEST_F(NetworkGenerationTest, SavesSizingConfigurationAndConvertsRoughnessToMetr
     auto value = network({path("a", {{0, 0}, {4000, 0}})});
     value.sizing.roughness_mm = 0.2;
     value.sizing.velocity_fpm = 850;
+    supply_registration_inputs(value);
     application.register_network(value);
     const auto &saved = application.registered_network(value.id).sizing;
     EXPECT_DOUBLE_EQ(saved.to_sizer_config().roughness, 0.0002);
@@ -286,6 +288,7 @@ TEST_F(NetworkGenerationTest, CannotPublishGeometryPreparedBeforeNetworkModifica
     auto value = network({path("a", {{0, 0}, {4000, 0}})});
     auto result = generate(value);
     value.segmented_lines_infos[0].metadata["width"] = "500";
+    supply_registration_inputs(value);
     application.register_network(value);
     EXPECT_THROW(application.commit_network_generation(std::move(result)), std::invalid_argument);
     EXPECT_FALSE(application.registered_network_record(value.id).generation);

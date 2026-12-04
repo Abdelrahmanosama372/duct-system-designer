@@ -92,6 +92,26 @@ TEST(NetworkPropertiesTest, RejectsMissingOrWrongTypeSelections) {
                                               {{"width", "200"}}),
                  std::invalid_argument);
 }
+TEST(NetworkPropertiesTest, StoresElevationAndReferenceAndRejectsInvalidEditsAtomically) {
+    auto network = network_with_equipment();
+    update_network_items_metadata(network, NetworkItemType::Segment, {"DUCT-001", "DUCT-002"},
+        {{"elevation", "2750.5"}, {"elevation_reference", "BOD"}});
+    for (const auto* id : {"DUCT-001", "DUCT-002"}) {
+        const auto values = read_network_item_metadata(network, NetworkItemType::Segment, id);
+        EXPECT_EQ(values.at("elevation"), "2750.5");
+        EXPECT_EQ(values.at("elevation_reference"), "BOD");
+    }
+    const auto saved = network.segmented_lines_infos[0].metadata;
+    for (const auto& changes : std::vector<Metadata>{
+        {{"elevation", "0"}}, {{"elevation", "-1"}}, {{"elevation", "nan"}},
+        {{"elevation", "inf"}}, {{"elevation", "3000mm"}}, {{"elevation_reference", "TOP"}}}) {
+        EXPECT_THROW(update_network_items_metadata(network, NetworkItemType::Segment,
+            {"DUCT-001", "DUCT-002"}, changes), std::invalid_argument);
+        EXPECT_EQ(network.segmented_lines_infos[0].metadata, saved);
+        EXPECT_EQ(network.segmented_lines_infos[1].metadata, saved);
+        EXPECT_EQ(network.segmented_lines_vis_rectangles[0].metadata, saved);
+    }
+}
 TEST(NetworkPropertiesTest, ReadingForAnEditorDoesNotSaveUnappliedChanges) {
     auto network = network_with_equipment();
     auto edited = read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-001");

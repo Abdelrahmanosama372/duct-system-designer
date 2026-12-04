@@ -207,7 +207,7 @@ class NetworkRegistrationPage : public ScrollPage
         if(failedCheck)failedCheck->reset();
         if (Text(NC_NAME).IsEmpty())
         { Status(L"Enter a network name."); m_name->SetFocus(); EnsureVisible(m_name); return false; }
-        if(failedCheck)*failedCheck=3; // These fields belong to the sizing-configuration check.
+        if(failedCheck)*failedCheck=NetworkAnalysisPresentation::SizingConfigurationIndex;
         if(!ValidNumber(NC_ASPECT,1,true,L"Maximum aspect ratio must be at least 1.0.") ||
             !ValidNumber(NC_ROUGHNESS,0,true,L"Absolute roughness must be a non-negative value in millimeters."))return false;
         if(Text(NC_METHOD)==L"Equal Friction")

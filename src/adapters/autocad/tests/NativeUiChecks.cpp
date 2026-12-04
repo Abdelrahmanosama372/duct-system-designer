@@ -16,6 +16,23 @@
 namespace {
 void* simulatedDrawing=nullptr;
 void* DrawingKeyFixture(){return simulatedDrawing;}
+void AddRegistrationInputs(dsd::application::DuctNetwork& network) {
+    using namespace dsd::application;
+    for(auto& segment:network.segmented_lines_infos) {
+        segment.metadata.try_emplace("elevation","3000");
+        segment.metadata.try_emplace("elevation_reference","COD");
+    }
+    const auto topology=TopologyAnalyzer{}.analyze(network);
+    for(std::size_t i=0;i<topology.ducts.size();++i) {
+        const auto& duct=topology.ducts[i];
+        if(!duct.children.empty())continue;
+        const bool covered=std::any_of(topology.air_terminals.begin(),topology.air_terminals.end(),
+            [&](const auto& terminal){return terminal.at_duct_end && terminal.upstream_duct==i;});
+        if(!covered)network.air_terminal_blocks_infos.push_back({network_item_id("AT",network.air_terminal_blocks_infos.size()+1),
+            {"QA-terminal-"+duct.id,L"Terminal",duct.line.end,{{duct.line.end.x-20,duct.line.end.y-10},{duct.line.end.x+20,duct.line.end.y+10}}},{{"flow","0"},{"elevation","1000"}}});
+    }
+    for(auto& terminal:network.air_terminal_blocks_infos)terminal.metadata.try_emplace("elevation","1000");
+}
 std::vector<NetworkActions::Action> prototypeRequests;
 std::optional<std::wstring> terminalTypeRemoval;
 bool CaptureTerminalTypeRemoval(const std::wstring& name,HWND) {
@@ -136,7 +153,7 @@ static LRESULT CALLBACK ProbeNetworkAnalysis(HWND window,UINT message,WPARAM wp,
         blocked=false;try{NetworkSession::AnalyzeCurrent();}catch(const std::exception&){blocked=true;}
         if(!blocked)++probe.errors;
     }
-    if(!probe.captured && NetworkSession::Current().analysisUi.checks[2]==NetworkAnalysisPresentation::Check::Checking) {
+    if(!probe.captured && NetworkSession::Current().analysisUi.checks[static_cast<std::size_t>(dsd::application::NetworkAnalysisCheck::SegmentInputs)]==NetworkAnalysisPresentation::Check::Checking) {
         Capture(page,L"network-analysis-running.png",true);probe.captured=true;
     }
     return result;
@@ -151,7 +168,7 @@ static BOOL CALLBACK AnswerPreviewDialog(HWND window,LPARAM) {
         previewSeen=true;
         for(HWND child=GetWindow(window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
             wchar_t text[1024]{};GetWindowText(child,text,1024);const CString label(text);
-            if(label.Find(NetworkSession::Drafts().front().name)>=0 && label.Find(L"UI preview only")>=0)previewNamed=true;
+            if(label.Find(NetworkSession::Drafts().front().name)>=0 && label.Find(L"Original source")>=0)previewNamed=true;
         }
         PostMessage(window,WM_COMMAND,previewAnswer,0);
     }
@@ -442,6 +459,7 @@ public:
                 data.lines={*data.root};
                 data=ProjectInfo::Application().prepare_network(data,{});
                 for(auto& segment:data.segmented_lines_infos)segment.metadata={{"width","300"},{"height","200"},{"flow","0"}};
+                AddRegistrationInputs(data);
                 ProjectInfo::Application().register_network(data);
                 NetworkSession::Drafts().push_back(fixture);
             }
@@ -526,6 +544,7 @@ public:
                 NetworkSession::Current().form.id=4;NetworkSession::NextId()=5;
                 NetworkSession::Current().network=std::make_unique<DuctNetwork>(
                     ProjectInfo::Application().prepare_network(draft,{}));
+                AddRegistrationInputs(*NetworkSession::Current().network);
                 registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
                 if(!static_cast<UiButton*>(registration.GetDlgItem(NC_ROOT))->SelectionComplete())++errors;
                 if(!registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
@@ -591,8 +610,8 @@ public:
                 using Presentation=NetworkAnalysisPresentation;
                 auto& presentation=NetworkSession::Current().analysisUi;
                 if(presentation.phase!=Presentation::Phase::Failed || presentation.checks[0]!=Presentation::Check::Passed ||
-                    presentation.checks[1]!=Presentation::Check::Passed || presentation.checks[2]!=Presentation::Check::Failed ||
-                    presentation.checks[3]!=Presentation::Check::NotRun || presentation.explanation.Find(L"DUCT-001")<0)++errors;
+                    presentation.checks[1]!=Presentation::Check::Passed || presentation.checks[static_cast<std::size_t>(NetworkAnalysisCheck::SegmentInputs)]!=Presentation::Check::Failed ||
+                    presentation.checks[Presentation::SizingConfigurationIndex]!=Presentation::Check::NotRun || presentation.explanation.Find(L"DUCT-001")<0)++errors;
                 registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(registration,L"network-analysis-failed.png",true);
                 NetworkAnalysisProbe analysisProbe{&registration,AnalysisActionPosition(registration)};
                 SetWindowSubclass(registration.m_hWnd,ProbeNetworkAnalysis,2,reinterpret_cast<DWORD_PTR>(&analysisProbe));
@@ -705,6 +724,7 @@ public:
                 const SourcePath root{"OBS",L"Ducts",{{0,0},{1000,0}}};
                 DuctNetwork raw;raw.id="OBS";raw.root=root;raw.lines={root};
                 auto missingRoot=ProjectInfo::Application().prepare_network(raw,{});
+                AddRegistrationInputs(missingRoot);
                 auto missingInputs=missingRoot;missingRoot.root.reset();
                 auto valid=missingInputs;valid.segmented_lines_infos.front().metadata["flow"]="100";
                 const std::array<DuctNetwork,4> cases{empty,missingRoot,missingInputs,valid};
@@ -716,10 +736,11 @@ public:
                     else for(std::size_t j=0;j<actual.issues.size();++j)
                         if(actual.issues[j].item_id!=expected.issues[j].item_id || actual.issues[j].message!=expected.issues[j].message)++errors;
                     const auto terminal=i==0?NetworkAnalysisCheck::DuctSegments:
-                        (i==1?NetworkAnalysisCheck::RootSegment:NetworkAnalysisCheck::SegmentInputs);
-                    const auto lastState=i==3?NetworkAnalysisCheckState::Passed:NetworkAnalysisCheckState::Failed;
+                        (i==1?NetworkAnalysisCheck::RootSegment:NetworkAnalysisCheck::TerminalElevationClearance);
+                    const auto lastState=i==3?NetworkAnalysisCheckState::Passed:
+                        (i==2?NetworkAnalysisCheckState::NotRun:NetworkAnalysisCheckState::Failed);
                     if(observed.empty() || observed.back().first!=terminal || observed.back().second!=lastState ||
-                        observed.size()!=(i==0?2u:(i==1?4u:6u)))++errors;
+                        observed.size()!=(i==0?2u:(i==1?4u:2u*static_cast<std::size_t>(NetworkAnalysisCheck::Count))))++errors;
                 }
                 fwprintf(log,L"Analyzer observation: unchanged issues and skipped dependent checks on missing segments/root; actual failed/valid segment metadata. Errors: %d\n",errors);
             }
@@ -752,12 +773,16 @@ public:
                     if(tabs->GetCurSel()!=0)++errors;
                     segment->GetDlgItemText(PC_FLOW,value);if(value!=L"0")++errors;
                     segment->GetDlgItemText(PC_WIDTH,value);if(value!=L"AC")++errors;
+                    segment->SetDlgItemText(PC_ELEVATION,L"3000");
                     segment->SetDlgItemText(PC_FLOW,L"350.5");segment->SendDlgItemMessage(PC_APPLY,BM_CLICK);Pump();
                     if(NetworkSession::Current().network->segmented_lines_infos.front().metadata.at("flow")!="350.5")++errors;
+                    if(NetworkSession::Current().network->segmented_lines_infos.front().metadata.at("elevation")!="3000" ||
+                        NetworkSession::Current().network->segmented_lines_infos.front().metadata.at("elevation_reference")!="BOD")++errors;
                     if(PropertiesSession::Read() || segment->GetDlgItem(PC_APPLY)->IsWindowEnabled() || tabs->GetCurSel()!=0)++errors;
                     segment->GetDlgItemText(PC_SEGMENT,value);if(!value.IsEmpty())++errors;
                     if(propertyFinishRequests!=1 || labelRefreshRequests!=0)++errors;
                     PropertiesSession::Select({"NET-QA",{"DUCT-001"},NetworkItemType::Segment});Pump();
+                    segment->GetDlgItemText(PC_ELEVATION,value);if(value!=L"3000")++errors;
                     segment->SetDlgItemText(PC_FLOW,L"-1");segment->SendDlgItemMessage(PC_APPLY,BM_CLICK);Pump();
                     if(!PropertiesSession::Read() || !segment->GetDlgItem(PC_APPLY)->IsWindowEnabled())++errors;
                     segment->GetDlgItemText(PC_FLOW,value);if(value!=L"-1")++errors;
@@ -768,6 +793,7 @@ public:
                     if(tabs->GetCurSel()!=1)++errors;
                     terminal->GetDlgItemText(EP_SECOND,value);if(value!=L"none")++errors;
                     terminal->SetDlgItemText(EP_FIRST,L"250");terminal->SetDlgItemText(EP_SECOND,L"200 x 150");
+                    terminal->SetDlgItemText(EP_ELEVATION,L"1000");
                     terminal->SetDlgItemText(EP_THIRD,L"300 x 300");terminal->SendDlgItemMessage(EP_APPLY,BM_CLICK);Pump();
                     const auto& terminalValues=NetworkSession::Current().network->air_terminal_blocks_infos.front().metadata;
                     if(terminalValues.at("width")!="200" || terminalValues.at("height")!="150" || terminalValues.at("face_size")!="300 x 300")++errors;
@@ -794,16 +820,18 @@ public:
                     segment->GetDlgItemText(PC_SEGMENT,value);if(value!=L"DUCT-002 - DUCT-001")++errors;
                     segment->GetDlgItemText(PC_FLOW,value);if(value!=L"120")++errors;
                     segment->GetDlgItemText(PC_STATUS,value);if(value.Find(L"DUCT-002")<0 || value.Find(L"2 selected")<0)++errors;
+                    segment->SetDlgItemText(PC_ELEVATION,L"3200");
                     segment->SetDlgItemText(PC_FLOW,L"600");segment->SendDlgItemMessage(PC_APPLY,BM_CLICK);Pump();
                     for(const auto id:{"DUCT-001","DUCT-002"}) {
                         const auto values=read_network_item_metadata(batch,NetworkItemType::Segment,id);
-                        if(values.at("flow")!="600" || values.at("width")!="300" || values.at("height")!="200")++errors;
+                        if(values.at("flow")!="600" || values.at("width")!="300" || values.at("height")!="200" || values.at("elevation")!="3200" || values.at("elevation_reference")!="BOD")++errors;
                     }
                     if(PropertiesSession::Read() || propertyFinishRequests!=4 || tabs->GetCurSel()!=0)++errors;
                     update_network_item_metadata(batch,NetworkItemType::AirTerminal,"AT-002",{{"flow","150"},{"width","225"},{"height","175"},{"face_size","400 x 400"}});
                     PropertiesSession::Select({"NET-QA",{"AT-002","AT-001","AT-001"},NetworkItemType::AirTerminal});Pump();
                     terminal->GetDlgItemText(EP_SELECTED,value);if(value!=L"AT-002 - AT-001")++errors;
                     terminal->GetDlgItemText(EP_SECOND,value);if(value!=L"225 x 175")++errors;
+                    terminal->SetDlgItemText(EP_ELEVATION,L"1200");
                     terminal->SetDlgItemText(EP_FIRST,L"300");terminal->SendDlgItemMessage(EP_APPLY,BM_CLICK);Pump();
                     for(const auto id:{"AT-001","AT-002"}) {
                         const auto values=read_network_item_metadata(batch,NetworkItemType::AirTerminal,id);
@@ -1465,6 +1493,7 @@ public:
             auto data=DuctUi::Application().prepare_network(input,{});
             for(auto& segment:data.segmented_lines_infos)
                 segment.metadata={{"width","300"},{"height","200"},{"flow","100"}};
+            AddRegistrationInputs(data);
             DuctUi::Application().register_network(data);
             NetworkDraft form;form.id=1;form.name=L"Deletion test";
             NetworkSession::Drafts().push_back(form);

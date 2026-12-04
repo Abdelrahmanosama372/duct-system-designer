@@ -11,6 +11,10 @@ using namespace dsd::application;
 CString wide(const std::string& value) {
     return CString(std::wstring(value.begin(), value.end()).c_str());
 }
+CString metadata_text(const Metadata& values, const char* key, const wchar_t* fallback=L"") {
+    const auto found=values.find(key);
+    return found==values.end()?CString(fallback):wide(found->second);
+}
 CString selected_ids(const PropertiesSession::Selection& selection) {
     CString result;
     for (const auto& id : selection.item_ids) {
@@ -81,13 +85,10 @@ std::pair<std::string, std::string> neck(const CString& value) {
 constexpr const wchar_t* segmentElevationHint=L"Elevation above the building level.";
 constexpr const wchar_t* terminalElevationHint=L"Neck elevation above the building level.";
 constexpr const wchar_t* damperElevationHint=L"Center elevation above the building level.";
-// Preview values live only in their existing edit/combo HWNDs. Do not include them
-// in PropertiesSession metadata, drawing requests, calculations or persistence.
-bool validate_elevation(CWnd& page,UINT field,UINT error) {
+bool validate_elevation(CWnd& page,UINT field,UINT error,bool required=false) {
     const CString value=text(page,field);wchar_t* end=nullptr;
     const double elevation=std::wcstod(value.GetString(),&end);
-    // Blank is optional so the existing Apply workflow remains available.
-    const bool valid=value.IsEmpty() || (end!=value.GetString() && *end==L'\0' &&
+    const bool valid=(!required && value.IsEmpty()) || (end!=value.GetString() && *end==L'\0' &&
         std::isfinite(elevation) && elevation>0);
     page.SetDlgItemText(error,valid?L"":L"Enter an elevation greater than 0 mm.");
     page.GetDlgItem(error)->ShowWindow(valid?SW_HIDE:SW_SHOW);
@@ -181,26 +182,37 @@ void SegmentPropertiesPage::LoadSelection() {
     SetDlgItemText(PC_FLOW, active ? wide(snapshot->metadata.at("flow")) : CString());
     set_combo(*this, PC_WIDTH, active ? wide(snapshot->metadata.at("width")) : CString());
     set_combo(*this, PC_HEIGHT, active ? wide(snapshot->metadata.at("height")) : CString());
-    for (UINT id : {PC_FLOW, PC_WIDTH, PC_HEIGHT, PC_APPLY})
+    SetDlgItemText(PC_ELEVATION, active ? metadata_text(snapshot->metadata,"elevation",L"0") : CString());
+    const auto reference=active?metadata_text(snapshot->metadata,"elevation_reference",
+        snapshot->metadata.contains("elevation")?L"COD":L"BOD"):CString();
+    static_cast<CComboBox*>(GetDlgItem(PC_REFERENCE))->SetCurSel(reference==L"COD"?1:0);
+    for (UINT id : {PC_FLOW, PC_WIDTH, PC_HEIGHT, PC_ELEVATION, PC_REFERENCE, PC_APPLY})
         GetDlgItem(id)->EnableWindow(active);
+    if (!active) {
+        SetDlgItemText(PC_ELEVATION_ERROR, L"");
+        GetDlgItem(PC_ELEVATION_ERROR)->ShowWindow(SW_HIDE);
+        Relayout();
+    }
     SetDlgItemText(PC_STATUS,
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
 }
 BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
     if(LOWORD(wp)==PC_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(PC_ELEVATION_ERROR)) {
-        validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR);Relayout();
+        validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR,true);Relayout();
     }
     if (LOWORD(wp) == PC_APPLY && HIWORD(wp) == BN_CLICKED) {
         if (!m_selection)
             return TRUE;
-        if(!validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR)) {
+        if(!validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR,true)) {
             Relayout();
             GetDlgItem(PC_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(PC_ELEVATION));return TRUE;
         }
         try {
             PropertiesSession::Apply(*m_selection, {{"flow", narrow(text(*this, PC_FLOW))},
                                                     {"width", narrow(text(*this, PC_WIDTH))},
-                                                    {"height", narrow(text(*this, PC_HEIGHT))}});
+                                                    {"height", narrow(text(*this, PC_HEIGHT))},
+                                                    {"elevation", narrow(text(*this, PC_ELEVATION))},
+                                                    {"elevation_reference", static_cast<CComboBox*>(GetDlgItem(PC_REFERENCE))->GetCurSel()==0 ? "BOD" : "COD"}});
             SetDlgItemText(PC_STATUS, L"Changes saved to the current network draft.");
         } catch (const std::exception& error) {
             SetDlgItemText(PC_STATUS, CString(error.what()));
@@ -324,21 +336,27 @@ void EquipmentPropertiesPage::LoadSelection() {
         set_combo(*this, EP_SECOND, neckValue);
         set_combo(*this, EP_THIRD, active ? wide(snapshot->metadata.at("face_size")) : CString());
     }
-    for (UINT id : {EP_FIRST, EP_SECOND, EP_THIRD, EP_APPLY})
+    SetDlgItemText(EP_ELEVATION, active ? metadata_text(snapshot->metadata,"elevation") : CString());
+    for (UINT id : {EP_FIRST, EP_SECOND, EP_THIRD, EP_ELEVATION, EP_APPLY})
         GetDlgItem(id)->EnableWindow(active);
     if (m_damper)
         GetDlgItem(EP_FOURTH)->EnableWindow(active);
+    if (!active) {
+        SetDlgItemText(EP_ELEVATION_ERROR, L"");
+        GetDlgItem(EP_ELEVATION_ERROR)->ShowWindow(SW_HIDE);
+        Relayout();
+    }
     SetDlgItemText(EP_STATUS,
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
 }
 BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
     if(LOWORD(wp)==EP_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(EP_ELEVATION_ERROR)) {
-        validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR);Relayout();
+        validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR,!m_damper);Relayout();
     }
     if (LOWORD(wp) == EP_APPLY && HIWORD(wp) == BN_CLICKED) {
         if (!m_selection)
             return TRUE;
-        if(!validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR)) {
+        if(!validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR,!m_damper)) {
             Relayout();
             GetDlgItem(EP_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(EP_ELEVATION));return TRUE;
         }
@@ -356,6 +374,7 @@ BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
                            {"height", height},
                            {"face_size", narrow(text(*this, EP_THIRD))}};
             }
+            changes["elevation"] = narrow(text(*this, EP_ELEVATION));
             PropertiesSession::Apply(*m_selection, changes);
             SetDlgItemText(EP_STATUS, L"Changes saved to the current network draft.");
         } catch (const std::exception& error) {

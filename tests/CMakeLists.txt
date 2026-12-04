@@ -47,6 +47,7 @@ add_executable(application_tests
     application/test_network_properties.cpp
     application/test_network_batch_properties.cpp
     application/test_network_registration.cpp
+    application/test_network_analyzer.cpp
     application/test_network_generation.cpp
     application/test_duct_annotations.cpp
     application/test_network_persistence.cpp

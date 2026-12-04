@@ -1,25 +1,10 @@
 #include "application/network_topology_analyzer.hpp"
+#include "application/network_input_resolver.hpp"
 #include "network_geometry.hpp"
 #include <deque>
 #include <set>
 
 namespace dsd::application {
-namespace {
-std::optional<double> positive(const Metadata &metadata, const char *key) {
-    const auto found = metadata.find(key);
-    if (found == metadata.end())
-        return {};
-    try {
-        std::size_t used;
-        const auto value = std::stod(found->second, &used);
-        if (std::isfinite(value) && value > 0 &&
-            found->second.find_first_not_of(" \t\r\n", used) == std::string::npos)
-            return value;
-    } catch (const std::exception &) {
-    }
-    return {};
-}
-} // namespace
 NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network) const {
     detail::validate(network.options);
     const auto &segments = network.segmented_lines_infos;
@@ -107,15 +92,13 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network) const {
             if (line.length() <= network.options.minimum_segment_length_mm)
                 throw std::invalid_argument(segment.id +
                                             ": duct is too short after endpoint snapping");
-            auto width = positive(segment.metadata, "width"),
-                 height = positive(segment.metadata, "height");
+            auto width = positive_metadata_value(segment.metadata, "width"),
+                 height = positive_metadata_value(segment.metadata, "height");
             if (!width || !height) {
                 width.reset();
                 height.reset();
             }
-            const double flow = positive(segment.metadata, "flow").value_or(0);
-            if (!width && flow <= 0)
-                throw std::invalid_argument(segment.id + ": unsized duct requires positive flow");
+            const double flow = positive_metadata_value(segment.metadata, "flow").value_or(0);
             const auto next = result.ducts.size();
             result.ducts.push_back({segment.id, id, line, flow, width, height, parent, {}});
             if (parent)

@@ -1,64 +1,233 @@
 #include "application/network_analyzer.hpp"
+#include "application/network_input_resolver.hpp"
+#include "sizing/equal_friction.hpp"
+#include "sizing/equal_velocity.hpp"
 #include <algorithm>
 #include <cmath>
-#include <exception>
+#include <memory>
+#include <numbers>
 
 namespace dsd::application {
 namespace {
-double positive_value(const Metadata& values, const char* key) {
-    const auto found = values.find(key);
-    if (found == values.end())
-        return 0;
-    try {
-        std::size_t used = 0;
-        const double value = std::stod(found->second, &used);
-        if (found->second.find_first_not_of(" \t\r\n", used) != std::string::npos ||
-            !std::isfinite(value) || value <= 0)
-            return 0;
-        return value;
-    } catch (const std::exception&) {
-        return 0;
-    }
+double xy_length(const geometry::Line &line) {
+    return std::hypot(line.end.x - line.start.x, line.end.y - line.start.y);
 }
-auto root_segment(const DuctNetwork& network) {
+auto root_segment(const DuctNetwork &network) {
     return std::find_if(
         network.segmented_lines_infos.begin(), network.segmented_lines_infos.end(),
-        [&](const auto& segment) { return segment.id == network.network_ids_tree.root_id; });
+        [&](const auto &segment) { return segment.id == network.network_ids_tree.root_id; });
 }
 } // namespace
-NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork& network,
-    const NetworkAnalysisObserver& observer) const {
+NetworkAnalyzer::NetworkAnalyzer(NetworkAnalysisConfig config) : config_(std::move(config)) {
+    config_.validate();
+}
+NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
+                                               const NetworkAnalysisObserver &observer) const {
+    using Check = NetworkAnalysisCheck;
+    using State = NetworkAnalysisCheckState;
     NetworkAnalysisResult result;
-    const auto report=[&](NetworkAnalysisCheck check,NetworkAnalysisCheckState state) {
-        if(observer)observer(check,state);
+    const auto report = [&](Check check, State state) {
+        if (observer)
+            observer(check, state);
     };
-    report(NetworkAnalysisCheck::DuctSegments,NetworkAnalysisCheckState::Checking);
+    const auto issue = [&](const std::string &id, const std::string &message) {
+        result.issues.push_back({id, message});
+    };
+    report(Check::DuctSegments, State::Checking);
     if (network.segmented_lines_infos.empty()) {
-        result.issues.push_back({network.id, "The network has no duct segments"});
-        report(NetworkAnalysisCheck::DuctSegments,NetworkAnalysisCheckState::Failed);
+        issue(network.id, "The network has no duct segments");
+        report(Check::DuctSegments, State::Failed);
         return result;
     }
-    report(NetworkAnalysisCheck::DuctSegments,NetworkAnalysisCheckState::Passed);
-    report(NetworkAnalysisCheck::RootSegment,NetworkAnalysisCheckState::Checking);
+    report(Check::DuctSegments, State::Passed);
+    report(Check::RootSegment, State::Checking);
     if (!network.root || root_segment(network) == network.segmented_lines_infos.end()) {
-        result.issues.push_back({network.id, "The network requires a valid root segment"});
-        report(NetworkAnalysisCheck::RootSegment,NetworkAnalysisCheckState::Failed);
+        issue(network.id, "The network requires a valid root segment");
+        report(Check::RootSegment, State::Failed);
         return result;
     }
-    report(NetworkAnalysisCheck::RootSegment,NetworkAnalysisCheckState::Passed);
-    report(NetworkAnalysisCheck::SegmentInputs,NetworkAnalysisCheckState::Checking);
-    for (const auto& segment : network.segmented_lines_infos) {
-        const auto& values = segment.metadata;
-        if (positive_value(values, "flow") == 0 &&
-            (positive_value(values, "width") == 0 || positive_value(values, "height") == 0))
-            result.issues.push_back(
-                {segment.id, "Provide positive flow or both positive width and height"});
+    report(Check::RootSegment, State::Passed);
+    report(Check::Topology, State::Checking);
+    NetworkTopology topology;
+    try {
+        topology = TopologyAnalyzer{}.analyze(network);
+    } catch (const std::exception &error) {
+        issue(network.id, error.what());
+        report(Check::Topology, State::Failed);
+        return result;
     }
-    report(NetworkAnalysisCheck::SegmentInputs,result.ok()?NetworkAnalysisCheckState::Passed:NetworkAnalysisCheckState::Failed);
+    report(Check::Topology, State::Passed);
+    std::map<std::string, const LineInfo *> segments;
+    for (const auto &segment : network.segmented_lines_infos)
+        segments.emplace(segment.id, &segment);
+    const auto length = [&](std::size_t i) {
+        return xy_length(segments.at(topology.ducts[i].id)->raw_line);
+    };
+    report(Check::TerminalCoverage, State::Checking);
+    std::vector<bool> covered(topology.ducts.size());
+    for (const auto &terminal : topology.air_terminals)
+        if (terminal.at_duct_end)
+            covered[terminal.upstream_duct] = true;
+    bool coverage_ok = true;
+    for (std::size_t i = 0; i < topology.ducts.size(); ++i)
+        if (topology.ducts[i].children.empty() && !covered[i]) {
+            coverage_ok = false;
+            issue(topology.ducts[i].id, "Terminal duct must end at an air terminal");
+        }
+    report(Check::TerminalCoverage, coverage_ok ? State::Passed : State::Failed);
+    report(Check::SegmentInputs, State::Checking);
+    NetworkInputResolver resolver;
+    (void)resolver.resolve_terminal_flows(topology);
+    const auto sizing = config_.sizing.to_sizer_config();
+    std::unique_ptr<dsd::sizing::DuctSizer> sizer;
+    if (config_.sizing.method == NetworkSizingMethod::EqualFriction)
+        sizer = std::make_unique<dsd::sizing::EqualFrictionDuctSizer>(sizing);
+    else
+        sizer = std::make_unique<dsd::sizing::EqualVelocityDuctSizer>(sizing);
+    std::vector<std::optional<AnalysisDuctDimensions>> dimensions(topology.ducts.size());
+    bool inputs_ok = true;
+    for (std::size_t i = 0; i < topology.ducts.size(); ++i) {
+        const auto &duct = topology.ducts[i];
+        std::optional<double> parent_width;
+        if (duct.parent && dimensions[*duct.parent])
+            parent_width = dimensions[*duct.parent]->width;
+        try {
+            dimensions[i] = resolver.resolve_dimensions(duct, *sizer, parent_width);
+        } catch (const std::exception &error) {
+            inputs_ok = false;
+            issue(duct.id, error.what());
+        }
+    }
+    report(Check::SegmentInputs, inputs_ok ? State::Passed : State::Failed);
+    report(Check::Elevations, State::Checking);
+    bool elevations_ok = true;
+    std::vector<std::optional<double>> cod(topology.ducts.size());
+    for (std::size_t i = 0; i < topology.ducts.size(); ++i) {
+        const auto &duct = topology.ducts[i];
+        const auto &values = segments.at(duct.id)->metadata;
+        try {
+            // Validate the input even when sizing failed. BOD conversion waits for height.
+            const auto value = resolver.cod_elevation(values, 0);
+            const auto reference = values.find("elevation_reference");
+            if (dimensions[i])
+                cod[i] = resolver.cod_elevation(values, dimensions[i]->height);
+            else if (reference == values.end() || reference->second == "COD")
+                cod[i] = value;
+        } catch (const std::exception &error) {
+            elevations_ok = false;
+            issue(duct.id, error.what());
+        }
+    }
+    report(Check::Elevations, elevations_ok ? State::Passed : State::Failed);
+    report(Check::MinimumLength, State::Checking);
+    bool lengths_ok = true;
+    for (std::size_t i = 0; i < topology.ducts.size(); ++i)
+        if (length(i) + config_.distance_tolerance_mm < config_.minimum_segment_length_mm) {
+            lengths_ok = false;
+            issue(topology.ducts[i].id, "Reconstructed XY segment is shorter than " +
+                                            std::to_string(config_.minimum_segment_length_mm) +
+                                            " mm");
+        }
+    report(Check::MinimumLength, lengths_ok ? State::Passed : State::Failed);
+    report(Check::ElevationTransitions, State::Checking);
+    bool transitions_ok = true, dependent_inputs_missing = false;
+    const auto equal = [&](double a, double b) {
+        return std::abs(a - b) <= config_.distance_tolerance_mm;
+    };
+    for (std::size_t child = 0; child < topology.ducts.size(); ++child) {
+        const auto &downstream = topology.ducts[child];
+        if (!downstream.parent)
+            continue;
+        const auto parent = *downstream.parent;
+        if (!cod[parent] || !cod[child] || !dimensions[parent] || !dimensions[child]) {
+            dependent_inputs_missing = true;
+            continue;
+        }
+        const double delta = std::abs(*cod[parent] - *cod[child]);
+        if (delta <= config_.distance_tolerance_mm)
+            continue;
+        const auto &upstream = topology.ducts[parent];
+        const auto fail = [&](const std::string &reason) {
+            transitions_ok = false;
+            issue(upstream.id, "Connection to " + downstream.id + ": " + reason);
+        };
+        const double flow_tolerance =
+            config_.flow_absolute_tolerance_cfm +
+            config_.flow_relative_tolerance * std::max(upstream.flow, downstream.flow);
+        if (upstream.flow > 0 && downstream.flow > 0 &&
+            std::abs(upstream.flow - downstream.flow) > flow_tolerance) {
+            fail("different COD elevations require matching flows");
+            continue;
+        }
+        const auto a = *dimensions[parent], b = *dimensions[child];
+        if (!equal(a.width, b.width) || !equal(a.height, b.height)) {
+            fail("different COD elevations require matching duct dimensions");
+            continue;
+        }
+        const double rho = config_.inside_radius_width_ratio * a.width + a.height / 2;
+        bool fits = false;
+        for (const double degrees : config_.offset_angles_degrees) {
+            const double angle = degrees * std::numbers::pi / 180;
+            const double vertical = 2 * rho * (1 - std::cos(angle)) +
+                                    config_.minimum_offset_straight_length_mm * std::sin(angle);
+            const double horizontal_per_duct =
+                (2 * rho * std::sin(angle) +
+                 config_.minimum_offset_straight_length_mm * std::cos(angle)) /
+                2;
+            if (vertical <= delta + config_.distance_tolerance_mm &&
+                horizontal_per_duct <= length(parent) + config_.distance_tolerance_mm &&
+                horizontal_per_duct <= length(child) + config_.distance_tolerance_mm) {
+                fits = true;
+                break;
+            }
+        }
+        if (!fits)
+            fail("no supported offset angle satisfies the minimum vertical and horizontal "
+                 "clearances");
+    }
+    report(Check::ElevationTransitions, !transitions_ok            ? State::Failed
+                                        : dependent_inputs_missing ? State::NotRun
+                                                                   : State::Passed);
+    report(Check::TerminalElevationClearance, State::Checking);
+    bool terminals_ok = true, terminal_dependencies_missing = false;
+    for (const auto &terminal : topology.air_terminals) {
+        const auto elevation = positive_metadata_value(terminal.block.metadata, "elevation");
+        if (!elevation) {
+            terminals_ok = false;
+            issue(terminal.block.id, "Provide a positive finite air-terminal neck elevation in mm");
+            continue;
+        }
+        const auto i = terminal.upstream_duct;
+        if (!cod[i] || !dimensions[i]) {
+            terminal_dependencies_missing = true;
+            continue;
+        }
+        const auto duct = *dimensions[i];
+        const double bod = *cod[i] - duct.height / 2;
+        const double required = config_.inside_radius_width_ratio * duct.width +
+                                config_.minimum_offset_straight_length_mm;
+        if (bod - *elevation + config_.distance_tolerance_mm < required) {
+            terminals_ok = false;
+            issue(terminal.block.id, "Connection from " + topology.ducts[i].id +
+                                         ": duct BOD minus terminal neck elevation must be at "
+                                         "least R + minimum straight length");
+        }
+    }
+    report(Check::TerminalElevationClearance, !terminals_ok                   ? State::Failed
+                                              : terminal_dependencies_missing ? State::NotRun
+                                                                              : State::Passed);
     return result;
 }
-double network_total_flow(const DuctNetwork& network) {
+double network_total_flow(const DuctNetwork &network) {
+    try {
+        auto topology = TopologyAnalyzer{}.analyze(network);
+        if (NetworkInputResolver{}.resolve_terminal_flows(topology) && !topology.ducts.empty())
+            return topology.ducts.front().flow;
+    } catch (const std::exception &) {
+    }
     const auto root = root_segment(network);
-    return root == network.segmented_lines_infos.end() ? 0 : positive_value(root->metadata, "flow");
+    return root == network.segmented_lines_infos.end()
+               ? 0
+               : positive_metadata_value(root->metadata, "flow").value_or(0);
 }
 } // namespace dsd::application

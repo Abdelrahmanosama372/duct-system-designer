@@ -1,4 +1,5 @@
 #include "application/network_geometry_generator.hpp"
+#include "application/network_input_resolver.hpp"
 #include "ductsystem/visitors/geometry_constructor.hpp"
 #include "geometry/placement_context_manager.hpp"
 #include "geometry/rectangular_geometry_builder.hpp"
@@ -39,6 +40,7 @@ NetworkGeometryGenerator::generate(const DuctNetwork &network,
     NetworkGenerationResult result;
     result.network_id = network.id;
     result.topology = topology_analyzer_.analyze(network);
+    (void)NetworkInputResolver{}.resolve_terminal_flows(result.topology);
     auto system =
         system_builder_.build(network.id, result.topology,
                               {material(network.material), ductsystem::PressureLevel::LowPressure,

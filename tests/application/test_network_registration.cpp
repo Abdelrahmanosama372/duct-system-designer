@@ -7,6 +7,7 @@ DuctNetwork network_for_registration() {
     auto network = DsdApplication{}.prepare_network(
         draft({path("A", {{0, 0}, {1000, 0}}), path("B", {{1000, 0}, {1000, 1000}})}), {});
     network.name = L"Supply Network";
+    supply_registration_inputs(network);
     return network;
 }
 DuctNetwork valid_network() {
@@ -40,14 +41,14 @@ TEST(NetworkAnalyzerTest, RequiresPositiveFiniteFlowOrBothPositiveNumericDimensi
         SCOPED_TRACE(std::string(item.flow) + "," + item.width + "," + item.height);
         auto network = valid_network();
         network.segmented_lines_infos[0].metadata = {
-            {"flow", item.flow}, {"width", item.width}, {"height", item.height}};
+            {"flow", item.flow}, {"width", item.width}, {"height", item.height}, {"elevation", "3000"}};
         EXPECT_EQ(NetworkAnalyzer{}.analyze(network).ok(), item.valid);
     }
 }
 TEST(NetworkAnalyzerTest, AllowsFlowOnOneSegmentAndDimensionsOnAnotherWithoutChangingMetadata) {
     auto network = valid_network();
     auto& second = network.segmented_lines_infos[1].metadata;
-    second = {{"width", "250"}, {"height", "200"}};
+    second = {{"width", "250"}, {"height", "200"}, {"elevation", "3000"}};
     const auto original = second;
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(network).ok());
     EXPECT_EQ(network.segmented_lines_infos[1].metadata, original);
@@ -66,7 +67,7 @@ TEST(NetworkAnalyzerTest, TotalFlowUsesOnlyTheRootAndReturnsZeroWhenOnlyRootDime
     network.segmented_lines_infos[0].metadata["flow"] = "125.5";
     network.segmented_lines_infos[1].metadata["flow"] = "700";
     EXPECT_DOUBLE_EQ(network_total_flow(network), 125.5);
-    network.segmented_lines_infos[0].metadata = {{"width", "300"}, {"height", "250"}};
+    network.segmented_lines_infos[0].metadata = {{"width", "300"}, {"height", "250"}, {"elevation", "3000"}};
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(network).ok());
     EXPECT_DOUBLE_EQ(network_total_flow(network), 0);
 }
@@ -125,7 +126,7 @@ TEST(NetworkRegistryTest, DeletesOnlyTheChosenNetworkAndItsGeneratedData) {
     application.register_project_information({});
     auto first = valid_network();
     for (auto& segment : first.segmented_lines_infos)
-        segment.metadata = {{"width", "200"}, {"height", "100"}, {"flow", "100"}};
+        segment.metadata = {{"width", "200"}, {"height", "100"}, {"flow", "100"}, {"elevation", "3000"}};
     application.register_network(first);
     application.commit_network_generation(application.prepare_network_generation(first.id, {150, 300, 1.5}));
     application.commit_network_annotations(application.prepare_network_annotations(first.id,

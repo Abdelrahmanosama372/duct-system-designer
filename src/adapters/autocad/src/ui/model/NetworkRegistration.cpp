@@ -60,20 +60,20 @@ void NetworkSession::AnalyzeCurrent() {
             [&](dsd::application::NetworkAnalysisCheck check,dsd::application::NetworkAnalysisCheckState state) {
                 const auto index=static_cast<std::size_t>(check);
                 using State=dsd::application::NetworkAnalysisCheckState;
-                view.checks[index]=state==State::Checking?Presentation::Check::Checking:
+                view.checks[index]=state==State::NotRun?Presentation::Check::NotRun:state==State::Checking?Presentation::Check::Checking:
                     (state==State::Passed?Presentation::Check::Passed:Presentation::Check::Failed);
                 Notify();
             });
         summarize(session.form,*session.network);
         if(session.analysis->ok()) {
-            view.checks[3]=Presentation::Check::Checking;Notify();
+            view.checks[Presentation::SizingConfigurationIndex]=Presentation::Check::Checking;Notify();
             try {
                 // Validate the same settings used during registration. Actual duct sizing
                 // remains in geometry generation; it must not be reported as completed here.
                 (void)sizing_config(session.form);
-                view.checks[3]=Presentation::Check::Passed;
+                view.checks[Presentation::SizingConfigurationIndex]=Presentation::Check::Passed;
             } catch(const std::exception& error) {
-                view.checks[3]=Presentation::Check::Failed;
+                view.checks[Presentation::SizingConfigurationIndex]=Presentation::Check::Failed;
                 throw;
             }
             view.phase=Presentation::Phase::Passed;

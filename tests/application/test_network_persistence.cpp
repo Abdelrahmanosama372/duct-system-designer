@@ -31,11 +31,12 @@ class NetworkPersistenceTest : public ::testing::Test {
             app.prepare_network(std::move(input), {block("B1", L"Terminal", {12000, 3000}),
                                                    block("B2", L"Damper", {8000, 3000})});
         for (auto &segment : network.segmented_lines_infos) {
-            segment.metadata = {{"flow", "1000"}, {"width", "400"}, {"height", "200"}};
+            segment.metadata = {{"flow", "1000"}, {"width", "400"}, {"height", "200"},
+                                {"elevation", "2800"}, {"elevation_reference", "BOD"}};
             if (segment.raw_line.start.x >= 8000 && segment.raw_line.end.x >= 8000)
                 segment.metadata["width"] = "300";
         }
-        app.register_network(network);
+        restore_network_fixture(app, network);
         app.commit_network_generation(app.prepare_network_generation(network.id, {150, 300, 1.5}));
         app.set_geometry_output_settings(network.id, {true, L"Ducts", L"Axes", 150, 300, 1.5});
         app.commit_network_annotations(app.prepare_network_annotations(
@@ -136,6 +137,8 @@ TEST_F(NetworkPersistenceTest, RoundTripPreservesStableSegmentsModelsDefinitions
     EXPECT_EQ(restored.entities[2].dashes, (std::vector<double>{25, -10, 5, -10}));
     EXPECT_EQ(restored.entities[3].text, original.entities[3].text);
     EXPECT_FALSE(restored.visualization_visible);
+    EXPECT_EQ(restored.registered.network.segmented_lines_infos[0].metadata.at("elevation"), "2800");
+    EXPECT_EQ(restored.registered.network.segmented_lines_infos[0].metadata.at("elevation_reference"), "BOD");
 }
 TEST_F(NetworkPersistenceTest,
        StoresSourceHandlesWithoutOriginalCoordinatesOrRuntimeDocumentIdentity) {

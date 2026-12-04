@@ -1,5 +1,6 @@
 #pragma once
 #include "application/duct_network.hpp"
+#include "application/network_analysis_config.hpp"
 #include <functional>
 
 namespace dsd::application {
@@ -11,14 +12,30 @@ struct NetworkAnalysisResult {
     std::vector<NetworkAnalysisIssue> issues;
     [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
 };
-// Optional observation only: validation rules and result data remain unchanged.
-enum class NetworkAnalysisCheck { DuctSegments, RootSegment, SegmentInputs };
-enum class NetworkAnalysisCheckState { Checking, Passed, Failed };
-using NetworkAnalysisObserver=std::function<void(NetworkAnalysisCheck,NetworkAnalysisCheckState)>;
+enum class NetworkAnalysisCheck {
+    DuctSegments,
+    RootSegment,
+    Topology,
+    TerminalCoverage,
+    SegmentInputs,
+    Elevations,
+    MinimumLength,
+    ElevationTransitions,
+    TerminalElevationClearance,
+    Count
+};
+enum class NetworkAnalysisCheckState { Checking, Passed, Failed, NotRun };
+using NetworkAnalysisObserver =
+    std::function<void(NetworkAnalysisCheck, NetworkAnalysisCheckState)>;
 class NetworkAnalyzer {
   public:
-    [[nodiscard]] NetworkAnalysisResult analyze(const DuctNetwork& network, const NetworkAnalysisObserver& observer={}) const;
+    explicit NetworkAnalyzer(NetworkAnalysisConfig config = {});
+    [[nodiscard]] NetworkAnalysisResult analyze(const DuctNetwork &network,
+                                                const NetworkAnalysisObserver &observer = {}) const;
+
+  private:
+    NetworkAnalysisConfig config_;
 };
-// Total flow is the root segment's positive flow; dimensions alone imply zero.
-[[nodiscard]] double network_total_flow(const DuctNetwork& network);
+// Complete terminal flows take priority; otherwise use the root's positive flow.
+[[nodiscard]] double network_total_flow(const DuctNetwork &network);
 } // namespace dsd::application

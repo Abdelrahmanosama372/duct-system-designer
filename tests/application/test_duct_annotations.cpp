@@ -20,12 +20,12 @@ protected:
         return value;
     }
     void generate(DuctNetwork value) {
-        app.register_network(std::move(value));
+        restore_network_fixture(app, std::move(value));
         app.commit_network_generation(app.prepare_network_generation("NET-001", {150, 300, 1.5}));
     }
 };
 TEST_F(DuctAnnotationsTest, RequiresSuccessfulGeometryGeneration) {
-    app.register_network(network());
+    restore_network_fixture(app, network());
     EXPECT_THROW((void)app.prepare_network_annotations("NET-001", settings), std::invalid_argument);
 }
 TEST_F(DuctAnnotationsTest, IncludesCheckedFieldsInOrderEvenWhenFlowIsZero) {
@@ -147,7 +147,9 @@ TEST_F(DuctAnnotationsTest, RejectsPreparedAnnotationsAfterGeometryOrInputChange
     app.commit_network_generation(app.prepare_network_generation("NET-001", {150, 300, 1.5}));
     EXPECT_THROW(app.commit_network_annotations(stale), std::invalid_argument);
     stale = app.prepare_network_annotations("NET-001", settings);
-    app.register_network(network());
+    auto updated = network();
+    supply_registration_inputs(updated);
+    app.register_network(updated);
     EXPECT_THROW(app.commit_network_annotations(stale), std::invalid_argument);
 }
 TEST_F(DuctAnnotationsTest, RejectsInvalidSettingsWithoutReplacingSavedAnnotations) {
@@ -172,12 +174,13 @@ TEST_F(DuctAnnotationsTest, KeepsAnnotationSettingsWhenRegisteredInputsAreModifi
     app.commit_network_annotations(app.prepare_network_annotations("NET-001", settings));
     auto value = network();
     value.segmented_lines_infos[0].metadata["width"] = "500";
+    supply_registration_inputs(value);
     app.register_network(value);
     EXPECT_FALSE(app.registered_network_record("NET-001").generation);
     const auto result = app.prepare_network_generation("NET-001", {150, 300, 1.5});
     ASSERT_TRUE(result.annotations);
     EXPECT_EQ(result.annotations->annotations[0].lines[1], "500 x 200");
-    expect_xy(result.annotations->annotations[0].anchor, 2000, 275);
+    expect_xy(result.annotations->annotations[0].anchor, 1875, 275);
 }
 } // namespace
 } // namespace dsd::application::test

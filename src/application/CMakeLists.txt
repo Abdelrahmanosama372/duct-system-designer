@@ -5,6 +5,8 @@ function(dsd_add_application_sources target)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_processing.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_properties.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_analyzer.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_input_resolver.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_analysis_config.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_registration.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_sizing_configuration.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_topology_analyzer.cpp"

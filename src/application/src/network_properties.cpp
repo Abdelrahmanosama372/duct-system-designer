@@ -1,4 +1,5 @@
 #include "application/network_properties.hpp"
+#include "application/network_input_resolver.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -50,6 +51,13 @@ bool number(const std::string& input, bool dimension) {
     }
 }
 void validate(NetworkItemType type, const Metadata& values) {
+    if (values.contains("elevation") &&
+        !(type == NetworkItemType::Damper && values.at("elevation").empty()) &&
+        !positive_metadata_value(values, "elevation"))
+        throw std::invalid_argument("Elevation must be positive and finite (mm)");
+    if (const auto reference = values.find("elevation_reference"); reference != values.end() &&
+        reference->second != "BOD" && reference->second != "COD")
+        throw std::invalid_argument("Elevation reference must be BOD or COD");
     if (type != NetworkItemType::Damper && !number(values.at("flow"), false))
         throw std::invalid_argument("Enter a valid non-negative flow in CFM");
     const auto dimension = [&](const char* key) {
