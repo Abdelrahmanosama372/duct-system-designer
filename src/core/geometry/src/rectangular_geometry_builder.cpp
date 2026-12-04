@@ -76,10 +76,12 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::build_elbow(
             throw GeometryConstructionError("Downward elbows require a 90-degree bend");
         return place(c.id, {2, width, height, angle, 1}, context, [&] {
             const double length = (config_.elbow_inside_radius_ratio + 1) * height;
+            // The placement origin is the terminal insertion point, at the rectangle center.
+            const double half_length = length / 2;
             return GeometricRepresentation{c.id,
-                polygon({{-length, -width / 2}, {0, -width / 2},
-                         {0, width / 2}, {-length, width / 2}}),
-                {skeleton({-length, 0}, {0, 0})}};
+                polygon({{-half_length, -width / 2}, {half_length, -width / 2},
+                         {half_length, width / 2}, {-half_length, width / 2}}),
+                {skeleton({-half_length, 0}, {half_length, 0})}};
         });
     }
     if (c.orientation != ductsystem::ElbowOrientation::Horizontal)
