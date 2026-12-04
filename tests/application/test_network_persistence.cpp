@@ -231,7 +231,7 @@ TEST_F(NetworkPersistenceTest, ProjectRoundTripPreservesUnicodeBlankAndMultiline
 TEST_F(NetworkPersistenceTest, RejectsUnsupportedVersionTruncationTrailingDataAndOversizedLengths) {
     const auto encoded = NetworkRecordCodec::encode_network(sample());
     auto future = encoded;
-    future[15] = 2;
+    future[15] = static_cast<char>(SchemaVersion + 1);
     update_checksum(future);
     EXPECT_THROW((void)NetworkRecordCodec::decode_network(future), std::invalid_argument);
     for (std::size_t size : {std::size_t{0}, std::size_t{8}, std::size_t{16}, encoded.size() - 1})
@@ -281,6 +281,56 @@ TEST_F(NetworkPersistenceTest, RestoresMultipleNetworksAtomicallyWithoutRegistra
     EXPECT_THROW(app.restore_networks({record.registered, record.registered}),
                  std::invalid_argument);
     EXPECT_EQ(app.registered_networks().size(), 2);
+}
+TEST_F(NetworkPersistenceTest, PersistsExplicitTerminalSelectionsIncludingAnEmptySelection) {
+    auto record = sample();
+    record.registered.network.air_terminal_source_ids = std::vector<std::string>{"B1", "B3"};
+    auto restored = NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
+    EXPECT_EQ(restored.registered.network.air_terminal_source_ids,
+              record.registered.network.air_terminal_source_ids);
+    record.registered.network.air_terminal_source_ids = std::vector<std::string>{};
+    restored = NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
+    ASSERT_TRUE(restored.registered.network.air_terminal_source_ids);
+    EXPECT_TRUE(restored.registered.network.air_terminal_source_ids->empty());
+}
+TEST_F(NetworkPersistenceTest, ReadsVersionOneNetworksWithLegacyBlockNameDiscovery) {
+    auto record = sample();
+    auto legacy = NetworkRecordCodec::encode_network(record);
+    record.registered.network.air_terminal_source_ids = std::vector<std::string>{};
+    const auto explicitEmpty = NetworkRecordCodec::encode_network(record);
+    // The first differing byte starts the version-2/3 optional fields appended to DuctNetwork.
+    const auto field = std::mismatch(legacy.begin(), legacy.end(), explicitEmpty.begin()).first;
+    ASSERT_NE(field, legacy.end());
+    legacy.erase(static_cast<std::size_t>(field - legacy.begin()), 2);
+    legacy[15] = 1;
+    update_checksum(legacy);
+    const auto restored = NetworkRecordCodec::decode_network(legacy);
+    EXPECT_FALSE(restored.registered.network.air_terminal_source_ids);
+    EXPECT_EQ(restored.registered.network.air_terminal_block_name, L"Terminal");
+    EXPECT_EQ(restored.registered.network.air_terminal_blocks_infos.size(), 1);
+}
+TEST_F(NetworkPersistenceTest, PersistsSelectedTerminalBlockTypes) {
+    auto record=sample();
+    record.registered.network.air_terminal_block_names=std::vector<std::wstring>{L"Diffuser",L"Linear Slot"};
+    auto restored=NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
+    EXPECT_EQ(restored.registered.network.air_terminal_block_names,record.registered.network.air_terminal_block_names);
+    record.registered.network.air_terminal_block_names=std::vector<std::wstring>{};
+    restored=NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
+    ASSERT_TRUE(restored.registered.network.air_terminal_block_names);
+    EXPECT_TRUE(restored.registered.network.air_terminal_block_names->empty());
+}
+TEST_F(NetworkPersistenceTest, ReadsVersionTwoTerminalSelections) {
+    auto record=sample();
+    auto legacy=NetworkRecordCodec::encode_network(record);
+    record.registered.network.air_terminal_block_names=std::vector<std::wstring>{};
+    const auto withNames=NetworkRecordCodec::encode_network(record);
+    const auto field=std::mismatch(legacy.begin(),legacy.end(),withNames.begin()).first;
+    ASSERT_NE(field,legacy.end());
+    legacy.erase(static_cast<std::size_t>(field-legacy.begin()),1);
+    legacy[15]=2;update_checksum(legacy);
+    const auto restored=NetworkRecordCodec::decode_network(legacy);
+    EXPECT_FALSE(restored.registered.network.air_terminal_block_names);
+    EXPECT_EQ(restored.registered.network.air_terminal_block_name,L"Terminal");
 }
 } // namespace
 } // namespace dsd::application::test

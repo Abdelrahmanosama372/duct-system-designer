@@ -41,6 +41,7 @@ struct Pending {
     std::optional<NetworkActions::AnnotationRequest> annotations;
     std::optional<NetworkActions::VisibilityRequest> visibility;
     std::optional<std::string> deletion;
+    std::optional<std::wstring> terminal_type;
 };
 std::optional<Pending> pending;
 struct DisplayedNetwork {
@@ -227,10 +228,10 @@ Snapshot snapshot(AcDbObjectId space, double scale, const DuctNetwork& draft) {
         if (layer_name(*entity) == visualizationLayer || is_visualization(*entity))
             continue;
         if (const auto* block = AcDbBlockReference::cast(entity.get())) {
-            if (!draft.air_terminal_block_name && !draft.damper_block_name)
+            if (!draft.air_terminal_block_names && !draft.air_terminal_source_ids && !draft.air_terminal_block_name && !draft.damper_block_name)
                 continue;
             const auto name = original_name(*block);
-            if ((!draft.air_terminal_block_name || name != *draft.air_terminal_block_name) &&
+            if (!matches_air_terminal(draft, handle(*block), name) &&
                 (!draft.damper_block_name || name != *draft.damper_block_name))
                 continue;
             AcDbExtents bounds;
@@ -551,6 +552,13 @@ bool request_visibility(const NetworkActions::VisibilityRequest& options, HWND w
     NetworkSession::Notify();
     return true;
 }
+bool request_terminal_type_removal(const std::wstring& name, HWND window) {
+    if (!request(NetworkActions::Action::RemoveAirTerminalType, window)) return false;
+    pending->terminal_type = name;
+    NetworkSession::Current().message = L"Removing terminal type from selection...";
+    NetworkSession::Notify();
+    return true;
+}
 bool request_deletion(const std::string& id, HWND window) {
     (void)DuctUi::Application().registered_network_record(id);
     if (!request(NetworkActions::Action::DeleteNetwork, window)) return false;
@@ -571,6 +579,7 @@ void Autocad::Network::Initialize() {
     NetworkActions::SetTextStyleProvider(drawing_text_styles);
     NetworkActions::SetAnnotationHandler(request_annotations);
     NetworkActions::SetDeletionHandler(request_deletion);
+    NetworkActions::SetTerminalTypeRemovalHandler(request_terminal_type_removal);
 }
 void Autocad::Network::Shutdown() {
     Autocad::VisualizationSelection::Shutdown();
@@ -581,6 +590,7 @@ void Autocad::Network::Shutdown() {
     NetworkActions::SetTextStyleProvider(nullptr);
     NetworkActions::SetAnnotationHandler(nullptr);
     NetworkActions::SetDeletionHandler(nullptr);
+    NetworkActions::SetTerminalTypeRemovalHandler(nullptr);
     Autocad::GeneratedGeometry::Clear();
     acDocManager->removeReactor(&documentReactor);
     pending.reset();
@@ -723,18 +733,39 @@ void Autocad::Network::ExecutePendingAction() {
             if (!draft.root)
                 throw std::invalid_argument("Select a root line first");
             if (operation.action == NetworkActions::Action::PickAirTerminal ||
-                operation.action == NetworkActions::Action::PickDamper) {
-                auto selected =
-                    open<AcDbEntity>(select(L"\nSelect an equipment block reference: "));
+                operation.action == NetworkActions::Action::RemoveAirTerminalType) {
+                std::vector<std::wstring> names;
+                if(draft.air_terminal_block_names) names=*draft.air_terminal_block_names;
+                else {
+                    if(draft.air_terminal_block_name)names.push_back(*draft.air_terminal_block_name);
+                    for(const auto& terminal:draft.air_terminal_blocks_infos)
+                        names.push_back(terminal.raw_block.name);
+                }
+                if(operation.action == NetworkActions::Action::PickAirTerminal) {
+                    auto selected=open<AcDbEntity>(select(L"\nSelect an air terminal block reference: "));
+                    const auto* block=AcDbBlockReference::cast(selected.get());
+                    if(!block || selected->ownerId()!=space || layer_name(*selected)==visualizationLayer ||
+                       is_visualization(*selected))
+                        throw std::invalid_argument("Select an original air terminal block in the current drawing space");
+                    names.push_back(original_name(*block));
+                } else {
+                    if(!operation.terminal_type)throw std::invalid_argument("No air terminal type was specified");
+                    std::erase(names,*operation.terminal_type);
+                }
+                std::sort(names.begin(),names.end());names.erase(std::unique(names.begin(),names.end()),names.end());
+                draft.air_terminal_block_names=std::move(names);
+                draft.air_terminal_source_ids.reset();
+                draft.air_terminal_block_name.reset();
+            } else if (operation.action == NetworkActions::Action::ClearAirTerminals) {
+                draft.air_terminal_block_names=std::vector<std::wstring>{};
+                draft.air_terminal_source_ids.reset();
+                draft.air_terminal_block_name.reset();
+            } else if (operation.action == NetworkActions::Action::PickDamper) {
+                auto selected = open<AcDbEntity>(select(L"\nSelect an equipment block reference: "));
                 const auto* block = AcDbBlockReference::cast(selected.get());
                 if (!block || selected->ownerId() != space)
-                    throw std::invalid_argument(
-                        "Select a block reference in the current drawing space");
-                const auto name = original_name(*block);
-                if (operation.action == NetworkActions::Action::PickAirTerminal)
-                    draft.air_terminal_block_name = name;
-                else
-                    draft.damper_block_name = name;
+                    throw std::invalid_argument("Select a block reference in the current drawing space");
+                draft.damper_block_name = original_name(*block);
             }
         }
         const auto drawing = snapshot(space, scale, draft);

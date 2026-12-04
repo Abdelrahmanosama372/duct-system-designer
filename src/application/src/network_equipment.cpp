@@ -2,6 +2,7 @@
 #include "network_geometry.hpp"
 #include "network_identity.hpp"
 #include <set>
+#include <stdexcept>
 
 namespace dsd::application::detail {
 MatchedEquipment match_equipment(const DuctNetwork& draft,
@@ -17,8 +18,9 @@ MatchedEquipment match_equipment(const DuctNetwork& draft,
     std::set<std::string> seen_blocks;
     for (const auto& block : sorted_blocks) {
         const bool terminal =
-            draft.air_terminal_block_name && block.name == *draft.air_terminal_block_name;
+            matches_air_terminal(draft,block.source_id,block.name);
         const bool damper = draft.damper_block_name && block.name == *draft.damper_block_name;
+        if(terminal && damper)throw std::invalid_argument("An air terminal cannot also match the selected damper block type");
         if ((!terminal && !damper) || !seen_blocks.insert(block.source_id).second)
             continue;
         if (std::none_of(raw.begin(), raw.end(), [&](const auto& edge) {

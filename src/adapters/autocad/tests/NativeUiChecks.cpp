@@ -17,6 +17,10 @@ namespace {
 void* simulatedDrawing=nullptr;
 void* DrawingKeyFixture(){return simulatedDrawing;}
 std::vector<NetworkActions::Action> prototypeRequests;
+std::optional<std::wstring> terminalTypeRemoval;
+bool CaptureTerminalTypeRemoval(const std::wstring& name,HWND) {
+    terminalTypeRemoval=name;return true;
+}
 bool CapturePrototypeRequest(NetworkActions::Action action,HWND) {
     prototypeRequests.push_back(action);return true;
 }
@@ -529,8 +533,38 @@ public:
                 NetworkSession::Current().network->air_terminal_block_name=L"Terminal";
                 NetworkSession::Current().network->damper_block_name=L"Damper";
                 registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
-                if(!static_cast<UiButton*>(registration.GetDlgItem(NC_TERMINAL))->SelectionComplete() ||
+                // The picker summary describes selected instances, not a template name.
+                if(static_cast<UiButton*>(registration.GetDlgItem(NC_TERMINAL))->SelectionComplete() ||
                    !static_cast<UiButton*>(registration.GetDlgItem(NC_DAMPER))->SelectionComplete())++errors;
+                registration.GetDlgItemText(NC_TERMINAL_COUNT,value);if(value!=L"0 types")++errors;
+                if(registration.GetDlgItem(NC_TERMINAL_CLEAR)->IsWindowEnabled())++errors;
+                auto& terminalInfos=NetworkSession::Current().network->air_terminal_blocks_infos;
+                for(int i=0;i<3;++i) {
+                    BlockInfo terminal;terminal.id="AT-00"+std::to_string(i+1);
+                    terminal.raw_block.source_id="T"+std::to_string(i+1);
+                    terminal.raw_block.name=i<2?L"Supply Diffuser":L"Linear Slot";
+                    terminalInfos.push_back(terminal);
+                }
+                registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
+                registration.GetDlgItemText(NC_TERMINAL_COUNT,value);if(value!=L"2 types")++errors;
+                if(!static_cast<UiButton*>(registration.GetDlgItem(NC_TERMINAL))->SelectionComplete() ||
+                   !registration.GetDlgItem(NC_TERMINAL_CLEAR)->IsWindowEnabled() || visible(NC_TERMINAL_EMPTY))++errors;
+                registration.GetDlgItemText(2600,value);if(value!=L"Linear Slot")++errors;
+                if(static_cast<UiButton*>(registration.GetDlgItem(2601))->GetIcon()!=UiButton::Icon::Close)++errors;
+                registration.GetDlgItemText(2602,value);if(value!=L"Supply Diffuser")++errors;
+                if(static_cast<UiButton*>(registration.GetDlgItem(2603))->GetIcon()!=UiButton::Icon::Close)++errors;
+                terminalTypeRemoval.reset();NetworkActions::SetTerminalTypeRemovalHandler(CaptureTerminalTypeRemoval);
+                registration.SendDlgItemMessage(2601,BM_CLICK);Pump();
+                if(terminalTypeRemoval!=L"Linear Slot")++errors;
+                NetworkActions::SetTerminalTypeRemovalHandler(nullptr);terminalTypeRemoval.reset();
+                prototypeRequests.clear();NetworkActions::SetHandler(CapturePrototypeRequest);
+                registration.SendDlgItemMessage(NC_TERMINAL,BM_CLICK);
+                registration.SendDlgItemMessage(NC_TERMINAL_CLEAR,BM_CLICK);Pump();
+                if(prototypeRequests!=std::vector<NetworkActions::Action>{NetworkActions::Action::PickAirTerminal,
+                        NetworkActions::Action::ClearAirTerminals})++errors;
+                NetworkActions::SetHandler(nullptr);prototypeRequests.clear();terminalInfos.clear();
+                registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
+                if(visible(2600) || visible(2602) || !visible(NC_TERMINAL_EMPTY))++errors;
                 NetworkActions::SetHandler(CaptureLabelRefresh);
                 labelRefreshRequests=0;
                 for(UINT field:{NC_FLOW,NC_DIMENSIONS,NC_BOD}) {

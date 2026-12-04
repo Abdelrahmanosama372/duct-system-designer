@@ -4,7 +4,7 @@
 class UiButton : public CButton
 {
 public:
-    enum class Icon { None, Eye, EyeOff, More, SingleLevel, MultiLevel, Risers, Delete, Edit };
+    enum class Icon { None, Eye, EyeOff, More, SingleLevel, MultiLevel, Risers, Delete, Edit, Close };
 private:
     Icon m_icon=Icon::None;
     std::unique_ptr<Gdiplus::Bitmap> m_iconImage;

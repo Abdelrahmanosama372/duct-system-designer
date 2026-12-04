@@ -7,6 +7,7 @@
 #include "autocad/ui/controls/NetworkAnalysisResults.h"
 #include "autocad/ui/panels/NetworkMultiLevelUi.h"
 #include <array>
+#include <map>
 #include <cmath>
 #include <cwchar>
 #include <stdexcept>
@@ -21,14 +22,95 @@ enum NetworkControl : UINT
     NC_SEGMENTS, NC_FLOW, NC_BOD, NC_DIMENSIONS, NC_REFRESH, NC_STATUS, NC_NOTICE,
     NC_METHOD_LABEL,NC_METHOD,NC_HEAD_LABEL,NC_HEAD,NC_VELOCITY_LABEL,NC_VELOCITY,
     NC_PARAMETERS,NC_MATERIAL_SECTION,NC_MATERIAL_LABEL,NC_MATERIAL,NC_ROUGHNESS_LABEL,NC_ROUGHNESS,
-    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS
+    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS, NC_TERMINAL_COUNT, NC_TERMINAL_EMPTY, NC_TERMINAL_CLEAR
 };
 void RefreshNetworkCards();
 void EditNetworkDraft(size_t index);
 
+// Rows paint clipped slices of one shared list outline, with no gaps between names.
+class TerminalTypeLabel : public CStatic
+{
+    std::size_t m_index=0,m_count=1;
+public:
+    void SetPosition(std::size_t index,std::size_t count) {m_index=index;m_count=count;}
+    static COLORREF Surface(HWND window,std::size_t index) {
+        const auto& colors=UiStyle::Colors(window);
+        return index%2?UiStyle::Blend(colors.input,colors.card,55):colors.input;
+    }
+    void DrawItem(LPDRAWITEMSTRUCT item) override
+    {
+        CDC* dc=CDC::FromHandle(item->hDC);CRect rect(item->rcItem);
+        const auto& colors=UiStyle::Colors(m_hWnd);
+        dc->FillSolidRect(rect,colors.card);
+        // Use identical row heights in device pixels so the rounded outer outline joins exactly.
+        CRect list=rect;
+        list.top-=static_cast<int>(m_index)*rect.Height();
+        list.bottom=list.top+static_cast<int>(m_count)*rect.Height();
+        const int radius=UiStyle::Px(m_hWnd,6);
+        UiStyle::Rounded(*dc,list,colors.input,colors.border,radius);
+        CRect interior=list;interior.DeflateRect(1,1);
+        CRgn clip;clip.CreateRoundRectRgn(interior.left,interior.top,interior.right+1,
+                                        interior.bottom+1,2*radius,2*radius);
+        const int saved=dc->SaveDC();::ExtSelectClipRgn(dc->GetSafeHdc(),static_cast<HRGN>(clip.GetSafeHandle()),RGN_AND);
+        dc->FillSolidRect(rect,Surface(m_hWnd,m_index));dc->RestoreDC(saved);
+        CRect textRect=rect;textRect.DeflateRect(UiStyle::Px(m_hWnd,12),0);
+        textRect.right-=UiStyle::Px(m_hWnd,36);
+        CString text;GetWindowText(text);
+        auto* previous=dc->SelectObject(GetFont());
+        dc->SetBkMode(TRANSPARENT);dc->SetTextColor(colors.bright);
+        dc->DrawText(text,textRect,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        dc->SelectObject(previous);
+    }
+};
+
 class NetworkRegistrationPage : public ScrollPage
 {
     bool m_loading = true;
+    CFont m_terminalFont;
+    std::size_t m_terminalRows = 0;
+    std::vector<std::wstring> m_terminalTypes;
+    std::size_t m_terminalRowsCreated = 0;
+    static constexpr UINT TerminalRowBase = 2600;
+    void UpdateTerminalSummary()
+    {
+        std::map<std::wstring,std::size_t> groups;
+        const auto* network=NetworkSession::Current().network.get();
+        if(network)for(const auto& terminal:network->air_terminal_blocks_infos)
+            ++groups[terminal.raw_block.name];
+        m_terminalRows=groups.size();
+        for(std::size_t i=m_terminalRowsCreated;i<m_terminalRows;++i) {
+            const UINT id=TerminalRowBase+static_cast<UINT>(2*i);
+            auto label=std::make_unique<TerminalTypeLabel>();
+            if(!label->Create(L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|SS_OWNERDRAW,
+                              CRect(0,0,1,1),this,id))AfxThrowResourceException();
+            label->SetFont(&m_terminalFont);m_controls.push_back(std::move(label));
+            auto& remove=static_cast<UiButton&>(Control<CButton>(L"Remove terminal type",BS_PUSHBUTTON,id+1));
+            remove.SetIcon(UiButton::Icon::Close);
+            remove.SetFlat(true);remove.SetSurface(TerminalTypeLabel::Surface(m_hWnd,i));
+            remove.SetRole(UiStyle::ButtonRole::Removal);remove.SetRemovalHoverOnly(true);
+        }
+        m_terminalRowsCreated=max(m_terminalRowsCreated,m_terminalRows);
+        m_terminalTypes.clear();
+        for(const auto& [name,count]:groups) {
+            const UINT id=TerminalRowBase+static_cast<UINT>(2*m_terminalTypes.size());
+            m_terminalTypes.push_back(name);
+            static_cast<TerminalTypeLabel*>(GetDlgItem(id))->SetPosition(m_terminalTypes.size()-1,m_terminalRows);
+            SetDlgItemText(id,name.c_str());
+            GetDlgItem(id)->Invalidate(FALSE);
+        }
+        const bool visible=!m_multiUi.Multi();
+        for(std::size_t i=0;i<m_terminalRowsCreated;++i)
+            for(UINT offset:{0u,1u})GetDlgItem(TerminalRowBase+static_cast<UINT>(2*i)+offset)
+                ->ShowWindow(visible && i<m_terminalRows?SW_SHOW:SW_HIDE);
+        const std::size_t selected=network?network->air_terminal_blocks_infos.size():0;
+        CString count;count.Format(L"%zu %s",groups.size(),groups.size()==1?L"type":L"types");SetDlgItemText(NC_TERMINAL_COUNT,count);
+        for(UINT id:{NC_TERMINAL_COUNT,NC_TERMINAL_CLEAR})GetDlgItem(id)->ShowWindow(visible?SW_SHOW:SW_HIDE);
+        GetDlgItem(NC_TERMINAL_EMPTY)->ShowWindow(visible && groups.empty()?SW_SHOW:SW_HIDE);
+        for(std::size_t i=0;i<m_terminalRows;++i)
+            GetDlgItem(TerminalRowBase+static_cast<UINT>(2*i+1))->EnableWindow(
+                !NetworkSession::Current().busy && !NetworkSession::Current().analysisUi.Running());
+        GetDlgItem(NC_TERMINAL_CLEAR)->EnableWindow(selected>0 && !NetworkSession::Current().busy && !NetworkSession::Current().analysisUi.Running());
+    }
     NetworkMultiLevelUi m_multiUi;
     NetworkAnalysisResults m_analysisResults;
     std::uint64_t m_demoSession=0;
@@ -65,7 +147,7 @@ class NetworkRegistrationPage : public ScrollPage
         const auto& view=session.analysisUi;
         for(auto& control:m_controls)control->EnableWindow(!view.Running());
         static_cast<UiButton*>(GetDlgItem(NC_ROOT))->SetSelectionComplete(root);
-        static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && network->air_terminal_block_name.has_value());
+        static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && !network->air_terminal_blocks_infos.empty());
         static_cast<UiButton*>(GetDlgItem(NC_DAMPER))->SetSelectionComplete(root && network->damper_block_name.has_value());
         GetDlgItem(NC_ROOT)->EnableWindow(!session.busy);
         for(UINT id:{NC_TERMINAL,NC_DAMPER,NC_REFRESH,NC_ANALYZE})GetDlgItem(id)->EnableWindow(root && !session.busy);
@@ -79,6 +161,7 @@ class NetworkRegistrationPage : public ScrollPage
         if(m_multiUi.Multi())for(UINT id:{NC_ANALYZE,NC_REFRESH})GetDlgItem(id)->EnableWindow(FALSE);
         m_analysisResults.ShowWindow(view.Visible() && !m_multiUi.Multi()?SW_SHOW:SW_HIDE);
         m_analysisResults.Refresh();
+        UpdateTerminalSummary();
         Relayout();
         for(UINT id:{ML_SINGLE,ML_MULTI})if(auto* control=GetDlgItem(id))control->EnableWindow(!session.busy);
         SetDlgItemText(NC_NOTICE,m_multiUi.Multi()?
@@ -149,7 +232,8 @@ protected:
         const bool multi=m_multiUi.Multi();
         const int scopeExtra=NetworkMultiLevelUi::ScopeCardHeight-100;
         const int configEnd=410+scopeExtra;
-        const int definition=configEnd+12,definitionEnd=definition+(multi?100:188);
+        const int terminalListHeight=m_terminalRows?32*static_cast<int>(m_terminalRows):28;
+        const int definition=configEnd+12,definitionEnd=definition+(multi?100:244+terminalListHeight);
         const int multiTop=definitionEnd+12;
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
@@ -171,8 +255,24 @@ protected:
         heading(NC_DEFINITION,definition+12);
         row(NC_ROOT_LABEL,NC_ROOT,definition+54);
         if(!multi) {
-            row(NC_TERMINAL_LABEL,NC_TERMINAL,definition+98);
-            row(NC_DAMPER_LABEL,NC_DAMPER,definition+142);
+            Place(NC_TERMINAL_LABEL,margin,definition+104,full-120,24);
+            Place(NC_TERMINAL_COUNT,w-margin-120,definition+104,120,24);
+            Place(NC_TERMINAL_EMPTY,margin,definition+136,full,28);
+            for(std::size_t i=0;i<m_terminalRows;++i) {
+                const UINT id=TerminalRowBase+static_cast<UINT>(2*i);
+                const int y=definition+136+static_cast<int>(i)*32;
+                Place(id,margin,y,full,32);
+                Place(id+1,w-margin-34,y+2,28,28);
+                // Keep the interactive close control above its owner-drawn row.
+                GetDlgItem(id+1)->SetWindowPos(&CWnd::wndTop,0,0,0,0,
+                    SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
+                ::RemoveProp(GetDlgItem(id+1)->m_hWnd,L"FormSectionSurface");
+            }
+            const int buttonTop=definition+148+terminalListHeight;
+            const int buttonWidth=(full-12)/2;
+            Place(NC_TERMINAL,margin,buttonTop,buttonWidth,36);
+            Place(NC_TERMINAL_CLEAR,margin+buttonWidth+12,buttonTop,full-buttonWidth-12,36);
+            row(NC_DAMPER_LABEL,NC_DAMPER,buttonTop+48);
         } else {
             m_multiUi.LayoutSummary(place,w,multiTop+12);
             if(m_multiUi.CurrentView()!=NetworkMultiLevelUi::View::Main) {
@@ -243,6 +343,8 @@ protected:
         UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
         if (ScrollPage::OnCreate(cs)==-1) return -1;
         ReferenceTypography();
+        LOGFONT terminalFont{};m_font.GetLogFont(&terminalFont);
+        terminalFont.lfHeight=-Px(12);m_terminalFont.CreateFontIndirect(&terminalFont);
         Label(L"Network registration",NC_TITLE,true).SetFont(&m_title);
         static_cast<UiHeading*>(GetDlgItem(NC_TITLE))->SetPlainTitle();
         Label(L"Define sizing, material and network settings.",NC_SUBTITLE);
@@ -255,7 +357,12 @@ protected:
         Fill(*m_system,{L"Supply Air",L"Return Air",L"Exhaust Air"},L"Supply Air");
         Label(L"Network definition",NC_DEFINITION,true);
         Label(L"Root:",NC_ROOT_LABEL); Control<CButton>(L"Pick Line",BS_PUSHBUTTON,NC_ROOT);
-        Label(L"Air Terminal Block:",NC_TERMINAL_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_TERMINAL);
+        Label(L"Air terminal blocks",NC_TERMINAL_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_TERMINAL);
+        auto& terminalCount=Label(L"0 selected",NC_TERMINAL_COUNT);
+        terminalCount.ModifyStyle(SS_TYPEMASK,SS_RIGHT|SS_NOPREFIX);
+        Label(L"No air terminal blocks selected.",NC_TERMINAL_EMPTY);
+        for(UINT id:{NC_TERMINAL_COUNT,NC_TERMINAL_EMPTY})UiStyle::TextColor(*GetDlgItem(id),UiStyle::Colors(m_hWnd).muted);
+        Control<CButton>(L"Clear All",BS_PUSHBUTTON,NC_TERMINAL_CLEAR);
         Label(L"Damper Block:",NC_DAMPER_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_DAMPER);
         Label(L"Sizing configuration",NC_SIZING,true);
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
@@ -300,6 +407,18 @@ protected:
     {
         if(m_loading)return ScrollPage::OnCommand(wp,lp);
         const UINT id=LOWORD(wp), code=HIWORD(wp);
+        if(id>=TerminalRowBase && id<TerminalRowBase+2*m_terminalRowsCreated &&
+           (id-TerminalRowBase)%2==1 && code==BN_CLICKED) {
+            const std::size_t index=(id-TerminalRowBase)/2;
+            if(!m_multiUi.Multi() && !NetworkSession::Current().busy &&
+               !NetworkSession::Current().analysisUi.Running() && index<m_terminalTypes.size()) {
+                const auto name=m_terminalTypes[index];
+                NetworkSession::UpdateForm(Read());
+                NetworkActions::RequestTerminalTypeRemoval(name,m_hWnd);
+                UpdateSelectionState();Status(NetworkSession::Current().message);
+            }
+            return TRUE;
+        }
         if(id>=ML_SCOPE_LABEL){HandlePrototypeCommand(id,code);return TRUE;}
         if(id==NC_METHOD && code==CBN_SELCHANGE)UpdateMethod();
         if(m_multiUi.Multi() && id!=NC_NEW) {
@@ -341,11 +460,12 @@ protected:
                 } catch(const std::exception& error) { Status(CString(error.what())); }
                 UpdateSelectionState();return TRUE;
             }
-            if(id==NC_ROOT || id==NC_TERMINAL || id==NC_DAMPER || id==NC_REFRESH)
+            if(id==NC_ROOT || id==NC_TERMINAL || id==NC_TERMINAL_CLEAR || id==NC_DAMPER || id==NC_REFRESH)
             {
                 NetworkSession::UpdateForm(Read());
                 const auto action=id==NC_ROOT?NetworkActions::Action::PickRoot:
                     id==NC_TERMINAL?NetworkActions::Action::PickAirTerminal:
+                    id==NC_TERMINAL_CLEAR?NetworkActions::Action::ClearAirTerminals:
                     id==NC_DAMPER?NetworkActions::Action::PickDamper:NetworkActions::Action::Refresh;
                 NetworkActions::Request(action,m_hWnd);
                 UpdateSelectionState();Status(NetworkSession::Current().message);return TRUE;

@@ -385,12 +385,15 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.method, x.minimum_mm, x.maximum_mm, x.increment_mm, x.aspect_ratio,
           x.head_loss_in_wg_per_100ft, x.velocity_fpm, x.roughness_mm, x.air_density_kg_m3,
           x.dynamic_viscosity_pa_s);
-    else if constexpr (std::is_same_v<U, DuctNetwork>)
+    else if constexpr (std::is_same_v<U, DuctNetwork>) {
         a(x.id, x.name, x.system_type, x.material, x.sizing, x.root, x.lines,
           x.air_terminal_block_name, x.damper_block_name, x.segmented_lines_infos,
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index);
+        if(a.version>=2)a(x.air_terminal_source_ids);
+        if(a.version>=3)a(x.air_terminal_block_names);
+    }
     else if constexpr (std::is_same_v<U, DuctInfo>)
         a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children);
     else if constexpr (std::is_same_v<U, EquipmentInfo>)
@@ -491,7 +494,7 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || (version != SchemaVersion && !(std::is_same_v<T,DrawingHeader> && version==2)))
+    if (magic != "DSD-NOD" || (version != SchemaVersion && version != 2 && version != 1))
         throw std::invalid_argument("Unsupported network persistence format/version");
     reader.version=version;
     T value{};
@@ -517,6 +520,18 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         network.material != NetworkMaterial::Aluminum &&
         network.material != NetworkMaterial::CarbonSteel)
         throw std::invalid_argument("Invalid saved material");
+    if(network.air_terminal_block_names) {
+        std::set<std::wstring> names;
+        for(const auto& name:*network.air_terminal_block_names)
+            if(name.empty() || !names.insert(name).second)
+                throw std::invalid_argument("Invalid saved air terminal block types");
+    }
+    if(network.air_terminal_source_ids) {
+        std::set<std::string> selected;
+        for(const auto& source:*network.air_terminal_source_ids)
+            if(source.empty() || !selected.insert(source).second)
+                throw std::invalid_argument("Invalid saved air terminal selection");
+    }
     std::set<std::string> ids;
     for (const auto &segment : network.segmented_lines_infos)
         if (segment.id.empty() || !ids.insert(segment.id).second)

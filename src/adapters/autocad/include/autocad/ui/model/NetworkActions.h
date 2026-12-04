@@ -22,7 +22,9 @@ enum class Action {
     GenerateAnnotations,
     RemoveAnnotations,
     SetVisualizationVisibility,
-    DeleteNetwork
+    DeleteNetwork,
+    ClearAirTerminals,
+    RemoveAirTerminalType
 };
 enum class GeometryRepresentation { Outline, OutlineWithCenterlines };
 struct GeometryRequest {
@@ -65,4 +67,7 @@ void SetHandler(Handler handler);
 bool Request(Action action, HWND notifyWindow);
 bool RefreshLabels(HWND notifyWindow = nullptr);
 bool FinishPropertyApply();
+using TerminalTypeRemovalHandler = bool (*)(const std::wstring&, HWND);
+void SetTerminalTypeRemovalHandler(TerminalTypeRemovalHandler handler);
+bool RequestTerminalTypeRemoval(const std::wstring& name, HWND notifyWindow);
 } // namespace NetworkActions

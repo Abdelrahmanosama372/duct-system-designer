@@ -55,6 +55,15 @@ void UiButton::PaintIcon(CDC& dc,const CRect& rect,COLORREF ink)
 {
     const int x=rect.CenterPoint().x,y=rect.CenterPoint().y;
     auto px=[this](int value){return UiStyle::Px(m_hWnd,value);};
+    if(m_icon==Icon::Close)
+    {
+        // A native vector icon remains sharp at every palette DPI and needs no font glyph.
+        CPen pen(PS_SOLID,max(1,px(2)),ink);
+        auto* previous=dc.SelectObject(&pen);const int extent=px(4);
+        dc.MoveTo(x-extent,y-extent);dc.LineTo(x+extent+1,y+extent+1);
+        dc.MoveTo(x-extent,y+extent);dc.LineTo(x+extent+1,y-extent-1);
+        dc.SelectObject(previous);return;
+    }
     if(m_icon==Icon::More)
     {
         CPen pen(PS_SOLID,1,ink);CBrush dots(ink);

@@ -9,6 +9,7 @@ NetworkActions::LayerProvider layerProvider = nullptr, textStyleProvider = nullp
 NetworkActions::AnnotationHandler annotationHandler = nullptr;
 NetworkActions::VisibilityHandler visibilityHandler = nullptr;
 NetworkActions::DeletionHandler deletionHandler = nullptr;
+NetworkActions::TerminalTypeRemovalHandler terminalTypeRemovalHandler = nullptr;
 }
 void NetworkActions::SetHandler(Handler value) { handler = value; }
 void NetworkActions::SetLayerProvider(LayerProvider value) { layerProvider = value; }
@@ -60,5 +61,14 @@ void NetworkActions::SetDeletionHandler(DeletionHandler value) { deletionHandler
 bool NetworkActions::RequestDeletion(const std::string& id, HWND window) {
     if (deletionHandler) return deletionHandler(id, window);
     NetworkSession::Current().message = L"Network deletion requires AutoCAD.";
+    return false;
+}
+
+void NetworkActions::SetTerminalTypeRemovalHandler(TerminalTypeRemovalHandler value) {
+    terminalTypeRemovalHandler = value;
+}
+bool NetworkActions::RequestTerminalTypeRemoval(const std::wstring& name, HWND window) {
+    if (terminalTypeRemovalHandler) return terminalTypeRemovalHandler(name, window);
+    NetworkSession::Current().message = L"Changing terminal selection requires AutoCAD.";
     return false;
 }

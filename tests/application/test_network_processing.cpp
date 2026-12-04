@@ -227,5 +227,74 @@ TEST(NetworkProcessingTest, NewEquipmentTemplateReplacesItsMatchesAndRebuildsSeg
         EXPECT_EQ(result.network_ids_tree.parents.size(), 5);
     }
 }
+TEST(NetworkProcessingTest, ExplicitTerminalSelectionSupportsMixedNamesWithoutSelectingOtherInstances) {
+    auto input = draft({path("A", {{0, 0}, {6000, 0}})});
+    input.air_terminal_source_ids = std::vector<std::string>{"T2", "T1", "T1"};
+    input.damper_block_name = L"Damper";
+    const std::vector<geometry::Block> blocks{
+        block("T1", L"Supply Diffuser", {1000, 0}),
+        block("T2", L"Linear Slot", {3000, 0}),
+        block("T3", L"Supply Diffuser", {5000, 0}),
+        block("D1", L"Damper", {4000, 0})};
+    auto result = DsdApplication{}.prepare_network(input, blocks);
+    ASSERT_EQ(result.air_terminal_blocks_infos.size(), 2);
+    EXPECT_EQ(*result.air_terminal_source_ids, (std::vector<std::string>{"T1", "T2"}));
+    auto& first = result.air_terminal_blocks_infos[0];
+    auto& second = result.air_terminal_blocks_infos[1];
+    const auto firstId = first.id, secondId = second.id;
+    first.metadata["flow"] = "120"; first.metadata["width"] = "200";
+    second.metadata["flow"] = "250"; second.metadata["width"] = "350";
+    const auto firstProperties = first.metadata, secondProperties = second.metadata;
+    result.air_terminal_source_ids->push_back("T3");
+    result = DsdApplication{}.prepare_network(result, blocks);
+    ASSERT_EQ(result.air_terminal_blocks_infos.size(), 3);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].id, firstId);
+    EXPECT_EQ(result.air_terminal_blocks_infos[1].id, secondId);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].metadata, firstProperties);
+    EXPECT_EQ(result.air_terminal_blocks_infos[1].metadata, secondProperties);
+    EXPECT_EQ(result.air_terminal_blocks_infos[2].metadata.at("flow"), "0");
+    result.air_terminal_source_ids = std::vector<std::string>{};
+    result = DsdApplication{}.prepare_network(result, blocks);
+    EXPECT_TRUE(result.air_terminal_blocks_infos.empty());
+    EXPECT_TRUE(result.air_terminals_blocks_vis_rectangles.empty());
+    ASSERT_EQ(result.damper_blocks_infos.size(), 1);
+    EXPECT_EQ(result.damper_blocks_infos[0].raw_block.source_id, "D1");
+}
+TEST(NetworkProcessingTest, RejectsAnExplicitTerminalThatAlsoMatchesTheDamperType) {
+    auto input = draft({path("A", {{0, 0}, {2000, 0}})});
+    input.air_terminal_source_ids = std::vector<std::string>{"T1"};
+    input.damper_block_name = L"Damper";
+    EXPECT_THROW((void)DsdApplication{}.prepare_network(input, {block("T1", L"Damper", {1000, 0})}),
+                 std::invalid_argument);
+}
+TEST(NetworkProcessingTest, PickingTerminalTypesIncludesAllConnectedInstancesAndPreservesTheirProperties) {
+    auto input=draft({path("A",{{0,0},{6000,0}})});
+    input.air_terminal_block_names=std::vector<std::wstring>{L"Diffuser"};
+    const std::vector<geometry::Block> blocks{
+        block("T1",L"Diffuser",{1000,0}),block("T2",L"Slot",{3000,0}),
+        block("T3",L"Diffuser",{5000,0}),block("T4",L"Diffuser",{5000,1000})};
+    auto result=DsdApplication{}.prepare_network(input,blocks);
+    ASSERT_EQ(result.air_terminal_blocks_infos.size(),2);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].raw_block.source_id,"T1");
+    EXPECT_EQ(result.air_terminal_blocks_infos[1].raw_block.source_id,"T3");
+    result.air_terminal_blocks_infos[0].metadata["flow"]="120";
+    result.air_terminal_blocks_infos[1].metadata["flow"]="250";
+    const auto first=result.air_terminal_blocks_infos[0],second=result.air_terminal_blocks_infos[1];
+    result.air_terminal_block_names->push_back(L"Slot");
+    result.air_terminal_block_names->push_back(L"Diffuser");
+    result=DsdApplication{}.prepare_network(result,blocks);
+    ASSERT_EQ(result.air_terminal_blocks_infos.size(),3);
+    EXPECT_EQ(result.air_terminal_block_names->size(),2);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].id,first.id);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].metadata,first.metadata);
+    EXPECT_EQ(result.air_terminal_blocks_infos[2].id,second.id);
+    EXPECT_EQ(result.air_terminal_blocks_infos[2].metadata,second.metadata);
+    result.air_terminal_block_names=std::vector<std::wstring>{L"Slot"};
+    result=DsdApplication{}.prepare_network(result,blocks);
+    ASSERT_EQ(result.air_terminal_blocks_infos.size(),1);
+    EXPECT_EQ(result.air_terminal_blocks_infos[0].raw_block.source_id,"T2");
+    result.air_terminal_block_names=std::vector<std::wstring>{};
+    EXPECT_TRUE(DsdApplication{}.prepare_network(result,blocks).air_terminal_blocks_infos.empty());
+}
 } // namespace
 } // namespace dsd::application::test
