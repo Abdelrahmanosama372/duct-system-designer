@@ -29,6 +29,12 @@ inline void expect_xy(const geometry::Point& point, double x, double y) {
 // Geometry/persistence fixtures can represent previously saved networks. Their tests
 // exercise those services independently of the current registration prerequisites.
 inline void restore_network_fixture(DsdApplication& app, DuctNetwork network) {
+    for (auto& segment : network.segmented_lines_infos) {
+        segment.metadata.try_emplace("elevation", "3000");
+        segment.metadata.try_emplace("elevation_reference", "COD");
+    }
+    for (auto& terminal : network.air_terminal_blocks_infos)
+        terminal.metadata.try_emplace("elevation", "1000");
     app.restore_networks({RegisteredNetwork{std::move(network), std::nullopt}});
 }
 inline void supply_registration_inputs(DuctNetwork& network) {

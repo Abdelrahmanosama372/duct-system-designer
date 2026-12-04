@@ -37,15 +37,16 @@ RectangularElbow::RectangularElbow(
         std::abs(angle) >= 175 * std::numbers::pi / 180) {
         throw std::invalid_argument("Elbow angle magnitude must be strictly between 5 and 175 degrees");
     }
-    if (orientation != ElbowOrientation::Horizontal && orientation != ElbowOrientation::Downward)
+    if (orientation != ElbowOrientation::Horizontal && orientation != ElbowOrientation::Downward &&
+        orientation != ElbowOrientation::Upward)
         throw std::invalid_argument("Invalid elbow orientation");
-    if (orientation == ElbowOrientation::Downward && std::abs(angle - std::numbers::pi / 2) > 1e-10)
-        throw std::invalid_argument("Downward elbows require a 90-degree bend");
+    if (orientation != ElbowOrientation::Horizontal && (angle <= 0 || angle > std::numbers::pi / 2 + 1e-10))
+        throw std::invalid_argument("Vertical elbows require an angle in (5, 90] degrees");
 }
 
 std::optional<double> RectangularElbow::inside_radius(double ratio) const {
     detail::positive(ratio, "inside-radius ratio");
-    const auto bend_dimension = orientation == ElbowOrientation::Downward ? height : width;
+    const auto bend_dimension = orientation == ElbowOrientation::Horizontal ? width : height;
     if (!bend_dimension) return std::nullopt;
     return ratio * *bend_dimension;
 }
@@ -53,7 +54,7 @@ std::optional<double> RectangularElbow::inside_radius(double ratio) const {
 std::optional<double> RectangularElbow::centerline_radius(double ratio) const {
     const auto inside = inside_radius(ratio);
     if (!inside) return std::nullopt;
-    return *inside + *(orientation == ElbowOrientation::Downward ? height : width) / 2;
+    return *inside + *(orientation == ElbowOrientation::Horizontal ? width : height) / 2;
 }
 
 RectangularReducer::RectangularReducer(

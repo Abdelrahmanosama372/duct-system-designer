@@ -89,11 +89,12 @@ DuctSystem DuctSystemBuilder::build(const std::string &name, const NetworkTopolo
             !topology.ducts[terminal.upstream_duct].children.empty() ||
             !terminal_ends.insert(terminal.upstream_duct).second)
             throw std::invalid_argument(terminal.block.id + ": ambiguous terminal endpoint");
-        nodes[terminal.upstream_duct]->add_child(
-            std::make_shared<SheetMetalNode>(std::make_unique<RectangularElbow>(
+        auto elbow = std::make_unique<RectangularElbow>(
                 next_id++, topology.ducts[terminal.upstream_duct].flow, config.pressure_level,
                 config.material, std::numbers::pi / 2, std::nullopt, std::nullopt,
-                ElbowOrientation::Downward)));
+                ElbowOrientation::Downward);
+        elbow->purpose = ElbowPurpose::Terminal;
+        nodes[terminal.upstream_duct]->add_child(std::make_shared<SheetMetalNode>(std::move(elbow)));
     }
     return {name, DuctFittingTree{nodes.front()}, config};
 }

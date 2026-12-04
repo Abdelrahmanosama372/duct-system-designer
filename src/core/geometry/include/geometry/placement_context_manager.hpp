@@ -16,7 +16,8 @@ public:
 
 class PlacementContextManager {
 public:
-    PlacementContextManager(ductsystem::DuctFittingTree& tree, SourceGeometryRepository source);
+    PlacementContextManager(ductsystem::DuctFittingTree& tree, SourceGeometryRepository source,
+                            std::map<int, PlacementContext> overrides = {});
     [[nodiscard]] ductsystem::DuctFittingTree& tree() const { return tree_; }
     void set_fitting_layouts(const GeometryRepresentations& layouts);
     [[nodiscard]] PlacementContext find_context(const ductsystem::SheetMetalComponent& component) const;
@@ -25,6 +26,7 @@ private:
     ductsystem::DuctFittingTree& tree_;
     const SourceGeometryRepository source_;
     GeometryRepresentations layouts_;
+    const std::map<int, PlacementContext> overrides_;
 
     ductsystem::SheetMetalNode& node_for(const ductsystem::SheetMetalComponent& component) const;
     const Line& source(const ductsystem::SheetMetalNode& node) const;

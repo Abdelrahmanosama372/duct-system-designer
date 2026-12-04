@@ -44,7 +44,7 @@ protected:
         std::vector<const T *> values;
         for (const auto *node : result.system->preorder_traversal())
             if (const auto *c = dynamic_cast<const T *>(&node->component()))
-                values.push_back(c);
+                if (c->plan_visible) values.push_back(c);
         return values;
     }
 };

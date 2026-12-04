@@ -11,6 +11,11 @@ void GeometryConstructorVisitor::construct() {
     const auto nodes = context_manager_.tree().preorder_traversal();
     representations_.clear();
     for (auto* node : nodes) {
+        const auto* rectangular = dynamic_cast<const RectangularSheetMetalComponent*>(&node->component());
+        if (rectangular && !rectangular->plan_visible) {
+            representations_.emplace(rectangular->id, geometry::GeometricRepresentation{rectangular->id, {}, {}});
+            continue;
+        }
         if (!dynamic_cast<RectangularDuct*>(&node->component())) node->component().accept(*this);
     }
     context_manager_.set_fitting_layouts(representations_);
@@ -18,11 +23,13 @@ void GeometryConstructorVisitor::construct() {
     // Check every duct connection before changing any duct lengths.
     for (auto* node : nodes) {
         if (dynamic_cast<RectangularDuct*>(&node->component())) {
+            if (!dynamic_cast<const RectangularSheetMetalComponent&>(node->component()).plan_visible) continue;
             contexts.emplace(node->component().id, context_manager_.find_context(node->component()));
         }
     }
     for (auto* node : nodes) {
         if (auto* component = dynamic_cast<RectangularDuct*>(&node->component())) {
+            if (!component->plan_visible) continue;
             duct(*component, contexts.at(component->id));
         }
     }

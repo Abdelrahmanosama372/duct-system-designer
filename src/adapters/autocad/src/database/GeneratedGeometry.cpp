@@ -191,6 +191,7 @@ void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
     register_app(database, transaction);
     auto *owner = transaction.get<AcDbBlockTableRecord>(space, AcDb::kForWrite);
     for (const auto &[id, representation] : result.geometry) {
+        if (representation.primitives.empty()) continue;
         const auto append = [&](auto entity, AcDbObjectId outputLayer, AcDbObjectId linetype) {
             entity->setDatabaseDefaults(&database);
             check(entity->setLayer(outputLayer), "Could not set generated entity layer");

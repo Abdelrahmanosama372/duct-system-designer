@@ -10,6 +10,7 @@ struct DuctInfo {
     std::optional<double> width, height;
     std::optional<std::size_t> parent;
     std::vector<std::size_t> children;
+    std::optional<double> cod_elevation = std::nullopt; // Resolved after sizing, independent of CAD Z.
 };
 struct EquipmentInfo {
     BlockInfo block;

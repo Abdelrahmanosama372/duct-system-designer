@@ -31,8 +31,9 @@ double width_of(const ductsystem::RectangularSheetMetalComponent& c) {
 } // namespace
 
 PlacementContextManager::PlacementContextManager(ductsystem::DuctFittingTree& tree,
-                                                 SourceGeometryRepository source)
-    : tree_(tree), source_(std::move(source)) {}
+                                                 SourceGeometryRepository source,
+                                                 std::map<int, PlacementContext> overrides)
+    : tree_(tree), source_(std::move(source)), overrides_(std::move(overrides)) {}
 void PlacementContextManager::set_fitting_layouts(const GeometryRepresentations& layouts) {
     layouts_ = layouts;
 }
@@ -76,6 +77,7 @@ double PlacementContextManager::extension(const ductsystem::SheetMetalNode& node
 PlacementContext PlacementContextManager::find_context(
     const ductsystem::SheetMetalComponent& component) const {
     auto& node = node_for(component);
+    if (const auto found = overrides_.find(component.id); found != overrides_.end()) return found->second;
     if (dynamic_cast<const ductsystem::RectangularDuct*>(&component)) return duct_context(node);
     const auto parent = upstream(node);
     const auto& line = source(*parent);

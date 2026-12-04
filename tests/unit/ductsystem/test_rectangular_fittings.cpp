@@ -26,7 +26,7 @@ TEST(RectangularElbowTest, DownwardRadiiUseDuctHeight) {
                                 400, 200, ElbowOrientation::Downward};
     EXPECT_EQ(elbow.inside_radius(1.5), 300);
     EXPECT_EQ(elbow.centerline_radius(1.5), 400);
-    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, 1,
+    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, 2,
         400, 200, ElbowOrientation::Downward}), std::invalid_argument);
 }
 

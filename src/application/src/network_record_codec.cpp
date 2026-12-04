@@ -228,6 +228,10 @@ struct ComponentRecord {
     double angle = 0;
     ElbowOrientation orientation{};
     TakeoffSide side{};
+    std::optional<ElevationProfile> elevation;
+    bool plan_visible = true;
+    ElbowPurpose purpose = ElbowPurpose::Run;
+    TakeoffOrientation takeoff_orientation = TakeoffOrientation::Horizontal;
 };
 struct SystemRecord {
     std::string name;
@@ -258,6 +262,8 @@ SystemRecord capture(const DuctSystem &system) {
         r.material = component.material;
         r.width = rect.width;
         r.height = rect.height;
+        r.elevation = rect.elevation;
+        r.plan_visible = rect.plan_visible;
         if (auto parent = node->parent().lock())
             r.parent = indices.at(parent->component().id);
         if (const auto *duct = dynamic_cast<const RectangularDuct *>(&component)) {
@@ -268,11 +274,13 @@ SystemRecord capture(const DuctSystem &system) {
             r.kind = 1;
             r.angle = elbow->angle;
             r.orientation = elbow->orientation;
+            r.purpose = elbow->purpose;
         } else if (const auto *shoe = dynamic_cast<const RectangularShoeTakeoff *>(&component)) {
             r.kind = 2;
             r.length = shoe->takeoff_length;
             r.side = shoe->side;
             r.branch = shoe->branch_duct_id;
+            r.takeoff_orientation = shoe->orientation;
         } else if (const auto *reducer = dynamic_cast<const RectangularReducer *>(&component)) {
             r.kind = 3;
             r.length = reducer->length;
@@ -322,6 +330,19 @@ std::shared_ptr<const DuctSystem> restore(const SystemRecord &record) {
             break;
         default:
             throw std::invalid_argument("Unknown persistent component kind");
+        }
+        auto& rectangle = dynamic_cast<RectangularSheetMetalComponent&>(*component);
+        rectangle.elevation = r.elevation;
+        rectangle.plan_visible = r.plan_visible;
+        if (auto* elbow = dynamic_cast<RectangularElbow*>(component.get())) {
+            if (r.purpose != ElbowPurpose::Run && r.purpose != ElbowPurpose::Terminal)
+                throw std::invalid_argument("Invalid saved elbow purpose");
+            elbow->purpose = r.purpose;
+        }
+        if (auto* shoe = dynamic_cast<RectangularShoeTakeoff*>(component.get())) {
+            if (r.takeoff_orientation != TakeoffOrientation::Horizontal && r.takeoff_orientation != TakeoffOrientation::Downward)
+                throw std::invalid_argument("Invalid saved takeoff orientation");
+            shoe->orientation = r.takeoff_orientation;
         }
         auto node = std::make_shared<SheetMetalNode>(std::move(component));
         if (r.parent)
@@ -391,7 +412,7 @@ template <class A, class T> void fields(A &a, T &x) {
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index);
     }
     else if constexpr (std::is_same_v<U, DuctInfo>)
-        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children);
+        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children, x.cod_elevation);
     else if constexpr (std::is_same_v<U, EquipmentInfo>)
         a(x.block, x.upstream_duct, x.at_duct_end);
     else if constexpr (std::is_same_v<U, NetworkTopology>)
@@ -406,7 +427,11 @@ template <class A, class T> void fields(A &a, T &x) {
     else if constexpr (std::is_same_v<U, ComponentRecord>)
         a(x.kind, x.id, x.flow, x.pressure, x.material, x.parent, x.width, x.height, x.length,
           x.inlet_width, x.inlet_height, x.outlet_width, x.outlet_height, x.reference, x.branch,
-          x.angle, x.orientation, x.side);
+          x.angle, x.orientation, x.side, x.elevation, x.plan_visible, x.purpose, x.takeoff_orientation);
+    else if constexpr (std::is_same_v<U, ElevationProfile>) {
+        a(x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch);
+        if constexpr (A::reading) x = ElevationProfile{x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch};
+    }
     else if constexpr (std::is_same_v<U, SystemRecord>)
         a(x.name, x.material, x.pressure, x.type, x.takeoff, x.reducer, x.radius, x.components);
     else if constexpr (std::is_same_v<U, std::shared_ptr<const DuctSystem>>) {

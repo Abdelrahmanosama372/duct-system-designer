@@ -298,7 +298,7 @@ TEST_F(NetworkPersistenceTest, PersistsSelectedTerminalBlockTypes) {
 TEST_F(NetworkPersistenceTest, RejectsPreviousSchemaVersionsForNetworksAndProjectHeaders) {
     const auto network = NetworkRecordCodec::encode_network(sample());
     const auto header = NetworkRecordCodec::encode_header({});
-    for (int version : {1, 2, 3}) {
+    for (std::uint32_t version = 1; version < SchemaVersion; ++version) {
         auto old_network = network;
         old_network[15] = static_cast<char>(version);
         update_checksum(old_network);

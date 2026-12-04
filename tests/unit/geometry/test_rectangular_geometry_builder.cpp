@@ -129,6 +129,38 @@ TEST_F(GeometryBuilderTest, RejectsUnsupportedSystemType) {
     EXPECT_THROW((RectangularGeometricRepresentationBuilder{{150, 300, 1.5},
         static_cast<SystemType>(99)}), std::invalid_argument);
 }
+TEST_F(GeometryBuilderTest, InclinedDuctProjectsItsSectionHeightWithoutChangingItsPhysicalLength) {
+    RectangularDuct duct{0, 100, pressure, material, 400, 200, 1000};
+    duct.elevation=ElevationProfile{3000,3500,std::numbers::pi/6,std::numbers::pi/6};
+    const auto geometry=builder.build_duct(duct,identity);
+    expect_line(std::get<Line>(geometry.primitives[0]),{-50,-200},{916.0254037844386,-200});
+    EXPECT_NEAR(geometry.layout_skeleton.at(0).length(),866.0254037844386,1e-9);
+    EXPECT_EQ(duct.length,1000);
+    duct.plan_visible=false;
+    EXPECT_TRUE(builder.build_duct(duct,identity).primitives.empty());
+}
+TEST_F(GeometryBuilderTest, VerticalElbowPlanProjectionUsesDuctHeightForItsInsideRadius) {
+    RectangularElbow elbow{0,100,pressure,material,std::numbers::pi/6,400,200,ElbowOrientation::Upward};
+    elbow.elevation=ElevationProfile{3000,3053.5898384862246,0,std::numbers::pi/6};
+    const auto first=builder.build_elbow(elbow,identity);
+    expect_line(std::get<Line>(first.primitives[0]),{0,-200},{250,-200});
+    expect_line(first.layout_skeleton.at(0),{0,0},{200,0});
+    elbow.orientation=ElbowOrientation::Downward;
+    elbow.elevation=ElevationProfile{3053.5898384862246,3107.179676972449,std::numbers::pi/6,0};
+    const auto second=builder.build_elbow(elbow,identity);
+    expect_line(std::get<Line>(second.primitives[0]),{-50,-200},{200,-200});
+    elbow.plan_visible=false;
+    EXPECT_TRUE(builder.build_elbow(elbow,identity).primitives.empty());
+}
+TEST_F(GeometryBuilderTest, RejectsInconsistentPhysicalElevationProfiles) {
+    RectangularDuct duct{0,100,pressure,material,400,200,1000};
+    duct.elevation=ElevationProfile{3000,3100,std::numbers::pi/6,std::numbers::pi/6};
+    EXPECT_THROW((void)builder.build_duct(duct,identity),GeometryConstructionError);
+    RectangularElbow elbow{1,100,pressure,material,std::numbers::pi/6,400,200,ElbowOrientation::Upward};
+    elbow.elevation=ElevationProfile{3000,3100,0,-std::numbers::pi/6};
+    EXPECT_THROW((void)builder.build_elbow(elbow,identity),GeometryConstructionError);
+    EXPECT_THROW((void)(ElevationProfile{0,0,0,std::numbers::pi}),std::invalid_argument);
+}
 
 } // namespace
 } // namespace dsd::geometry::test

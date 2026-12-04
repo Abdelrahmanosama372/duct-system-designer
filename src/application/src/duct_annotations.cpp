@@ -47,6 +47,9 @@ AnnotationGenerationResult DuctAnnotationFactory::create(const NetworkGeneration
         const auto* duct = dynamic_cast<const ductsystem::RectangularDuct*>(&node->component());
         if (!duct)
             continue;
+        // Keep one annotation per source segment; auxiliary offset/terminal ducts
+        // have no independent network segment identity.
+        if (!duct->plan_visible || !item_ids.contains(duct->id)) continue;
         if (!duct->width || !duct->height || *duct->width <= 0 || *duct->height <= 0)
             throw std::invalid_argument("Annotations require sized ducts");
         const auto& skeleton = generation.geometry.at(duct->id).layout_skeleton;
@@ -80,7 +83,7 @@ AnnotationGenerationResult DuctAnnotationFactory::create(const NetworkGeneration
         if (settings.dimensions)
             lines.push_back(number(*duct->width) + " x " + number(*duct->height));
         if (settings.bod)
-            lines.push_back("BOD 0");
+            lines.push_back("BOD " + number(duct->elevation ? duct->elevation->inlet_cod_mm - *duct->height / 2 : 0));
         result.annotations.push_back(
             {item_ids.at(duct->id), duct->id, anchor, rotation, attachment, std::move(lines)});
     }

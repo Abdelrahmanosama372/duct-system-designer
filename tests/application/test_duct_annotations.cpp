@@ -33,7 +33,7 @@ TEST_F(DuctAnnotationsTest, IncludesCheckedFieldsInOrderEvenWhenFlowIsZero) {
     const auto result = app.prepare_network_annotations("NET-001", settings);
     ASSERT_EQ(result.annotations.size(), 1);
     EXPECT_EQ(result.annotations[0].lines,
-              (std::vector<std::string>{"0 cfm", "400 x 200", "BOD 0"}));
+              (std::vector<std::string>{"0 cfm", "400 x 200", "BOD 2900"}));
     settings.flow = false;
     settings.bod = false;
     EXPECT_EQ(app.prepare_network_annotations("NET-001", settings).annotations[0].lines,

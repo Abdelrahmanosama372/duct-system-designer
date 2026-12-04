@@ -6,6 +6,7 @@ namespace dsd::ductsystem {
 
 struct RectangularShoeTakeoff : RectangularDuctFitting {
     TakeoffSide side;
+    TakeoffOrientation orientation = TakeoffOrientation::Horizontal;
     std::optional<int> branch_duct_id;
     std::optional<double> takeoff_length; // mm
 

@@ -3,6 +3,7 @@
 #include <numbers>
 #include <string>
 #include <utility>
+#include <algorithm>
 
 namespace dsd::geometry {
 namespace {
@@ -52,24 +53,59 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::place(
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_duct(
     const ductsystem::RectangularDuct& c, const PlacementContext& context) {
+    if (!c.plan_visible) return {c.id, {}, {}};
     const double width = dimension(c, c.width, "width");
     const double height = dimension(c, c.height, "height");
     const double length = dimension(c, c.length, "length");
-    return place(c.id, {1, width, height, length}, context, [&] {
+    const double pitch = c.elevation ? c.elevation->inlet_pitch : 0;
+    if (c.elevation && (std::abs(pitch-c.elevation->outlet_pitch)>1e-10 ||
+        std::abs(c.elevation->outlet_cod_mm-c.elevation->inlet_cod_mm-length*std::sin(pitch))>
+            1e-6*std::max(1.0,length)))
+        throw GeometryConstructionError("Duct elevation profile does not match its length and pitch");
+    const double projected = std::abs(std::cos(pitch)) < 1e-10 ? 0 : length * std::cos(pitch);
+    const double allowance = height * std::abs(std::sin(pitch)) / 2;
+    return place(c.id, {1, width, height, length, pitch}, context, [&] {
         return GeometricRepresentation{c.id,
-            polygon({{0, -width / 2}, {length, -width / 2}, {length, width / 2}, {0, width / 2}}),
-            {skeleton({0, 0}, {length, 0})}};
+            polygon({{-allowance, -width / 2}, {projected + allowance, -width / 2},
+                     {projected + allowance, width / 2}, {-allowance, width / 2}}),
+            projected > 1e-10 ? std::vector<Line>{skeleton({0, 0}, {projected, 0})} : std::vector<Line>{}};
     });
 }
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_elbow(
     const ductsystem::RectangularElbow& c, const PlacementContext& context) {
+    if (!c.plan_visible) return {c.id, {}, {}};
     const double width = dimension(c, c.width, "width");
     const double height = dimension(c, c.height, "height");
     const double angle = c.angle;
+    if (c.orientation != ductsystem::ElbowOrientation::Horizontal &&
+        c.orientation != ductsystem::ElbowOrientation::Downward &&
+        c.orientation != ductsystem::ElbowOrientation::Upward)
+        throw GeometryConstructionError("Invalid elbow orientation");
     if (!std::isfinite(angle) || std::abs(angle) <= 5 * std::numbers::pi / 180 ||
         std::abs(angle) >= 175 * std::numbers::pi / 180) {
         throw GeometryConstructionError("Elbow angle magnitude must be strictly between 5 and 175 degrees");
+    }
+    if (c.orientation != ductsystem::ElbowOrientation::Horizontal &&
+        c.purpose == ductsystem::ElbowPurpose::Run) {
+        if (!c.elevation) throw GeometryConstructionError("Vertical run elbows require an elevation profile");
+        const double entry = c.elevation->inlet_pitch, exit = c.elevation->outlet_pitch;
+        if (std::abs(std::abs(exit-entry)-angle)>1e-10 ||
+            (c.orientation==ductsystem::ElbowOrientation::Upward && exit<=entry) ||
+            (c.orientation==ductsystem::ElbowOrientation::Downward && exit>=entry))
+            throw GeometryConstructionError("Elbow elevation profile does not match its bend");
+        const double sign = exit > entry ? 1 : -1;
+        const double radius = (config_.elbow_inside_radius_ratio + 0.5) * height;
+        const double projected = radius * (std::sin(exit) - std::sin(entry)) / sign;
+        const double low = std::min(-height * std::abs(std::sin(entry)) / 2,
+                                   projected - height * std::abs(std::sin(exit)) / 2);
+        const double high = std::max(height * std::abs(std::sin(entry)) / 2,
+                                    projected + height * std::abs(std::sin(exit)) / 2);
+        return place(c.id, {2, width, height, angle, entry, exit, 2}, context, [&] {
+            return GeometricRepresentation{c.id,
+                polygon({{low,-width/2},{high,-width/2},{high,width/2},{low,width/2}}),
+                {skeleton({0,0},{projected,0})}};
+        });
     }
     if (c.orientation == ductsystem::ElbowOrientation::Downward) {
         if (std::abs(angle - std::numbers::pi / 2) > 1e-10)
@@ -108,6 +144,7 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::build_elbow(
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_shoetakeoff(
     const ductsystem::RectangularShoeTakeoff& c, const PlacementContext& context) {
+    if (!c.plan_visible) return {c.id, {}, {}};
     const double width = dimension(c, c.width, "width");
     const double height = dimension(c, c.height, "height");
     const double length = dimension(c, c.takeoff_length, "takeoff_length");
@@ -130,6 +167,7 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::build_shoetak
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_reducer(
     const ductsystem::RectangularReducer& c, const PlacementContext& context) {
+    if (!c.plan_visible) return {c.id, {}, {}};
     const double inlet = dimension(c, c.inlet_width, "inlet_width");
     const double outlet = dimension(c, c.outlet_width, "outlet_width");
     const double inlet_height = dimension(c, c.inlet_height, "inlet_height");
@@ -144,6 +182,7 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::build_reducer
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_endcap(
     const ductsystem::RectangularEndcap& c, const PlacementContext& context) {
+    if (!c.plan_visible) return {c.id, {}, {}};
     const double width = dimension(c, c.width, "width");
     const double height = dimension(c, c.height, "height");
     return place(c.id, {5, width, height}, context, [&] {
