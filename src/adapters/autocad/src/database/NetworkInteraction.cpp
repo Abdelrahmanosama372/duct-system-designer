@@ -476,7 +476,8 @@ bool request(NetworkActions::Action action, HWND window) {
     if (::IsWindow(window))
         notificationWindow = window;
     session.busy = true;
-    session.message = action == NetworkActions::Action::RefreshLabels ||
+    session.message = action == NetworkActions::Action::RegisterNetwork ? L"Registering network..." :
+                              action == NetworkActions::Action::RefreshLabels ||
                               action == NetworkActions::Action::FinishPropertyApply
                           ? L"Refreshing visualization text..."
                           : L"Select the requested source entity in the drawing.";
@@ -613,6 +614,16 @@ void Autocad::Network::ExecutePendingAction() {
             NetworkSession::DeleteRegistered(*operation.deletion);
             session.busy = false;
             acedUpdateDisplay();
+            NetworkSession::Notify(true);
+            return;
+        }
+        if(operation.action==NetworkActions::Action::RegisterNetwork) {
+            if(!session.network || session.network->document_key!=document_key(*database,database->currentSpaceId()))
+                throw std::runtime_error("Activate the draft's source drawing and layout before registering");
+            // The command queue owns this operation now; recheck the analysis gate
+            // before committing the current draft in AutoCAD's command context.
+            session.busy=false;
+            NetworkSession::RegisterCurrent();
             NetworkSession::Notify(true);
             return;
         }
@@ -793,6 +804,11 @@ void Autocad::Network::ExecutePendingAction() {
         session.message = L"Could not update network visualization. Please try again.";
     }
     session.busy = false;
+    if(operation.action==NetworkActions::Action::RegisterNetwork) {
+        session.message=CString(L"Registration failed: ")+session.message;
+        session.analysisUi.explanation=session.message;
+        acutPrintf(L"\n%ls",session.message.GetString());
+    }
     // Saved metadata still completes its selection lifecycle if label drawing fails.
     if (operation.action == NetworkActions::Action::FinishPropertyApply &&
         operation.document == acDocManager->mdiActiveDocument())

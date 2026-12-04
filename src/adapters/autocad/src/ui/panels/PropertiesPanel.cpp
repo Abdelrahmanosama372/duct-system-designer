@@ -174,6 +174,7 @@ int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     return 0;
 }
 void SegmentPropertiesPage::LoadSelection() {
+    m_loading=true;
     const auto snapshot = PropertiesSession::Read();
     const bool active = snapshot && snapshot->selection.type == NetworkItemType::Segment;
     m_selection = active ? std::optional{snapshot->selection} : std::nullopt;
@@ -195,8 +196,10 @@ void SegmentPropertiesPage::LoadSelection() {
     }
     SetDlgItemText(PC_STATUS,
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
+    m_loading=false;
 }
 BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
+    if(m_loading)return ScrollPage::OnCommand(wp,lp);
     if(LOWORD(wp)==PC_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(PC_ELEVATION_ERROR)) {
         validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR,true);Relayout();
     }
@@ -312,6 +315,7 @@ int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     return 0;
 }
 void EquipmentPropertiesPage::LoadSelection() {
+    m_loading=true;
     const auto snapshot = PropertiesSession::Read();
     const auto type = m_damper ? NetworkItemType::Damper : NetworkItemType::AirTerminal;
     const bool active = snapshot && snapshot->selection.type == type;
@@ -348,8 +352,10 @@ void EquipmentPropertiesPage::LoadSelection() {
     }
     SetDlgItemText(EP_STATUS,
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
+    m_loading=false;
 }
 BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
+    if(m_loading)return ScrollPage::OnCommand(wp,lp);
     if(LOWORD(wp)==EP_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(EP_ELEVATION_ERROR)) {
         validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR,!m_damper);Relayout();
     }

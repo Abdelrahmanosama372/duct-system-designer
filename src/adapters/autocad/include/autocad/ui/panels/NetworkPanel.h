@@ -443,8 +443,10 @@ protected:
                     NetworkSession::UpdateForm(Read());
                     if(registering) {
                         if(Validate()) {
-                            NetworkSession::RegisterCurrent();
-                            LoadForm(NetworkSession::Current().form);RefreshNetworkCards();
+                            if(!NetworkActions::RequestRegistration(m_hWnd))
+                                throw std::runtime_error("Unable to start registration. Finish the current AutoCAD command and try again.");
+                            if(!NetworkSession::Current().network)LoadForm(NetworkSession::Current().form);
+                            RefreshNetworkCards();
                         }
                     } else if(Validate(&failedCheck))NetworkSession::AnalyzeCurrent();
                     else {
@@ -457,7 +459,12 @@ protected:
                         NetworkSession::Current().form.status=L"Needs analysis";
                         NetworkSession::Current().message=view.explanation;
                     }
-                } catch(const std::exception& error) { Status(CString(error.what())); }
+                } catch(const std::exception& error) {
+                    NetworkSession::Current().message=CString(error.what());
+                    if(registering)NetworkSession::Current().analysisUi.explanation=
+                        CString(L"Registration failed: ")+CString(error.what());
+                    Status(NetworkSession::Current().message);
+                }
                 UpdateSelectionState();return TRUE;
             }
             if(id==NC_ROOT || id==NC_TERMINAL || id==NC_TERMINAL_CLEAR || id==NC_DAMPER || id==NC_REFRESH)

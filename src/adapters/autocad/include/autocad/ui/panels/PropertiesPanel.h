@@ -29,6 +29,7 @@ enum PropertyControl : UINT {
 };
 class SegmentPropertiesPage : public ScrollPage {
     std::optional<PropertiesSession::Selection> m_selection;
+    bool m_loading=false;
 
   protected:
     int ExtraSectionGap(int gap) const override { return gap > 0 && gap <= 64 ? 12 - gap : 0; }
@@ -69,6 +70,7 @@ enum EquipmentPropertyControl : UINT {
 class EquipmentPropertiesPage : public ScrollPage {
     bool m_damper;
     std::optional<PropertiesSession::Selection> m_selection;
+    bool m_loading=false;
 
   protected:
     int ExtraSectionGap(int gap) const override { return gap > 0 && gap <= 64 ? 12 - gap : 0; }

@@ -645,6 +645,12 @@ public:
                     if(cycle==0)Capture(registration,L"network-analysis-passed-narrow.png",true);
                 }
                 registration.MoveWindow(0,0,540,700);registration.SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+                // The AutoCAD host queues registration instead of writing from a palette callback.
+                prototypeRequests.clear();NetworkActions::SetHandler(CapturePrototypeRequest);
+                registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
+                if(prototypeRequests!=std::vector<NetworkActions::Action>{NetworkActions::Action::RegisterNetwork} ||
+                   !NetworkSession::CanRegister() || NetworkSession::Drafts().size()!=3)++errors;
+                NetworkActions::SetHandler(nullptr);prototypeRequests.clear();
                 // Failed persistence keeps the exact analyzed draft available for retry.
                 NetworkActions::SetDrawingChangeHandler(FailNetworkCommit);
                 registration.SendDlgItemMessage(NC_ANALYZE,BM_CLICK);Pump();
@@ -821,7 +827,14 @@ public:
                     segment->GetDlgItemText(PC_FLOW,value);if(value!=L"120")++errors;
                     segment->GetDlgItemText(PC_STATUS,value);if(value.Find(L"DUCT-002")<0 || value.Find(L"2 selected")<0)++errors;
                     segment->SetDlgItemText(PC_ELEVATION,L"3200");
-                    segment->SetDlgItemText(PC_FLOW,L"600");segment->SendDlgItemMessage(PC_APPLY,BM_CLICK);Pump();
+                    segment->SetDlgItemText(PC_FLOW,L"600");
+                    // Duplicate pickfirst notifications must not discard pending edits.
+                    PropertiesSession::Select({"NET-QA",{"DUCT-002","DUCT-001","DUCT-002"},NetworkItemType::Segment});Pump();
+                    segment->GetDlgItemText(PC_FLOW,value);if(value!=L"600")++errors;
+                    segment->SendDlgItemMessage(PC_APPLY,BM_CLICK);Pump();
+                    // Completion and the pickfirst reactor can both report an empty selection.
+                    PropertiesSession::Clear();PropertiesSession::Clear();Pump();
+                    segment->GetDlgItemText(PC_STATUS,value);if(value.Find(L"Changes saved")<0)++errors;
                     for(const auto id:{"DUCT-001","DUCT-002"}) {
                         const auto values=read_network_item_metadata(batch,NetworkItemType::Segment,id);
                         if(values.at("flow")!="600" || values.at("width")!="300" || values.at("height")!="200" || values.at("elevation")!="3200" || values.at("elevation_reference")!="BOD")++errors;

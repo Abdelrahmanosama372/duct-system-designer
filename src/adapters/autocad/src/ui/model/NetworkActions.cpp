@@ -72,3 +72,10 @@ bool NetworkActions::RequestTerminalTypeRemoval(const std::wstring& name, HWND w
     NetworkSession::Current().message = L"Changing terminal selection requires AutoCAD.";
     return false;
 }
+
+// Native AutoCAD registration uses the same command queue as drawing mutations.
+// The standalone UI harness retains direct registration without an AutoCAD host.
+bool NetworkActions::RequestRegistration(HWND window) {
+    if(handler)return handler(Action::RegisterNetwork,window);
+    NetworkSession::RegisterCurrent();return true;
+}

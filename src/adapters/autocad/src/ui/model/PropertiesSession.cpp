@@ -25,10 +25,13 @@ void PropertiesSession::Select(Selection selection) {
         Clear();
         return;
     }
+    if(selected && selected->network_id==selection.network_id && selected->type==selection.type &&
+       selected->item_ids==selection.item_ids)return;
     selected = std::move(selection);
     notify();
 }
 void PropertiesSession::Clear() {
+    if(!selected)return;
     selected.reset();
     notify();
 }

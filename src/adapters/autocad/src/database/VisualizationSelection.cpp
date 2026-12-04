@@ -26,7 +26,7 @@ struct ImpliedSelection {
     ~ImpliedSelection() { Release(); }
 };
 class SelectionWindow final : public CWnd {
-    bool queued = false;
+    bool queued = false, completionQueued = false;
     AcApDocument* completionDocument = nullptr;
 
   public:
@@ -44,12 +44,14 @@ class SelectionWindow final : public CWnd {
         if(completionDocument==document)completionDocument=nullptr;
     }
     void ResumeCompletion() {
-        if (m_hWnd && completionDocument)
-            PostMessage(propertyApplyCompleted);
+        if (m_hWnd && completionDocument && !completionQueued) {
+            completionQueued=true;PostMessage(propertyApplyCompleted);
+        }
     }
 
   protected:
     afx_msg LRESULT OnPropertyApplyCompleted(WPARAM, LPARAM) {
+        completionQueued=false;
         auto* document = completionDocument;
         auto& session = NetworkSession::Current();
         if (!document || document != acDocManager->mdiActiveDocument() || session.busy) {
@@ -70,8 +72,16 @@ class SelectionWindow final : public CWnd {
         // pickfirst set is permitted. Temporarily allow the palette to release focus.
         session.busy = true;
         try {
-            if (acedSSSetFirst(nullptr, nullptr) != RTNORM)
-                acutPrintf(L"\nCould not clear the drawing selection after Apply.");
+            // Clearing an already empty pickfirst set can return an error. Verify
+            // the resulting selection before reporting a real failure.
+            ImpliedSelection before;
+            const bool hasSelection=before.Read();before.Release();
+            if(hasSelection && acedSSSetFirst(nullptr,nullptr)!=RTNORM) {
+                ImpliedSelection remaining;
+                Adesk::Int32 count=0;
+                if(remaining.Read() && acedSSLength(remaining.entities,&count)==RTNORM && count>0)
+                    acutPrintf(L"\nProperties applied, but the drawing selection could not be cleared.");
+            }
             PropertiesSession::Clear();
             auto* view = acedGetAcadDwgView();
             if (view && ::IsWindow(view->GetSafeHwnd()))
@@ -82,7 +92,6 @@ class SelectionWindow final : public CWnd {
             acutPrintf(L"\n%hs", error.what());
         }
         session.busy = false;
-        NetworkSession::Notify();
         return 0;
     }
     afx_msg LRESULT OnSelectionChanged(WPARAM, LPARAM) {
@@ -93,7 +102,7 @@ class SelectionWindow final : public CWnd {
             PropertiesSession::Clear();
             return 0;
         }
-        if (NetworkSession::Current().busy)
+        if (NetworkSession::Current().busy || completionDocument)
             return 0;
         try {
             ImpliedSelection selection;
