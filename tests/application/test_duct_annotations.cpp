@@ -99,8 +99,8 @@ TEST_F(DuctAnnotationsTest, AnnotatesOnlyDuctsAndUsesTrimmedMidpoints) {
     ASSERT_EQ(result.annotations.size(), 2);
     EXPECT_EQ(result.annotations[0].item_id, "DUCT-001");
     expect_xy(result.annotations[0].anchor, 1800, 225);
-    // Child begins after the reducer at 3900 and ends before its downward elbow at 6625.
-    expect_xy(result.annotations[1].anchor, (3900 + 6625) / 2., 175);
+    // The 375 mm elbow is centered at 7000, so the child ends at 7000 - 187.5.
+    expect_xy(result.annotations[1].anchor, (3900 + 6812.5) / 2., 175);
 }
 TEST_F(DuctAnnotationsTest, RegenerationRetainsSettingsAndRebuildsAnnotations) {
     generate(network());

@@ -156,24 +156,57 @@ TEST_F(NetworkGenerationTest, RejectsSkewBranchJunction) {
     EXPECT_THROW((void)application.prepare_network_generation(value.id, fittings),
                  std::invalid_argument);
 }
-TEST_F(NetworkGenerationTest, EndTerminalGetsDownwardElbowWithRadiusBasedOnHeight) {
-    auto value = network({path("a", {{0, 0}, {0, 4000}})});
-    value.air_terminal_blocks_infos.push_back(
-        {"AT-001",
-         block("t", L"Terminal", {0, 4000, 999}),
-         {{"width", "200"}, {"height", "100"}, {"flow", "1000"}}});
-    const auto result = generate(value);
+class TerminalElbowPlacementTest : public NetworkGenerationTest,
+    public ::testing::WithParamInterface<std::tuple<double, double, double, bool>> {};
+
+TEST_P(TerminalElbowPlacementTest, CentersRectangleOnInsertionAndJoinsDuctAtUpstreamEdge) {
+    const auto [angle, radius_ratio, half_length, reversed] = GetParam();
+    const double dx = std::cos(angle), dy = std::sin(angle);
+    const geometry::Point start{100, 200, -300};
+    const geometry::Point insertion{start.x + 4000 * dx, start.y + 4000 * dy, 999};
+    auto source = path("a", reversed ? std::vector<geometry::Point>{insertion, start}
+                                     : std::vector<geometry::Point>{start, insertion});
+    auto value = network({source});
+    auto terminal = block("t", L"Terminal", insertion);
+    // The block's bounding-box center must not determine elbow placement.
+    terminal.bounds = {{insertion.x - 20, insertion.y - 10},
+                       {insertion.x + 100, insertion.y + 50}};
+    value.air_terminal_blocks_infos.push_back({"AT-001", terminal,
+        {{"width", "200"}, {"height", "100"}, {"flow", "1000"}}});
+    application.register_network(value);
+    const auto result = application.prepare_network_generation(value.id, {150, 300, radius_ratio});
     const auto elbows = components<RectangularElbow>(result);
     ASSERT_EQ(elbows.size(), 1);
     EXPECT_EQ(elbows[0]->orientation, ElbowOrientation::Downward);
     const auto &rectangle = result.geometry.at(elbows[0]->id);
     ASSERT_EQ(rectangle.primitives.size(), 4);
-    const auto &line = std::get<geometry::Line>(rectangle.primitives[0]);
-    expect_xy(line.start, 200, 3500);
-    expect_xy(line.end, 200, 4000);
-    EXPECT_EQ(components<RectangularDuct>(result)[0]->length, 3500);
+    const auto &first = std::get<geometry::Line>(rectangle.primitives[0]);
+    const auto &opposite = std::get<geometry::Line>(rectangle.primitives[2]);
+    expect_xy(first.start, insertion.x - half_length * dx + 200 * dy,
+                          insertion.y - half_length * dy - 200 * dx);
+    expect_xy(first.end, insertion.x + half_length * dx + 200 * dy,
+                        insertion.y + half_length * dy - 200 * dx);
+    expect_xy(opposite.start, insertion.x + half_length * dx - 200 * dy,
+                             insertion.y + half_length * dy + 200 * dx);
+    expect_xy(opposite.end, insertion.x - half_length * dx - 200 * dy,
+                           insertion.y - half_length * dy + 200 * dx);
+    const auto *duct = components<RectangularDuct>(result)[0];
+    ASSERT_TRUE(duct->length);
+    EXPECT_NEAR(*duct->length, 4000 - half_length, 1e-7);
+    const auto &duct_axis = result.geometry.at(duct->id).layout_skeleton.at(0);
+    const auto &elbow_axis = rectangle.layout_skeleton.at(0);
+    expect_xy(duct_axis.end, elbow_axis.start.x, elbow_axis.start.y);
+    expect_xy(elbow_axis.start, insertion.x - half_length * dx, insertion.y - half_length * dy);
+    expect_xy(elbow_axis.end, insertion.x + half_length * dx, insertion.y + half_length * dy);
     EXPECT_TRUE(result.item_components.contains("AT-001"));
 }
+INSTANTIATE_TEST_SUITE_P(BranchDirectionsAndRadii, TerminalElbowPlacementTest,
+    ::testing::Values(std::tuple{0., 1., 200., false},
+                      std::tuple{std::numbers::pi / 2, 1.5, 250., false},
+                      std::tuple{std::numbers::pi, 2., 300., false},
+                      std::tuple{-std::numbers::pi / 2, 1.5, 250., false},
+                      std::tuple{std::atan2(4., 3.), 1.5, 250., true},
+                      std::tuple{-std::atan2(4., 3.), 2., 300., true}));
 TEST_F(NetworkGenerationTest, InlineEquipmentIsRetainedWithoutCreatingTerminalElbow) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {7000, 0}})});
     value.air_terminal_blocks_infos.push_back({"AT-001", block("t", L"Terminal", {3000, 0}), {}});
