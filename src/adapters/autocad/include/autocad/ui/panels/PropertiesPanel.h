@@ -19,7 +19,12 @@ enum PropertyControl : UINT {
     PC_APPLY,
     PC_STATUS,
     PC_SELECTION_SECTION,
-    PC_DATA_SECTION
+    PC_DATA_SECTION,
+    PC_ELEVATION_LABEL,
+    PC_ELEVATION,
+    PC_ELEVATION_HINT,
+    PC_REFERENCE_LABEL,
+    PC_REFERENCE
 };
 class SegmentPropertiesPage : public ScrollPage {
     std::optional<PropertiesSession::Selection> m_selection;
@@ -54,7 +59,10 @@ enum EquipmentPropertyControl : UINT {
     EP_STATUS,
     EP_SUBTITLE,
     EP_SELECTION_SECTION,
-    EP_DATA_SECTION
+    EP_DATA_SECTION,
+    EP_ELEVATION_LABEL,
+    EP_ELEVATION,
+    EP_ELEVATION_HINT
 };
 class EquipmentPropertiesPage : public ScrollPage {
     bool m_damper;
