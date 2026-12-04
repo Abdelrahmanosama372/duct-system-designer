@@ -83,22 +83,24 @@ constexpr const wchar_t* terminalElevationHint=L"Neck elevation above the buildi
 constexpr const wchar_t* damperElevationHint=L"Center elevation above the building level.";
 // Preview values live only in their existing edit/combo HWNDs. Do not include them
 // in PropertiesSession metadata, drawing requests, calculations or persistence.
-bool validate_elevation(CWnd& page,UINT field,UINT hint,LPCTSTR description) {
+bool validate_elevation(CWnd& page,UINT field,UINT error) {
     const CString value=text(page,field);wchar_t* end=nullptr;
     const double elevation=std::wcstod(value.GetString(),&end);
     // Blank is optional so the existing Apply workflow remains available.
     const bool valid=value.IsEmpty() || (end!=value.GetString() && *end==L'\0' &&
         std::isfinite(elevation) && elevation>0);
-    page.SetDlgItemText(hint,valid?description:L"Enter an elevation greater than 0 mm.");
-    UiStyle::TextColor(*page.GetDlgItem(hint),valid?UiStyle::Colors(page.m_hWnd).muted:UiStyle::Colors(page.m_hWnd).danger);
-    page.GetDlgItem(hint)->Invalidate(FALSE);return valid;
+    page.SetDlgItemText(error,valid?L"":L"Enter an elevation greater than 0 mm.");
+    page.GetDlgItem(error)->ShowWindow(valid?SW_HIDE:SW_SHOW);
+    page.GetDlgItem(error)->Invalidate(FALSE);return valid;
 }
 constexpr const wchar_t* emptySelection =
     L"Select current visualization boundaries or hatches of one type in the drawing.";
 } // namespace
 
 void SegmentPropertiesPage::LayoutContent() {
-    Sections({{124, 352}, {364, 884}});
+    const int errorGap=GetDlgItem(PC_ELEVATION_ERROR) &&
+        (GetDlgItem(PC_ELEVATION_ERROR)->GetStyle()&WS_VISIBLE)?28:0;
+    Sections({{124, 352}, {364, 884+errorGap}});
     const int width = PageWidth(), margin = 28, full = width - 56;
     Place(PC_TITLE, margin, 20, full, 44);
     Place(PC_SUBTITLE, margin, 76, full, 42);
@@ -115,13 +117,15 @@ void SegmentPropertiesPage::LayoutContent() {
     Place(PC_HEIGHT_LABEL, margin, 598, full, 24);
     Place(PC_HEIGHT, margin, 630, full, 240);
     Place(PC_ELEVATION_LABEL,margin,686,full,24);
-    Place(PC_ELEVATION,margin,718,full,36);
-    Place(PC_ELEVATION_HINT,margin,762,full,24);
-    Place(PC_REFERENCE_LABEL,margin,802,full,24);
-    Place(PC_REFERENCE,margin,834,full,240);
+    Place(PC_ELEVATION_HINT,margin,714,full,24);
+    Place(PC_ELEVATION,margin,746,full,36);
+    Place(PC_ELEVATION_ERROR,margin,790,full,24);
+    Place(PC_REFERENCE_LABEL,margin,802+errorGap,full,24);
+    Place(PC_REFERENCE,margin,834+errorGap,full,240);
     const int buttonWidth = min(240, full);
-    Place(PC_APPLY, (width - buttonWidth) / 2, 912, buttonWidth, 40);
-    Place(PC_STATUS, margin, 974, full, 60);
+    Place(PC_APPLY, (width - buttonWidth) / 2, 912+errorGap, buttonWidth, 40);
+    Place(PC_STATUS, margin, 974+errorGap, full, 60);
+    m_contentHeight=1060+errorGap;
 }
 int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
@@ -153,6 +157,8 @@ int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     elevation.SetLimitText(16);elevation.SetPlaceholder(L"Enter elevation");
     Label(segmentElevationHint,PC_ELEVATION_HINT);
     UiStyle::TextColor(*GetDlgItem(PC_ELEVATION_HINT),UiStyle::Colors(m_hWnd).muted);
+    Label(L"",PC_ELEVATION_ERROR).ShowWindow(SW_HIDE);
+    UiStyle::TextColor(*GetDlgItem(PC_ELEVATION_ERROR),UiStyle::Colors(m_hWnd).danger);
     Label(L"Elevation reference",PC_REFERENCE_LABEL);
     auto& reference=Control<CComboBox>(L"",CBS_DROPDOWNLIST|WS_VSCROLL,PC_REFERENCE);
     reference.AddString(L"BOD - Bottom of duct");reference.AddString(L"COD - Center of duct");reference.SetCurSel(0);
@@ -181,12 +187,14 @@ void SegmentPropertiesPage::LoadSelection() {
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
 }
 BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
-    if(LOWORD(wp)==PC_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(PC_ELEVATION_HINT))
-        validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_HINT,segmentElevationHint);
+    if(LOWORD(wp)==PC_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(PC_ELEVATION_ERROR)) {
+        validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR);Relayout();
+    }
     if (LOWORD(wp) == PC_APPLY && HIWORD(wp) == BN_CLICKED) {
         if (!m_selection)
             return TRUE;
-        if(!validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_HINT,segmentElevationHint)) {
+        if(!validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR)) {
+            Relayout();
             GetDlgItem(PC_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(PC_ELEVATION));return TRUE;
         }
         try {
@@ -203,7 +211,9 @@ BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
 }
 
 void EquipmentPropertiesPage::LayoutContent() {
-    Sections({{124, 352}, {364, m_damper ? 884 : 796}});
+    const int errorGap=GetDlgItem(EP_ELEVATION_ERROR) &&
+        (GetDlgItem(EP_ELEVATION_ERROR)->GetStyle()&WS_VISIBLE)?28:0;
+    Sections({{124, 352}, {364, (m_damper ? 884 : 796)+errorGap}});
     const int width = PageWidth(), margin = 28, full = width - 56;
     Place(EP_TITLE, margin, 20, full, 44);
     Place(EP_SUBTITLE, margin, 76, full, 42);
@@ -222,11 +232,13 @@ void EquipmentPropertiesPage::LayoutContent() {
     }
     const int elevationY=m_damper?774:686;
     Place(EP_ELEVATION_LABEL,margin,elevationY,full,24);
-    Place(EP_ELEVATION,margin,elevationY+32,full,36);
-    Place(EP_ELEVATION_HINT,margin,elevationY+76,full,24);
-    const int buttonWidth = min(240, full), buttonY = m_damper ? 912 : 824;
+    Place(EP_ELEVATION_HINT,margin,elevationY+28,full,24);
+    Place(EP_ELEVATION,margin,elevationY+60,full,36);
+    Place(EP_ELEVATION_ERROR,margin,elevationY+104,full,24);
+    const int buttonWidth = min(240, full), buttonY = (m_damper ? 912 : 824)+errorGap;
     Place(EP_APPLY, (width - buttonWidth) / 2, buttonY, buttonWidth, 40);
     Place(EP_STATUS, margin, buttonY + 62, full, 60);
+    m_contentHeight=(m_damper?1060:972)+errorGap;
 }
 int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
@@ -275,6 +287,8 @@ int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     elevation.SetLimitText(16);elevation.SetPlaceholder(L"Enter elevation");
     Label(m_damper?damperElevationHint:terminalElevationHint,EP_ELEVATION_HINT);
     UiStyle::TextColor(*GetDlgItem(EP_ELEVATION_HINT),UiStyle::Colors(m_hWnd).muted);
+    Label(L"",EP_ELEVATION_ERROR).ShowWindow(SW_HIDE);
+    UiStyle::TextColor(*GetDlgItem(EP_ELEVATION_ERROR),UiStyle::Colors(m_hWnd).danger);
     Control<CButton>(L"Apply Changes", BS_PUSHBUTTON, EP_APPLY);
     static_cast<UiButton*>(GetDlgItem(EP_APPLY))->SetPrimary(true);
     Label(emptySelection, EP_STATUS);
@@ -318,12 +332,14 @@ void EquipmentPropertiesPage::LoadSelection() {
                    active ? selection_note(snapshot->selection) : CString(emptySelection));
 }
 BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
-    if(LOWORD(wp)==EP_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(EP_ELEVATION_HINT))
-        validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_HINT,m_damper?damperElevationHint:terminalElevationHint);
+    if(LOWORD(wp)==EP_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(EP_ELEVATION_ERROR)) {
+        validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR);Relayout();
+    }
     if (LOWORD(wp) == EP_APPLY && HIWORD(wp) == BN_CLICKED) {
         if (!m_selection)
             return TRUE;
-        if(!validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_HINT,m_damper?damperElevationHint:terminalElevationHint)) {
+        if(!validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR)) {
+            Relayout();
             GetDlgItem(EP_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(EP_ELEVATION));return TRUE;
         }
         try {
