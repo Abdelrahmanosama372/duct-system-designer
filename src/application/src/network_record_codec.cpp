@@ -226,6 +226,7 @@ struct ComponentRecord {
         outlet_height;
     std::optional<int> reference, branch;
     double angle = 0;
+    double outlet_rotation = 0;
     ElbowOrientation orientation{};
     TakeoffSide side{};
     std::optional<ElevationProfile> elevation;
@@ -282,6 +283,7 @@ SystemRecord capture(const DuctSystem &system) {
             r.branch = shoe->branch_duct_id;
             r.takeoff_orientation = shoe->orientation;
         } else if (const auto *reducer = dynamic_cast<const RectangularReducer *>(&component)) {
+            r.outlet_rotation = reducer->outlet_rotation;
             r.kind = 3;
             r.length = reducer->length;
             r.inlet_width = reducer->inlet_width;
@@ -333,6 +335,8 @@ std::shared_ptr<const DuctSystem> restore(const SystemRecord &record) {
         }
         auto& rectangle = dynamic_cast<RectangularSheetMetalComponent&>(*component);
         rectangle.elevation = r.elevation;
+        if (auto *reducer = dynamic_cast<RectangularReducer *>(component.get()))
+            reducer->outlet_rotation = r.outlet_rotation;
         rectangle.plan_visible = r.plan_visible;
         if (auto* elbow = dynamic_cast<RectangularElbow*>(component.get())) {
             if (r.purpose != ElbowPurpose::Run && r.purpose != ElbowPurpose::Terminal)
@@ -427,7 +431,8 @@ template <class A, class T> void fields(A &a, T &x) {
     else if constexpr (std::is_same_v<U, ComponentRecord>)
         a(x.kind, x.id, x.flow, x.pressure, x.material, x.parent, x.width, x.height, x.length,
           x.inlet_width, x.inlet_height, x.outlet_width, x.outlet_height, x.reference, x.branch,
-          x.angle, x.orientation, x.side, x.elevation, x.plan_visible, x.purpose, x.takeoff_orientation);
+          x.angle, x.orientation, x.side, x.elevation, x.plan_visible, x.purpose,
+          x.takeoff_orientation, x.outlet_rotation);
     else if constexpr (std::is_same_v<U, ElevationProfile>) {
         a(x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch);
         if constexpr (A::reading) x = ElevationProfile{x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch};
@@ -450,11 +455,37 @@ template <class A, class T> void fields(A &a, T &x) {
             x = restore(r);
     } else if constexpr (std::is_same_v<U, NetworkGenerationResult>)
         a(x.network_id, x.source_revision, x.system, x.topology, x.geometry, x.item_components,
-          x.geometry_revision, x.annotations);
-    else if constexpr (std::is_same_v<U, RegisteredNetwork>)
+          x.geometry_revision, x.annotations, x.model_revision);
+    else if constexpr (std::is_same_v<U, RegisteredNetwork>) {
         a(x.network, x.generation, x.revision, x.geometry_revision, x.annotation_settings,
-          x.geometry_settings);
-    else if constexpr (std::is_same_v<U, GeometryOutputSettings>)
+          x.geometry_settings, x.model, x.model_revision);
+        if constexpr (A::reading) {
+            if (x.generation && x.generation->system && x.model &&
+                x.generation->model_revision == x.model_revision &&
+                x.model->matches_fittings(x.generation->system->config().fittings)) {
+                x.generation->model = x.model;
+                x.generation->system = x.model->system;
+            }
+        }
+    } else if constexpr (std::is_same_v<U, geometry::Vector3D>)
+        a(x.x, x.y, x.z);
+    else if constexpr (std::is_same_v<U, geometry::ComponentPlacement3D>)
+        a(x.origin, x.longitudinal_axis, x.width_axis, x.height_axis);
+    else if constexpr (std::is_same_v<U, NetworkModel>)
+        a(x.system, x.topology, x.plan_geometry, x.item_components, x.placements);
+    else if constexpr (std::is_same_v<U, std::shared_ptr<const NetworkModel>>) {
+        bool present = static_cast<bool>(x);
+        a(present);
+        if (present) {
+            if constexpr (A::reading) {
+                auto model = std::make_shared<NetworkModel>();
+                a(*model);
+                x = std::move(model);
+            } else
+                a(*x);
+        } else if constexpr (A::reading)
+            x.reset();
+    } else if constexpr (std::is_same_v<U, GeometryOutputSettings>)
         a(x.centerlines, x.duct_layer, x.centerline_layer, x.takeoff_length_mm, x.reducer_length_mm,
           x.elbow_inside_radius_ratio);
     else if constexpr (std::is_same_v<U, LayerDefinition>)

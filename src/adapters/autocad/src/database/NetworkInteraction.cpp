@@ -1,25 +1,26 @@
-#include "autocad/ui/platform/ObjectArx.h"
 #include "autocad/database/NetworkInteraction.h"
-#include "autocad/database/DrawingPersistence.h"
 #include "PersistenceDatabase.h"
-#include "autocad/database/PersistentDrawingEntities.h"
-#include "autocad/database/GeneratedGeometry.h"
-#include "autocad/database/VisualizationSelection.h"
 #include "acdocman.h"
 #include "acstring.h"
+#include "autocad/database/DrawingPersistence.h"
+#include "autocad/database/Generated3DGeometry.h"
+#include "autocad/database/GeneratedGeometry.h"
+#include "autocad/database/PersistentDrawingEntities.h"
+#include "autocad/database/VisualizationSelection.h"
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/PropertiesSession.h"
+#include "autocad/ui/platform/ObjectArx.h"
 #include "dbapserv.h"
 #include "dbcolor.h"
 #include "dbdynblk.h"
 #include "dbents.h"
 #include "dbhatch.h"
-#include "dbpl.h"
-#include "dbtrans.h"
 #include "dbmtext.h"
+#include "dbpl.h"
 #include "dbsymtb.h"
+#include "dbtrans.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -42,6 +43,7 @@ struct Pending {
     std::optional<NetworkActions::VisibilityRequest> visibility;
     std::optional<std::string> deletion;
     std::optional<std::wstring> terminal_type;
+    std::optional<NetworkActions::Geometry3DRequest> model3d;
 };
 std::optional<Pending> pending;
 struct DisplayedNetwork {
@@ -538,6 +540,13 @@ bool request_annotations(const NetworkActions::AnnotationRequest& annotations, H
     NetworkSession::Current().message = annotations.remove ? L"Removing annotations..." : L"Generating duct annotations...";
     return true;
 }
+bool request_3d(const NetworkActions::Geometry3DRequest &model, HWND window) {
+    if (!request(NetworkActions::Action::Generate3DGeometry, window))
+        return false;
+    pending->model3d = model;
+    NetworkSession::Current().message = L"Preparing 3D export...";
+    return true;
+}
 bool request_geometry(const NetworkActions::GeometryRequest& geometry, HWND window) {
     if (!request(geometry.remove ? NetworkActions::Action::RemoveGeometry
                                 : NetworkActions::Action::GenerateGeometry, window)) return false;
@@ -575,6 +584,7 @@ void Autocad::Network::Initialize() {
     acDocManager->addReactor(&documentReactor);
     NetworkActions::SetHandler(request);
     NetworkActions::SetGeometryHandler(request_geometry);
+    NetworkActions::SetGeometry3DHandler(request_3d);
     NetworkActions::SetVisibilityHandler(request_visibility);
     NetworkActions::SetLayerProvider(drawing_layers);
     NetworkActions::SetTextStyleProvider(drawing_text_styles);
@@ -586,6 +596,7 @@ void Autocad::Network::Shutdown() {
     Autocad::VisualizationSelection::Shutdown();
     NetworkActions::SetHandler(nullptr);
     NetworkActions::SetGeometryHandler(nullptr);
+    NetworkActions::SetGeometry3DHandler(nullptr);
     NetworkActions::SetVisibilityHandler(nullptr);
     NetworkActions::SetLayerProvider(nullptr);
     NetworkActions::SetTextStyleProvider(nullptr);
@@ -610,6 +621,17 @@ void Autocad::Network::ExecutePendingAction() {
         if (!document || document != operation.document)
             throw std::runtime_error("The active drawing changed; repeat the selection");
         auto* database = document->database();
+        if (operation.model3d) {
+            auto &application = DuctUi::Application();
+            for (const auto &id : operation.model3d->network_ids)
+                Autocad::Persistence::RequireConsistentSources(id);
+            auto model = application.prepare_3d_export(operation.model3d->network_ids,
+                                                       operation.model3d->content);
+            // No session references may be used after switching the active drawing.
+            session.busy = false;
+            Autocad::Generated3DGeometry::Export(model, notificationWindow);
+            return;
+        }
         if (operation.deletion) {
             NetworkSession::DeleteRegistered(*operation.deletion);
             session.busy = false;
@@ -804,6 +826,11 @@ void Autocad::Network::ExecutePendingAction() {
         session.message = L"Could not update network visualization. Please try again.";
     }
     session.busy = false;
+    if (operation.model3d && ::IsWindow(notificationWindow)) {
+        NetworkActions::Geometry3DCompletion completion{false, session.message};
+        ::SendMessage(notificationWindow, NetworkActions::Export3DCompletedMessage, 0,
+                      reinterpret_cast<LPARAM>(&completion));
+    }
     if(operation.action==NetworkActions::Action::RegisterNetwork) {
         session.message=CString(L"Registration failed: ")+session.message;
         session.analysisUi.explanation=session.message;

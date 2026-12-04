@@ -1,4 +1,5 @@
 #include "application/application.hpp"
+#include "application/network_model_builder.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <stdexcept>
@@ -37,13 +38,23 @@ void DsdApplication::register_network(DuctNetwork network) {
     for (const auto &[id, saved] : registered_networks_)
         if (id != network.id && name_key(saved.network.name) == key)
             throw std::invalid_argument("That network name is already registered");
+    const auto settings =
+        existing != registered_networks_.end() && existing->second.geometry_settings
+            ? *existing->second.geometry_settings
+            : GeometryOutputSettings{};
+    auto model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
+        network, {settings.takeoff_length_mm, settings.reducer_length_mm,
+                  settings.elbow_inside_radius_ratio}));
     if (existing == registered_networks_.end()) {
         const auto id = network.id;
-        registered_networks_.emplace(id, RegisteredNetwork{std::move(network), std::nullopt});
+        RegisteredNetwork record{std::move(network), std::nullopt};
+        record.model = std::move(model);
+        registered_networks_.emplace(id, std::move(record));
     } else {
         using std::swap;
         swap(existing->second.network, network);
         existing->second.generation.reset();
+        existing->second.model = std::move(model);
         existing->second.missing_source_handles.clear();
         ++existing->second.revision;
     }
@@ -67,8 +78,13 @@ DsdApplication::prepare_network_generation(const std::string &id,
     const auto &record = registered_network_record(id);
     if (!record.consistent())
         throw std::invalid_argument("Network has missing source entities");
-    auto result = network_geometry_generator_.generate(record.network, fittings);
+    auto model = record.model;
+    if (!model || !model->matches_fittings(fittings))
+        model = std::make_shared<const NetworkModel>(
+            NetworkModelBuilder{}.build(record.network, fittings));
+    auto result = network_geometry_generator_.project(id, std::move(model));
     result.source_revision = record.revision;
+    result.model_revision = record.model_revision;
     result.geometry_revision = record.geometry_revision + 1;
     if (record.annotation_settings)
         result.annotations = duct_annotation_factory_.create(result, *record.annotation_settings);
@@ -78,10 +94,19 @@ void DsdApplication::commit_network_generation(NetworkGenerationResult result) {
     const auto &record = registered_network_record(result.network_id);
     if (result.source_revision != record.revision)
         throw std::invalid_argument("Network changed after geometry preparation; regenerate it");
-    if (!result.system || result.geometry.empty())
+    if (result.model_revision != record.model_revision)
+        throw std::invalid_argument(
+            "Model settings changed after geometry preparation; regenerate it");
+    if (!result.model || result.model->system != result.system || !result.system ||
+        result.geometry.empty())
         throw std::invalid_argument("Cannot publish an incomplete generation result");
     if (result.geometry_revision != record.geometry_revision + 1)
         throw std::invalid_argument("Geometry changed after preparation; regenerate it");
+    auto &saved = registered_networks_.at(result.network_id);
+    if (saved.model != result.model)
+        ++saved.model_revision;
+    result.model_revision = saved.model_revision;
+    saved.model = result.model;
     registered_networks_.at(result.network_id).geometry_revision = result.geometry_revision;
     registered_networks_.at(result.network_id).generation = std::move(result);
 }
@@ -132,7 +157,18 @@ void DsdApplication::set_geometry_output_settings(const std::string &id,
                                                   GeometryOutputSettings settings) {
     (void)registered_network_record(id);
     settings.validate();
-    registered_networks_.at(id).geometry_settings = std::move(settings);
+    auto &record = registered_networks_.at(id);
+    if (!record.model ||
+        !record.model->matches_fittings({settings.takeoff_length_mm, settings.reducer_length_mm,
+                                         settings.elbow_inside_radius_ratio})) {
+        auto replacement = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
+            record.network, {settings.takeoff_length_mm, settings.reducer_length_mm,
+                             settings.elbow_inside_radius_ratio}));
+        record.model = std::move(replacement);
+        ++record.model_revision;
+        // Existing 2D output remains a snapshot until explicitly regenerated.
+    }
+    record.geometry_settings = std::move(settings);
 }
 void DsdApplication::update_source_consistency(const std::string &id,
                                                std::vector<std::string> missing_handles) {

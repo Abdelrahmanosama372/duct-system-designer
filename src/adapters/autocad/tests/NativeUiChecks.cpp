@@ -37,6 +37,10 @@ void AddRegistrationInputs(dsd::application::DuctNetwork& network) {
         terminal.metadata.try_emplace("height","150");
     }
 }
+std::optional<NetworkActions::Geometry3DRequest> geometry3dRequest;
+bool CaptureGeometry3D(const NetworkActions::Geometry3DRequest& request,HWND) {
+    geometry3dRequest=request;return true;
+}
 std::vector<NetworkActions::Action> prototypeRequests;
 std::optional<std::wstring> terminalTypeRemoval;
 bool CaptureTerminalTypeRemoval(const std::wstring& name,HWND) {
@@ -911,35 +915,46 @@ public:
                         const auto draftCount=NetworkSession::Drafts().size();
                         change(1);
                         if(model->IsDlgButtonChecked(D3_ALL_SYSTEMS)!=BST_CHECKED || shown(D3_NETWORK) || shown(D3_NETWORK_LABEL))++errors;
-                        const UINT parts[]={D3_DUCTS,D3_FITTINGS,D3_TERMINALS,D3_DAMPERS};
+                        const UINT parts[]={D3_DUCTS,D3_FITTINGS,D3_TERMINALS};
                         for(UINT id:parts)if(model->IsDlgButtonChecked(id)!=BST_CHECKED)++errors;
-                        auto* mockNetworks=static_cast<CComboBox*>(model->GetDlgItem(D3_NETWORK));
-                        if(mockNetworks->GetCount()!=3 ||
+                        if(model->GetDlgItem(D3_DAMPERS)->IsWindowEnabled() || model->IsDlgButtonChecked(D3_DAMPERS)==BST_CHECKED)++errors;
+                        auto* actualNetworks=static_cast<CComboBox*>(model->GetDlgItem(D3_NETWORK));
+                        std::vector<std::string> eligible;
+                        for(const auto& [id,record]:DuctUi::Application().registered_networks())if(record.consistent())eligible.push_back(id);
+                        if(actualNetworks->GetCount()!=static_cast<int>(eligible.size()) ||
                             static_cast<UiButton*>(model->GetDlgItem(D3_GENERATE))->Role()!=UiStyle::ButtonRole::Generation)++errors;
+                        NetworkActions::SetGeometry3DHandler(CaptureGeometry3D);
                         Capture(content,L"drawing-3d-all.png");
                         CRect contentBefore;model->GetDlgItem(D3_CONTENT_SECTION)->GetWindowRect(&contentBefore);
                         press(D3_INDIVIDUAL);
                         CRect contentAfter;model->GetDlgItem(D3_CONTENT_SECTION)->GetWindowRect(&contentAfter);
-                        if(!shown(D3_NETWORK) || !shown(D3_NETWORK_LABEL) ||
-                            model->IsDlgButtonChecked(D3_ALL_SYSTEMS)!=BST_UNCHECKED || contentAfter.top<=contentBefore.top)++errors;
-                        mockNetworks->SetCurSel(1);
-                        model->SendMessage(WM_COMMAND,MAKEWPARAM(D3_NETWORK,CBN_SELCHANGE),reinterpret_cast<LPARAM>(mockNetworks->m_hWnd));
+                        if(!shown(D3_NETWORK) || !shown(D3_NETWORK_LABEL) || contentAfter.top<=contentBefore.top)++errors;
+                        const int chosen=eligible.size()>1?1:0;
+                        actualNetworks->SetCurSel(eligible.empty()?-1:chosen);
+                        model->SendMessage(WM_COMMAND,MAKEWPARAM(D3_NETWORK,CBN_SELCHANGE),reinterpret_cast<LPARAM>(actualNetworks->m_hWnd));
                         Capture(content,L"drawing-3d-individual.png");
-                        press(D3_ALL_SYSTEMS);
-                        if(shown(D3_NETWORK) || shown(D3_NETWORK_LABEL) || mockNetworks->GetCurSel()!=1)++errors;
-                        press(D3_GENERATE);model->GetDlgItemText(D3_STATUS_DETAIL,value);
-                        if(value.Find(L"3 systems")<0 || value.Find(L"UI preview")<0)++errors;
-                        press(D3_INDIVIDUAL);press(D3_GENERATE);model->GetDlgItemText(D3_STATUS_DETAIL,value);
-                        if(value.Find(L"Return Network 01")<0)++errors;
+                        const auto completed=[&] {
+                            NetworkActions::Geometry3DCompletion result{true,L"3D test export complete"};
+                            model->SendMessage(NetworkActions::Export3DCompletedMessage,0,reinterpret_cast<LPARAM>(&result));Pump();
+                        };
+                        press(D3_ALL_SYSTEMS);geometry3dRequest.reset();press(D3_GENERATE);
+                        if(!eligible.empty()) {
+                            if(!geometry3dRequest || geometry3dRequest->network_ids!=eligible)++errors;
+                            completed();press(D3_INDIVIDUAL);geometry3dRequest.reset();press(D3_GENERATE);
+                            if(!geometry3dRequest || geometry3dRequest->network_ids!=std::vector<std::string>{eligible[chosen]})++errors;
+                            completed();
+                        } else if(geometry3dRequest || model->GetDlgItem(D3_GENERATE)->IsWindowEnabled())++errors;
                         for(UINT id:parts)press(id);
                         if(model->GetDlgItem(D3_GENERATE)->IsWindowEnabled())++errors;
-                        model->SendMessage(WM_COMMAND,MAKEWPARAM(D3_GENERATE,BN_CLICKED),0);
-                        model->GetDlgItemText(D3_STATUS_DETAIL,value);if(value.Find(L"at least one")<0)++errors;
-                        press(D3_DUCTS);press(D3_GENERATE);
-                        model->GetDlgItemText(D3_STATUS_DETAIL,value);
-                        if(value.Find(L"Ducts")<0 || value.Find(L"Fittings")>=0 || value.Find(L"Dampers")>=0)++errors;
+                        press(D3_GENERATE);model->GetDlgItemText(D3_STATUS_DETAIL,value);
+                        if(!eligible.empty() && value.Find(L"at least one")<0)++errors;
+                        press(D3_DUCTS);geometry3dRequest.reset();press(D3_GENERATE);
+                        if(!eligible.empty()) {
+                            if(!geometry3dRequest || !geometry3dRequest->content.ducts || geometry3dRequest->content.fittings || geometry3dRequest->content.air_terminals)++errors;
+                            completed();
+                        }
                         change(0);change(2);change(1);
-                        if(mockNetworks->GetCurSel()!=1 || model->IsDlgButtonChecked(D3_DUCTS)!=BST_CHECKED ||
+                        if(model->IsDlgButtonChecked(D3_DUCTS)!=BST_CHECKED ||
                             model->IsDlgButtonChecked(D3_FITTINGS)!=BST_UNCHECKED || !shown(D3_NETWORK))++errors;
                         for(int i=0;i<12;++i) {
                             content.MoveWindow(0,0,i%2?540:420,i%2?940:380);
@@ -949,9 +964,9 @@ public:
                         content.MoveWindow(0,0,420,740);model->SendMessage(WM_VSCROLL,SB_TOP);Pump();
                         Capture(content,L"drawing-3d-narrow.png");
                         model->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"drawing-3d-status.png");
-                        if(mockNetworks->GetCurSel()!=1 || geometryRequest || annotationRequest || !prototypeRequests.empty() ||
+                        if((!eligible.empty() && actualNetworks->GetCurSel()!=chosen) || geometryRequest || annotationRequest || !prototypeRequests.empty() ||
                             NetworkSession::Drafts().size()!=draftCount)++errors;
-                        NetworkActions::SetHandler(nullptr);
+                        NetworkActions::SetHandler(nullptr);NetworkActions::SetGeometry3DHandler(nullptr);
                         content.MoveWindow(0,0,540,1000);change(0);
                         fwprintf(log,L"3D Geometry UI: scope radios, conditional/retained mock network, content validation, preview status, tab retention, 12 resize/scroll cycles and no drawing actions. Errors: %d\n",errors);
                     }

@@ -79,7 +79,7 @@ TEST_P(OffsetGenerationTest, ChoosesDescendingAnglesAndCentersActualProjectedGeo
     expect_xy(first.start, 4100 - span / 2, 200);
     expect_xy(second.end, 4100 + span / 2, 200);
     EXPECT_NEAR(*source_duct(result, 0).length, 4000 - span / 2, 1e-7);
-    EXPECT_NEAR(*source_duct(result, 1).length, 4000 - span / 2 - 250, 1e-7);
+    EXPECT_NEAR(*source_duct(result, 1).length, 4000 - span / 2 - 400, 1e-7);
     const auto &upstream = result.geometry.at(0).layout_skeleton.at(0);
     const auto &downstream = result.geometry.at(1).layout_skeleton.at(0);
     expect_xy(upstream.end, first.start.x, first.start.y);
@@ -182,7 +182,7 @@ TEST(ElevationGeneration, KeepsTheBranchShoeAndPlacesTheOffsetAfterItsOutlet) {
     ASSERT_EQ(elbows.size(), 2);
     // Branch starts at main half-width 200 + shoe length 150.
     expect_xy(result.geometry.at(elbows[0]->id).layout_skeleton.at(0).start, 4100, 550);
-    EXPECT_NEAR(*source_duct(result, 2).length, 2600, 1e-7);
+    EXPECT_NEAR(*source_duct(result, 2).length, 2450, 1e-7);
 }
 TEST(ElevationGeneration, RejectsActualSpaceShortagesIncludingTwoOffsetsSharingOneDuct) {
     EXPECT_THROW((void)generate(elevated_network(200)), geometry::PlacementError);
@@ -210,7 +210,7 @@ TEST(ElevationGeneration, RejectsSizeOrFlowChangesAcrossElevationTransitions) {
     EXPECT_THROW((void)generate(n), geometry::PlacementError);
 }
 TEST(ElevationGeneration, FailedRegenerationWithTheSelectedRadiusPreservesPublishedGeometry) {
-    auto n = elevated_network(400);
+    auto n = elevated_network(450);
     for (auto &segment : n.segmented_lines_infos)
         segment.metadata["height"] = "400";
     n.air_terminal_blocks_infos[0].metadata["width"] = "400";

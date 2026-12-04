@@ -186,7 +186,16 @@ class PlanBuilder {
             const auto neck_h = positive_metadata_value(terminal.block.metadata, "height");
             const double width = neck_w && neck_h ? *neck_w : *parent.width;
             const double height = neck_w && neck_h ? *neck_h : *parent.height;
+            const double symmetry = std::abs(width - height) <= assumptions_.distance_tolerance_mm
+                                        ? std::numbers::pi / 2
+                                        : std::numbers::pi;
+            const double rotation =
+                neck_w && neck_h ? std::remainder(extents_[i].angle() + std::numbers::pi / 2 -
+                                                      terminal.block.raw_block.rotation,
+                                                  symmetry)
+                                 : 0;
             const bool reduce =
+                std::abs(rotation) > 1e-8 ||
                 std::abs(width - *parent.width) > assumptions_.distance_tolerance_mm ||
                 std::abs(height - *parent.height) > assumptions_.distance_tolerance_mm;
             double from;
@@ -245,6 +254,7 @@ class PlanBuilder {
                 auto reducer = std::make_unique<RectangularReducer>(
                     id(), flow, parent.pressure_level, parent.material, parent.width, parent.height,
                     parent.width, parent.height, width, height, reducer_length);
+                reducer->outlet_rotation = rotation;
                 reducer->elevation =
                     ElevationProfile{*neck_elevation + reducer_length, *neck_elevation,
                                      -std::numbers::pi / 2, -std::numbers::pi / 2};

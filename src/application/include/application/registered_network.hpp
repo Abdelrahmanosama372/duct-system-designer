@@ -1,5 +1,5 @@
 #pragma once
-#include "application/network_topology_analyzer.hpp"
+#include "application/network_model.hpp"
 #include "application/duct_annotations.hpp"
 #include "ductsystem/duct_system.hpp"
 #include "geometry/geometric_representation.hpp"
@@ -22,6 +22,8 @@ struct NetworkGenerationResult {
     std::map<std::string, std::vector<int>> item_components;
     std::uint64_t geometry_revision = 0;
     std::optional<AnnotationGenerationResult> annotations;
+    std::shared_ptr<const NetworkModel> model;
+    std::uint64_t model_revision = 1;
 };
 struct RegisteredNetwork {
     DuctNetwork network;
@@ -31,6 +33,8 @@ struct RegisteredNetwork {
     std::optional<AnnotationSettings> annotation_settings = std::nullopt;
     std::vector<std::string> missing_source_handles{};
     std::optional<GeometryOutputSettings> geometry_settings = std::nullopt;
+    std::shared_ptr<const NetworkModel> model;
+    std::uint64_t model_revision = 1;
     [[nodiscard]] bool consistent() const { return missing_source_handles.empty(); }
 };
 } // namespace dsd::application

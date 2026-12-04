@@ -192,7 +192,7 @@ TEST_P(TerminalElbowPlacementTest, CentersRectangleOnInsertionAndJoinsDuctAtUpst
                            insertion.y - half_length * dy + 200 * dx);
     const auto *duct = components<RectangularDuct>(result)[0];
     ASSERT_TRUE(duct->length);
-    EXPECT_NEAR(*duct->length, 4000 - half_length, 1e-7);
+    EXPECT_NEAR(*duct->length, 4000 - (radius_ratio + 0.5) * 200, 1e-7);
     const auto &duct_axis = result.geometry.at(duct->id).layout_skeleton.at(0);
     const auto &elbow_axis = rectangle.layout_skeleton.at(0);
     expect_xy(duct_axis.end, elbow_axis.start.x, elbow_axis.start.y);

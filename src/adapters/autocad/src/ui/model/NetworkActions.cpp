@@ -5,6 +5,7 @@ namespace {
 NetworkActions::Handler handler = nullptr;
 NetworkActions::DrawingChangeHandler drawingChangeHandler = nullptr;
 NetworkActions::GeometryHandler geometryHandler = nullptr;
+NetworkActions::Geometry3DHandler geometry3DHandler = nullptr;
 NetworkActions::LayerProvider layerProvider = nullptr, textStyleProvider = nullptr;
 NetworkActions::AnnotationHandler annotationHandler = nullptr;
 NetworkActions::VisibilityHandler visibilityHandler = nullptr;
@@ -78,4 +79,12 @@ bool NetworkActions::RequestTerminalTypeRemoval(const std::wstring& name, HWND w
 bool NetworkActions::RequestRegistration(HWND window) {
     if(handler)return handler(Action::RegisterNetwork,window);
     NetworkSession::RegisterCurrent();return true;
+}
+
+void NetworkActions::SetGeometry3DHandler(Geometry3DHandler value) { geometry3DHandler = value; }
+bool NetworkActions::RequestGeometry3D(const Geometry3DRequest &request, HWND window) {
+    if (geometry3DHandler)
+        return geometry3DHandler(request, window);
+    NetworkSession::Current().message = L"3D drawing export requires AutoCAD.";
+    return false;
 }

@@ -12,6 +12,8 @@ function(dsd_add_application_sources target)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_topology_analyzer.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/duct_system_builder.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_geometry_generator.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_model_builder.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_3d_generator.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_elevation_planner.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/duct_annotations.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_record_codec.cpp"

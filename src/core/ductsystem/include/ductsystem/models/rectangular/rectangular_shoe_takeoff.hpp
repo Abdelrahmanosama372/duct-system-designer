@@ -18,6 +18,7 @@ struct RectangularShoeTakeoff : RectangularDuctFitting {
 
     [[nodiscard]] std::optional<double> width1() const;
     void accept(SheetMetalComponentVisitor& visitor) override;
+    void accept(SheetMetalComponentConstVisitor& visitor) const override;
 };
 
 } // namespace dsd::ductsystem

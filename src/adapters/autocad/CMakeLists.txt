@@ -44,6 +44,7 @@ add_library(DuctSystemDesignerUi MODULE
     src/database/LevelAreas.cpp
     src/database/NetworkInteraction.cpp
     src/database/GeneratedGeometry.cpp
+    src/database/Generated3DGeometry.cpp
     src/database/AnnotationWriter.cpp
     src/database/NodNetworkRepository.cpp
     src/database/PersistentDrawingEntities.cpp

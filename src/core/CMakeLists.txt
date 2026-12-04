@@ -9,6 +9,7 @@ add_library(dsd_core STATIC
     ductsystem/src/visitors/sheet_metal_component_visitor.cpp
     ductsystem/src/visitors/area_calculator.cpp
     ductsystem/src/visitors/geometry_constructor.cpp
+    ductsystem/src/visitors/geometry_3d_constructor.cpp
     geometry/src/primitives.cpp
     geometry/src/geometric_representation.cpp
     geometry/src/source_geometry_repository.cpp

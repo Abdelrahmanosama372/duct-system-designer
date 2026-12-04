@@ -17,6 +17,7 @@ struct RectangularElbow : RectangularDuctFitting {
     [[nodiscard]] std::optional<double> inside_radius(double ratio) const;
     [[nodiscard]] std::optional<double> centerline_radius(double ratio) const;
     void accept(SheetMetalComponentVisitor& visitor) override;
+    void accept(SheetMetalComponentConstVisitor& visitor) const override;
 };
 
 } // namespace dsd::ductsystem

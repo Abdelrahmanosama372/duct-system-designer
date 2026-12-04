@@ -1,9 +1,10 @@
 #pragma once
-#include "autocad/ui/platform/Mfc.h"
 #include "application/duct_annotations.hpp"
+#include "application/network_3d_generator.hpp"
+#include "autocad/ui/platform/Mfc.h"
+#include <functional>
 #include <string>
 #include <vector>
-#include <functional>
 
 inline constexpr UINT WM_DSD_NETWORK_UPDATED = WM_APP + 84;
 namespace NetworkActions {
@@ -25,8 +26,21 @@ enum class Action {
     DeleteNetwork,
     ClearAirTerminals,
     RemoveAirTerminalType,
-    RegisterNetwork
+    RegisterNetwork,
+    Generate3DGeometry
 };
+struct Geometry3DRequest {
+    std::vector<std::string> network_ids;
+    dsd::application::Model3DContent content;
+};
+inline constexpr UINT Export3DCompletedMessage = WM_APP + 96;
+struct Geometry3DCompletion {
+    bool success;
+    CString message;
+};
+using Geometry3DHandler = bool (*)(const Geometry3DRequest &, HWND);
+void SetGeometry3DHandler(Geometry3DHandler handler);
+bool RequestGeometry3D(const Geometry3DRequest &request, HWND window);
 enum class GeometryRepresentation { Outline, OutlineWithCenterlines };
 struct GeometryRequest {
     std::string network_id;

@@ -74,6 +74,11 @@ TEST(NetworkAnalyzerTest, TotalFlowUsesOnlyTheRootAndReturnsZeroWhenOnlyRootDime
 TEST(NetworkRegistryTest, OwnsRegisteredDataAndModificationsRemainIsolatedUntilReregistration) {
     DsdApplication application;
     auto original = valid_network();
+    // Keep this ownership test independent of automatic sizing when editing flow.
+    for (auto& segment : original.segmented_lines_infos) {
+        segment.metadata["width"] = "250";
+        segment.metadata["height"] = "150";
+    }
     EXPECT_TRUE(application.registered_networks().empty());
     application.register_network(original);
     original.segmented_lines_infos[0].metadata["flow"] = "999";

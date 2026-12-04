@@ -5,6 +5,7 @@
 namespace dsd::ductsystem {
 
 class SheetMetalComponentVisitor;
+class SheetMetalComponentConstVisitor;
 
 struct SheetMetalComponent {
     int id;
@@ -15,6 +16,7 @@ struct SheetMetalComponent {
     SheetMetalComponent(int id, double flow, PressureLevel pressure_level, Material material);
     virtual ~SheetMetalComponent() = default;
     virtual void accept(SheetMetalComponentVisitor& visitor);
+    virtual void accept(SheetMetalComponentConstVisitor& visitor) const;
 };
 
 } // namespace dsd::ductsystem

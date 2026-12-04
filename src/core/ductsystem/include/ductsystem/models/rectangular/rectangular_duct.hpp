@@ -14,6 +14,7 @@ struct RectangularDuct : RectangularSheetMetalComponent {
                     std::optional<double> length = std::nullopt,
                     std::optional<int> ref_line_id = std::nullopt);
     void accept(SheetMetalComponentVisitor& visitor) override;
+    void accept(SheetMetalComponentConstVisitor& visitor) const override;
 };
 
 } // namespace dsd::ductsystem
