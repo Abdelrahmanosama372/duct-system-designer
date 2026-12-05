@@ -50,6 +50,7 @@ add_executable(application_tests
     application/test_network_analyzer.cpp
     application/test_network_generation.cpp
     application/test_network_3d.cpp
+    application/test_network_pressure_loss.cpp
     application/test_elevation_generation.cpp
     application/test_duct_annotations.cpp
     application/test_network_persistence.cpp
@@ -58,3 +59,15 @@ dsd_add_application_sources(application_tests)
 target_link_libraries(application_tests PRIVATE GTest::gtest_main)
 set_target_properties(application_tests PROPERTIES CXX_EXTENSIONS OFF)
 gtest_discover_tests(application_tests NO_PRETTY_VALUES)
+
+add_executable(pressureloss_tests
+    unit/pressureloss/test_tables.cpp
+    unit/pressureloss/test_calculation.cpp)
+target_link_libraries(pressureloss_tests PRIVATE dsd::core GTest::gtest_main)
+target_compile_definitions(pressureloss_tests PRIVATE
+    DSD_PRESSURE_LOSS_DATA_DIR="${PROJECT_SOURCE_DIR}/data/pressure_loss")
+set_target_properties(pressureloss_tests PROPERTIES CXX_EXTENSIONS OFF)
+gtest_discover_tests(pressureloss_tests NO_PRETTY_VALUES)
+
+target_compile_definitions(application_tests PRIVATE
+    DSD_PRESSURE_LOSS_DATA_DIR="${PROJECT_SOURCE_DIR}/data/pressure_loss")

@@ -1,0 +1,51 @@
+schema_version: 1
+table:
+  id: cr3_1_angle_factor
+  source:
+    file: CR3-1.TBL
+    table_code: CR3-1
+    dataset: Angle Factor, K
+    description: Angle Factor, K
+    revision: Orig.
+    date: 6/93
+    by: HFB
+  component:
+    type: elbow
+    role: angle_factor
+  system_type: supply
+  quantity:
+    name: angle_factor
+    symbol: K
+    unit: dimensionless
+  data_type: 1d
+  axis:
+    name: elbow_angle
+    symbol: Theta
+    unit: degree
+    values:
+    - 0
+    - 20
+    - 30
+    - 45
+    - 60
+    - 75
+    - 90
+    - 110
+    - 130
+    - 150
+    - 180
+  values:
+  - 0.0
+  - 0.31
+  - 0.45
+  - 0.6
+  - 0.78
+  - 0.9
+  - 1.0
+  - 1.13
+  - 1.2
+  - 1.28
+  - 1.4
+  interpolation:
+    method: linear
+    out_of_range: extrapolate

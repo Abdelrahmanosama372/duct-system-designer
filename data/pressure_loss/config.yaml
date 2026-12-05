@@ -1,0 +1,33 @@
+schema_version: 1
+tables:
+  cr3_1_cp: tables/smooth_radius_elbow_loss.yaml
+  cr3_1_angle_factor: tables/elbow_angle_factor.yaml
+  sr4_2_co: tables/pyramidal_transition_supply_loss.yaml
+  sr5_13_cb: tables/takeoff_45_branch_loss.yaml
+  sr5_13_cs: tables/takeoff_45_straight_loss.yaml
+selections:
+  - system_type: supply
+    component_type: elbow
+    role: base_coefficient
+    default_table: cr3_1_cp
+    optional_tables: []
+  - system_type: supply
+    component_type: elbow
+    role: angle_factor
+    default_table: cr3_1_angle_factor
+    optional_tables: []
+  - system_type: supply
+    component_type: reducer
+    role: coefficient
+    default_table: sr4_2_co
+    optional_tables: []
+  - system_type: supply
+    component_type: shoe_takeoff
+    role: branch
+    default_table: sr5_13_cb
+    optional_tables: []
+  - system_type: supply
+    component_type: shoe_takeoff
+    role: straight
+    default_table: sr5_13_cs
+    optional_tables: []

@@ -155,3 +155,16 @@ foreach(icon_target IN ITEMS DuctSystemDesignerUi DuctUiNativeChecks)
             COMMENT "Copying bundled visibility icons")
     endif()
 endforeach()
+
+add_custom_command(TARGET DuctSystemDesignerUi POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../data/pressure_loss"
+        "$<TARGET_FILE_DIR:DuctSystemDesignerUi>/data/pressure_loss"
+    COMMENT "Copying pressure-loss tables and selection configuration")
+# Installed shared yaml-cpp packages need their runtime next to the ARX too.
+get_target_property(_dsd_yaml_type yaml-cpp::yaml-cpp TYPE)
+if(_dsd_yaml_type STREQUAL "SHARED_LIBRARY")
+    add_custom_command(TARGET DuctSystemDesignerUi POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:yaml-cpp::yaml-cpp>" "$<TARGET_FILE_DIR:DuctSystemDesignerUi>")
+endif()

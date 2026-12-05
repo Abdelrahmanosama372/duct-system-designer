@@ -1,4 +1,5 @@
 #include "sizing/duct_sizer.hpp"
+#include "pressureloss/duct_friction_calculator.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,15 +10,7 @@ namespace dsd::sizing {
 DuctSizer::DuctSizer(const DuctSizerConfig& config) : config_(config) {}
 
 double DuctSizer::equivalent_diameter(double width, double height) {
-    if (!std::isfinite(width) || !std::isfinite(height) || width <= 0 || height <= 0) {
-        throw std::invalid_argument("Equivalent diameter requires positive finite dimensions");
-    }
-    const double diameter = 1.30 * std::pow(width * height, 0.625) /
-                            std::pow(width + height, 0.25);
-    if (!std::isfinite(diameter) || diameter <= 0) {
-        throw NumericalConvergenceError("Equivalent diameter exceeds numerical range");
-    }
-    return diameter;
+    return pressureloss::DuctFrictionCalculator::equivalent_diameter_mm(width, height);
 }
 
 int DuctSizer::normalize_root_width(double width) const {

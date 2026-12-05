@@ -1,11 +1,12 @@
 #pragma once
 
 #include "application/duct_network.hpp"
-#include "application/network_discovery.hpp"
-#include "application/network_analyzer.hpp"
-#include "application/network_segmentor.hpp"
-#include "application/network_geometry_generator.hpp"
 #include "application/network_3d_generator.hpp"
+#include "application/network_analyzer.hpp"
+#include "application/network_discovery.hpp"
+#include "application/network_geometry_generator.hpp"
+#include "application/network_pressure_loss.hpp"
+#include "application/network_segmentor.hpp"
 #include "application/project_information.hpp"
 #include "application/visualization_rectangle_factory.hpp"
 #include "application/visualization_text_factory.hpp"
@@ -44,6 +45,10 @@ class DsdApplication {
     void clear_network_annotations(const std::string& id);
     [[nodiscard]] Model3DExport prepare_3d_export(const std::vector<std::string>& networks,
         const Model3DContent& content = {}) const;
+    [[nodiscard]] NetworkPressureLossResult
+    calculate_network_pressure_loss(const std::string &id,
+                                    const pressureloss::PressureLossTablesManager &tables,
+                                    pressureloss::PressureLossTableOverrides overrides = {}) const;
     void clear_networks() noexcept;
     void restore_networks(std::vector<RegisteredNetwork> networks);
     void set_geometry_output_settings(const std::string& id, GeometryOutputSettings settings);
