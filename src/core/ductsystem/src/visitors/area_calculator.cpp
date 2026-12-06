@@ -34,7 +34,7 @@ double square_metres(const SheetMetalComponent& component, double area_mm2) {
 AreaCalculatorVisitor::AreaCalculatorVisitor(const FittingSizingConfig& config)
     : config_(config) {}
 
-void AreaCalculatorVisitor::visit_rectangular_duct(RectangularDuct& component) {
+void AreaCalculatorVisitor::visit_rectangular_duct(const RectangularDuct& component) {
     area_.reset();
     const double width = dimension(component, component.width, "width");
     const double height = dimension(component, component.height, "height");
@@ -42,7 +42,7 @@ void AreaCalculatorVisitor::visit_rectangular_duct(RectangularDuct& component) {
     area_ = square_metres(component, 2 * (width + height) * length);
 }
 
-void AreaCalculatorVisitor::visit_rectangular_elbow(RectangularElbow& component) {
+void AreaCalculatorVisitor::visit_rectangular_elbow(const RectangularElbow& component) {
     area_.reset();
     const double width = dimension(component, component.width, "width");
     const double height = dimension(component, component.height, "height");
@@ -59,7 +59,7 @@ void AreaCalculatorVisitor::visit_rectangular_elbow(RectangularElbow& component)
 }
 
 void AreaCalculatorVisitor::visit_rectangular_shoetakeoff(
-    RectangularShoeTakeoff& component) {
+    const RectangularShoeTakeoff& component) {
     area_.reset();
     const double width = dimension(component, component.width, "width");
     const double height = dimension(component, component.height, "height");
@@ -70,7 +70,7 @@ void AreaCalculatorVisitor::visit_rectangular_shoetakeoff(
                              height * length * (1 + std::sqrt(2.0)));
 }
 
-void AreaCalculatorVisitor::visit_rectangular_reducer(RectangularReducer& component) {
+void AreaCalculatorVisitor::visit_rectangular_reducer(const RectangularReducer& component) {
     area_.reset();
     const double inlet_width = dimension(component, component.inlet_width, "inlet_width");
     const double inlet_height = dimension(component, component.inlet_height, "inlet_height");
@@ -84,7 +84,7 @@ void AreaCalculatorVisitor::visit_rectangular_reducer(RectangularReducer& compon
                              (inlet_height + outlet_height) * side_slant);
 }
 
-void AreaCalculatorVisitor::visit_rectangular_endcap(RectangularEndcap& component) {
+void AreaCalculatorVisitor::visit_rectangular_endcap(const RectangularEndcap& component) {
     area_.reset();
     const double width = dimension(component, component.width, "width");
     const double height = dimension(component, component.height, "height");
@@ -96,4 +96,10 @@ double AreaCalculatorVisitor::area_m2() const {
     return *area_;
 }
 
+
+void AreaCalculatorVisitor::visit_rectangular_duct(RectangularDuct& component) { visit_rectangular_duct(static_cast<const RectangularDuct&>(component)); }
+void AreaCalculatorVisitor::visit_rectangular_elbow(RectangularElbow& component) { visit_rectangular_elbow(static_cast<const RectangularElbow&>(component)); }
+void AreaCalculatorVisitor::visit_rectangular_shoetakeoff(RectangularShoeTakeoff& component) { visit_rectangular_shoetakeoff(static_cast<const RectangularShoeTakeoff&>(component)); }
+void AreaCalculatorVisitor::visit_rectangular_reducer(RectangularReducer& component) { visit_rectangular_reducer(static_cast<const RectangularReducer&>(component)); }
+void AreaCalculatorVisitor::visit_rectangular_endcap(RectangularEndcap& component) { visit_rectangular_endcap(static_cast<const RectangularEndcap&>(component)); }
 } // namespace dsd::ductsystem

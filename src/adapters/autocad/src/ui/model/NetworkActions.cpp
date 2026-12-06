@@ -3,6 +3,7 @@
 
 namespace {
 NetworkActions::Handler handler = nullptr;
+NetworkActions::ReportExportHandler reportExportHandler=nullptr;
 NetworkActions::DrawingChangeHandler drawingChangeHandler = nullptr;
 NetworkActions::GeometryHandler geometryHandler = nullptr;
 NetworkActions::Geometry3DHandler geometry3DHandler = nullptr;
@@ -87,4 +88,10 @@ bool NetworkActions::RequestGeometry3D(const Geometry3DRequest &request, HWND wi
         return geometry3DHandler(request, window);
     NetworkSession::Current().message = L"3D drawing export requires AutoCAD.";
     return false;
+}
+
+void NetworkActions::SetReportExportHandler(ReportExportHandler value){reportExportHandler=value;}
+bool NetworkActions::RequestReportExport(const dsd::reports::ReportRequest& request,HWND window) {
+    if(reportExportHandler)return reportExportHandler(request,window);
+    NetworkSession::Current().message=L"Report export requires AutoCAD.";return false;
 }

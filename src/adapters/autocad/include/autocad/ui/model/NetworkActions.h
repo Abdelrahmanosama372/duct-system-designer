@@ -1,6 +1,7 @@
 #pragma once
 #include "application/duct_annotations.hpp"
 #include "application/network_3d_generator.hpp"
+#include "reports/report_manager.hpp"
 #include "autocad/ui/platform/Mfc.h"
 #include <functional>
 #include <string>
@@ -8,6 +9,11 @@
 
 inline constexpr UINT WM_DSD_NETWORK_UPDATED = WM_APP + 84;
 namespace NetworkActions {
+inline constexpr UINT ReportExportCompletedMessage=WM_APP+98;
+struct ReportExportCompletion { bool success; CString message; };
+using ReportExportHandler=bool (*)(const dsd::reports::ReportRequest&,HWND);
+void SetReportExportHandler(ReportExportHandler handler);
+bool RequestReportExport(const dsd::reports::ReportRequest& request,HWND window);
 using DrawingChangeHandler = void (*)(const std::function<void()>&);
 void SetDrawingChangeHandler(DrawingChangeHandler handler);
 void CommitDrawingChange(const std::function<void()>& change);
@@ -27,7 +33,8 @@ enum class Action {
     ClearAirTerminals,
     RemoveAirTerminalType,
     RegisterNetwork,
-    Generate3DGeometry
+    Generate3DGeometry,
+    ExportReports
 };
 struct Geometry3DRequest {
     std::vector<std::string> network_ids;

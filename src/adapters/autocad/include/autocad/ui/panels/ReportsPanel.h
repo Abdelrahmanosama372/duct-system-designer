@@ -10,19 +10,19 @@ namespace ReportUi {
 inline const UiStyle::VisualStyle& Style=UiStyle::GraphiteTechnicalBlueStyle;
 }
 
-// UI preview only. These selections do not generate reports or write files.
-namespace ReportPreview
+// Retained report wizard choices; only the four system reports are available.
+namespace ReportSession
 {
     inline constexpr const wchar_t* SystemSheets[]={L"Duct Weight Sheet",L"Fitting Weight Sheet",
         L"Pressure Loss Report - Format 1",L"Pressure Loss Report - Format 2",L"Bill of Quantities (BOQ)"};
     inline constexpr const wchar_t* SummarySheets[]={L"Combined BOQ",L"Duct Weight Summary",
         L"Fitting Weight Summary",L"Pressure Loss Summary"};
-    inline std::array<bool,5> systemSheets={true,true,true,false,true};
-    inline std::array<bool,4> summarySheets={true,true,true,true};
+    inline std::array<bool,5> systemSheets={true,true,true,false,false};
+    inline std::array<bool,4> summarySheets={false,false,false,false};
     inline bool allSystems=true,separateWorkbooks=false,selectedSystemsInitialized=false;
     inline std::set<int> selectedSystems;
     inline CString outputFolder;
-    inline int SystemCount(){return static_cast<int>(std::count(systemSheets.begin(),systemSheets.end(),true));}
+    inline int SystemCount(){return static_cast<int>(std::count(systemSheets.begin(),systemSheets.begin()+4,true));}
     inline int SummaryCount(){return static_cast<int>(std::count(summarySheets.begin(),summarySheets.end(),true));}
     inline int SelectedSystemCount() {
         return static_cast<int>(std::count_if(NetworkSession::Drafts().begin(),NetworkSession::Drafts().end(),
@@ -76,10 +76,11 @@ public:
     bool Validate();
 };
 class ReportExportPage final:public ScrollPage {
-    bool m_loading=true;
+    bool m_loading=true,m_exporting=false;
     void UpdateSummary();
     void Browse();
-    void PreviewExport();
+    void Export();
+    afx_msg LRESULT OnExportCompleted(WPARAM,LPARAM);
 protected:
     int ExtraSectionGap(int gap) const override{return gap>0 && gap<=64?12-gap:0;}
     void LayoutContent() override;

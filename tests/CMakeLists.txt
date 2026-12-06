@@ -71,3 +71,10 @@ gtest_discover_tests(pressureloss_tests NO_PRETTY_VALUES)
 
 target_compile_definitions(application_tests PRIVATE
     DSD_PRESSURE_LOSS_DATA_DIR="${PROJECT_SOURCE_DIR}/data/pressure_loss")
+
+add_executable(report_tests reports/test_excel_export.cpp)
+dsd_add_application_sources(report_tests)
+dsd_add_report_export_sources(report_tests)
+target_link_libraries(report_tests PRIVATE GTest::gtest_main)
+target_compile_definitions(report_tests PRIVATE DSD_REPORT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+gtest_discover_tests(report_tests NO_PRETTY_VALUES)

@@ -17,6 +17,9 @@ if(NOT COMMAND dsd_add_application_sources)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../application"
                      "${CMAKE_CURRENT_BINARY_DIR}/application")
 endif()
+if(NOT COMMAND dsd_add_report_export_sources)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../reports" "${CMAKE_CURRENT_BINARY_DIR}/reports")
+endif()
 set(CMAKE_MFC_FLAG 2)
 # Use the parent project's FindObjectARX.cmake when supplied; otherwise use
 # the adapter's bundled fallback for standalone builds.
@@ -77,6 +80,7 @@ add_library(DuctSystemDesignerUi MODULE
 )
 add_library(DuctUi::Designer ALIAS DuctSystemDesignerUi)
 dsd_add_application_sources(DuctSystemDesignerUi)
+dsd_add_report_export_sources(DuctSystemDesignerUi)
 target_compile_features(DuctSystemDesignerUi PRIVATE cxx_std_20)
 target_compile_definitions(DuctSystemDesignerUi PRIVATE
     _AFXEXT _AFXDLL UNICODE _UNICODE WIN32 _WINDOWS
@@ -134,6 +138,7 @@ if(DUCT_UI_BUILD_CHECKS)
     )
     target_compile_features(DuctUiNativeChecks PRIVATE cxx_std_20)
     dsd_add_application_sources(DuctUiNativeChecks)
+    dsd_add_report_export_sources(DuctUiNativeChecks)
     target_compile_definitions(DuctUiNativeChecks PRIVATE DUCT_UI_NATIVE_TESTS _AFXDLL UNICODE _UNICODE _WIN32_WINNT=0x0A00 _WIN32_IE=0x0601)
     target_compile_options(DuctUiNativeChecks PRIVATE /EHsc /utf-8)
     target_include_directories(DuctUiNativeChecks PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -168,3 +173,26 @@ if(_dsd_yaml_type STREQUAL "SHARED_LIBRARY")
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "$<TARGET_FILE:yaml-cpp::yaml-cpp>" "$<TARGET_FILE_DIR:DuctSystemDesignerUi>")
 endif()
+
+add_custom_command(TARGET DuctSystemDesignerUi POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../../data/reports"
+        "$<TARGET_FILE_DIR:DuctSystemDesignerUi>/data/reports"
+    COMMENT "Copying report workbook templates")
+
+# Deploy installed shared export dependencies; the fetched defaults are static.
+foreach(_dsd_export_dependency IN ITEMS OpenXLSX::OpenXLSX pugixml::pugixml miniz::miniz)
+    if(TARGET ${_dsd_export_dependency})
+        get_target_property(_dsd_export_dependency_type ${_dsd_export_dependency} TYPE)
+        if(_dsd_export_dependency_type STREQUAL "SHARED_LIBRARY")
+            foreach(_dsd_export_target IN ITEMS DuctSystemDesignerUi DuctUiNativeChecks)
+                if(TARGET ${_dsd_export_target})
+                    add_custom_command(TARGET ${_dsd_export_target} POST_BUILD
+                        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                            "$<TARGET_FILE:${_dsd_export_dependency}>"
+                            "$<TARGET_FILE_DIR:${_dsd_export_target}>")
+                endif()
+            endforeach()
+        endif()
+    endif()
+endforeach()

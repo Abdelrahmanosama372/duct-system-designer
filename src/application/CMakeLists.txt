@@ -1,6 +1,10 @@
 # Application sources compile into the host module; there is no application library.
 function(dsd_add_application_sources target)
     target_sources(${target} PRIVATE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/reports/duct_weight_report.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/reports/duct_fitting_weight_report.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/reports/pressure_loss_report_1.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/reports/pressure_loss_report_2.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/application.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_processing.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_properties.cpp"

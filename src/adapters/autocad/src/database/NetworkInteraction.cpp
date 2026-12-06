@@ -44,6 +44,7 @@ struct Pending {
     std::optional<std::string> deletion;
     std::optional<std::wstring> terminal_type;
     std::optional<NetworkActions::Geometry3DRequest> model3d;
+    std::optional<dsd::reports::ReportRequest> reports;
 };
 std::optional<Pending> pending;
 struct DisplayedNetwork {
@@ -540,6 +541,18 @@ bool request_annotations(const NetworkActions::AnnotationRequest& annotations, H
     NetworkSession::Current().message = annotations.remove ? L"Removing annotations..." : L"Generating duct annotations...";
     return true;
 }
+bool request_reports(const dsd::reports::ReportRequest& reports,HWND window) {
+    if(!request(NetworkActions::Action::ExportReports,window))return false;
+    pending->reports=reports;NetworkSession::Current().message=L"Preparing Excel reports...";return true;
+}
+std::filesystem::path report_data_directory() {
+    HMODULE module=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&request_reports),&module))throw std::runtime_error("Could not locate report resources");
+    std::wstring path(32768,L'\0');const auto length=GetModuleFileNameW(module,path.data(),static_cast<DWORD>(path.size()));
+    if(!length || length>=path.size())throw std::runtime_error("Could not locate report resources");
+    path.resize(length);return std::filesystem::path(path).parent_path()/"data";
+}
 bool request_3d(const NetworkActions::Geometry3DRequest &model, HWND window) {
     if (!request(NetworkActions::Action::Generate3DGeometry, window))
         return false;
@@ -585,6 +598,7 @@ void Autocad::Network::Initialize() {
     NetworkActions::SetHandler(request);
     NetworkActions::SetGeometryHandler(request_geometry);
     NetworkActions::SetGeometry3DHandler(request_3d);
+    NetworkActions::SetReportExportHandler(request_reports);
     NetworkActions::SetVisibilityHandler(request_visibility);
     NetworkActions::SetLayerProvider(drawing_layers);
     NetworkActions::SetTextStyleProvider(drawing_text_styles);
@@ -597,6 +611,7 @@ void Autocad::Network::Shutdown() {
     NetworkActions::SetHandler(nullptr);
     NetworkActions::SetGeometryHandler(nullptr);
     NetworkActions::SetGeometry3DHandler(nullptr);
+    NetworkActions::SetReportExportHandler(nullptr);
     NetworkActions::SetVisibilityHandler(nullptr);
     NetworkActions::SetLayerProvider(nullptr);
     NetworkActions::SetTextStyleProvider(nullptr);
@@ -621,6 +636,18 @@ void Autocad::Network::ExecutePendingAction() {
         if (!document || document != operation.document)
             throw std::runtime_error("The active drawing changed; repeat the selection");
         auto* database = document->database();
+        if(operation.reports) {
+            for(const auto& id:operation.reports->network_ids)Autocad::Persistence::RequireConsistentSources(id);
+            const auto result=dsd::reports::ReportManager{report_data_directory()}.export_reports(DuctUi::Application(),*operation.reports);
+            session.busy=false;CString message;message.Format(L"Exported %zu Excel workbook(s).",result.files.size());
+            if(!result.notes.empty())message+=L" "+CString(result.notes.front().c_str());
+            session.message=message;
+            if(::IsWindow(notificationWindow)) {
+                NetworkActions::ReportExportCompletion completion{true,message};
+                ::SendMessage(notificationWindow,NetworkActions::ReportExportCompletedMessage,0,reinterpret_cast<LPARAM>(&completion));
+            }
+            return;
+        }
         if (operation.model3d) {
             auto &application = DuctUi::Application();
             for (const auto &id : operation.model3d->network_ids)
@@ -826,6 +853,10 @@ void Autocad::Network::ExecutePendingAction() {
         session.message = L"Could not update network visualization. Please try again.";
     }
     session.busy = false;
+    if(operation.reports && ::IsWindow(notificationWindow)) {
+        NetworkActions::ReportExportCompletion completion{false,session.message};
+        ::SendMessage(notificationWindow,NetworkActions::ReportExportCompletedMessage,0,reinterpret_cast<LPARAM>(&completion));
+    }
     if (operation.model3d && ::IsWindow(notificationWindow)) {
         NetworkActions::Geometry3DCompletion completion{false, session.message};
         ::SendMessage(notificationWindow, NetworkActions::Export3DCompletedMessage, 0,
