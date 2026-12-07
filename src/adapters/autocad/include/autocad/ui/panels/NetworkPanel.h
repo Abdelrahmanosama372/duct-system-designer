@@ -355,8 +355,8 @@ protected:
         Place(NC_METHOD_LABEL,margin,sizing+54,full,24);Place(NC_METHOD,margin,sizing+86,full,240);
         if(friction) {
             const int column=(full-12)/2;
-            Place(NC_HEAD_LABEL,margin,sizing+134,column,40);
-            Place(NC_VELOCITY_LABEL,margin+column+12,sizing+134,full-column-12,40);
+            Place(NC_HEAD_LABEL,margin,sizing+148,column,24);
+            Place(NC_VELOCITY_LABEL,margin+column+12,sizing+148,full-column-12,24);
             Place(NC_HEAD,margin,sizing+180,column,34);
             Place(NC_VELOCITY,margin+column+12,sizing+180,full-column-12,34);
             Place(NC_SIZING_WARNING,margin,sizing+226,full,44);
