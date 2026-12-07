@@ -7,7 +7,8 @@
 
 namespace dsd::application {
 FrictionVelocityResult FrictionVelocityService::convert(const DuctNetwork& network,
-    NetworkSizingConfiguration settings, FrictionVelocityInput input, double value) const {
+    NetworkSizingConfiguration settings, FrictionVelocityInput input, double value,
+    const FrictionVelocityConfiguration& conversion) const {
     try {
         double flow = 0;
         bool missing_flow = false;
@@ -30,7 +31,9 @@ FrictionVelocityResult FrictionVelocityService::convert(const DuctNetwork& netwo
         // outputs. These overrides apply only to this conversion, not network sizing.
         settings.air_density_kg_m3 = 1.1180887435024176; // 0.0698 lbm/ft^3
         settings.dynamic_viscosity_pa_s = 1.8891414505869057e-5; // 0.0457 lbm/(ft*h)
-        const sizing::EqualFrictionDuctSizer sizer(settings.to_sizer_config());
+        // Both directions use the same corrected forward loss; Reynolds number retains actual density.
+        const sizing::EqualFrictionDuctSizer sizer(settings.to_sizer_config(),
+            conversion.reference_air_density_kg_m3);
         const double flow_m3_s = flow * sizing::CFM_TO_M3_S;
         if (input == FrictionVelocityInput::Velocity) {
             const double velocity_m_s = value * sizing::FPM_TO_M_S;

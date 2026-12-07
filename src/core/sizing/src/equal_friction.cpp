@@ -6,8 +6,11 @@
 
 namespace dsd::sizing {
 
-EqualFrictionDuctSizer::EqualFrictionDuctSizer(const DuctSizerConfig& config)
-    : DuctSizer(config) {
+EqualFrictionDuctSizer::EqualFrictionDuctSizer(const DuctSizerConfig& config,
+    std::optional<double> reference_air_density)
+    : DuctSizer(config), reference_air_density_(reference_air_density) {
+    if (reference_air_density_ && (!std::isfinite(*reference_air_density_) || *reference_air_density_ <= 0))
+        throw std::invalid_argument("Reference air density must be positive and finite (kg/m^3)");
     if (!config_.required_head_loss) {
         throw std::invalid_argument(
             "Equal friction sizing requires required_head_loss (in. w.g./100 ft)");
@@ -55,7 +58,7 @@ double EqualFrictionDuctSizer::pressure_loss_pa_m(double flow, double diameter) 
         {config_.air_density, config_.dynamic_viscosity, config_.roughness},
         config_.friction_tolerance,
         config_.friction_factor_solver_max_iterations}
-        .pressure_loss_pa_m(flow, diameter);
+        .pressure_loss_pa_m(flow, diameter, reference_air_density_);
 }
 double EqualFrictionDuctSizer::friction_factor(double reynolds, double diameter) const {
     return pressureloss::DuctFrictionCalculator{

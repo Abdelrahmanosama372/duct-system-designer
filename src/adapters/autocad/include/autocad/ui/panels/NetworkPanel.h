@@ -579,8 +579,9 @@ public:
     {
         if(message->message==WM_KEYDOWN && message->wParam==VK_RETURN &&
            !m_loading && !m_multiUi.Multi() && Text(NC_METHOD)==L"Equal Friction" &&
-           ::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd()) {
-            static_cast<CEdit*>(GetDlgItem(NC_HEAD))->SetSel(-1,0);
+           (::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd() ||
+            ::GetFocus()==GetDlgItem(NC_VELOCITY)->GetSafeHwnd())) {
+            static_cast<CEdit*>(GetFocus())->SetSel(-1,0);
             // Leaving the field commits through the existing EN_KILLFOCUS synchronization.
             SetFocus();
             return TRUE;

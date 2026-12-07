@@ -37,7 +37,10 @@ double DuctFrictionCalculator::equivalent_diameter_mm(double width, double heigh
         throw NumericalConvergenceError("Equivalent diameter exceeds numerical range");
     return diameter;
 }
-double DuctFrictionCalculator::pressure_loss_pa_m(double flow, double diameter) const {
+double DuctFrictionCalculator::pressure_loss_pa_m(double flow, double diameter,
+    std::optional<double> reference_air_density) const {
+    if (reference_air_density && (!std::isfinite(*reference_air_density) || *reference_air_density <= 0))
+        throw std::invalid_argument("Reference air density must be positive and finite (kg/m^3)");
     if (!std::isfinite(flow) || flow <= 0)
         throw std::invalid_argument("Flow must be positive and finite");
     if (!std::isfinite(diameter) || diameter <= 0) {
@@ -52,7 +55,9 @@ double DuctFrictionCalculator::pressure_loss_pa_m(double flow, double diameter) 
         throw NumericalConvergenceError("Reynolds number exceeds numerical range");
     }
     const double friction = friction_factor(reynolds, diameter);
-    const double loss = friction * air_.density_kg_m3 * velocity * velocity / (2 * diameter_m);
+    const double actual_velocity_pressure = air_.density_kg_m3 * velocity * velocity / 2;
+    const double density_correction = reference_air_density ? *reference_air_density / air_.density_kg_m3 : 1;
+    const double loss = friction * actual_velocity_pressure / diameter_m * density_correction;
     if (!std::isfinite(loss)) {
         throw NumericalConvergenceError("Pressure loss exceeds numerical range");
     }
