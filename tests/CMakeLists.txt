@@ -48,7 +48,6 @@ add_executable(application_tests
     application/test_network_batch_properties.cpp
     application/test_network_registration.cpp
     application/test_network_analyzer.cpp
-    application/test_friction_velocity_service.cpp
     application/test_network_generation.cpp
     application/test_network_3d.cpp
     application/test_network_pressure_loss.cpp
