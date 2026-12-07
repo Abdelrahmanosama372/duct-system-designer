@@ -26,6 +26,10 @@ FrictionVelocityResult FrictionVelocityService::convert(const DuctNetwork& netwo
             return {{}, {}, "Enter a positive head loss or velocity to synchronize these values."};
         settings.method = NetworkSizingMethod::EqualFriction;
         settings.head_loss_in_wg_per_100ft = input == FrictionVelocityInput::HeadLoss ? value : 0.1;
+        // Use McQuay's displayed air properties here to help match its head-loss/velocity
+        // outputs. These overrides apply only to this conversion, not network sizing.
+        settings.air_density_kg_m3 = 1.1180887435024176; // 0.0698 lbm/ft^3
+        settings.dynamic_viscosity_pa_s = 1.8891414505869057e-5; // 0.0457 lbm/(ft*h)
         const sizing::EqualFrictionDuctSizer sizer(settings.to_sizer_config());
         const double flow_m3_s = flow * sizing::CFM_TO_M3_S;
         if (input == FrictionVelocityInput::Velocity) {
