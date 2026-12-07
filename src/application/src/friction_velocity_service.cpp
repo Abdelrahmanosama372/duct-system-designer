@@ -27,17 +27,10 @@ FrictionVelocityResult FrictionVelocityService::convert(const DuctNetwork& netwo
             return {{}, {}, "Enter a positive head loss or velocity to synchronize these values."};
         if (input != FrictionVelocityInput::HeadLoss && input != FrictionVelocityInput::Velocity)
             throw std::invalid_argument("Unsupported friction/velocity synchronization input.");
-        const double compatibility_tolerance = conversion.inverse_compatibility_tolerance_in_wg_per_100ft;
-        if (!std::isfinite(compatibility_tolerance) || compatibility_tolerance < 0)
-            throw std::invalid_argument("Inverse compatibility tolerance must be finite and non-negative.");
-
         settings.method = NetworkSizingMethod::EqualFriction;
         const bool inverse = input == FrictionVelocityInput::HeadLoss;
-        // Select the lower-loss edge of the empirically inferred compatibility band.
-        // Do not change the shared solver's numerical tolerances, and do not bias velocity.
-        const double inverse_target = inverse && value > compatibility_tolerance
-            ? value - compatibility_tolerance : value;
-        settings.head_loss_in_wg_per_100ft = inverse ? inverse_target : 0.1;
+        // Solve the requested physical target exactly, within the shared solver's precision.
+        settings.head_loss_in_wg_per_100ft = inverse ? value : 0.1;
         // Use McQuay's displayed air properties here to help match its head-loss/velocity
         // outputs. These overrides apply only to this conversion, not network sizing.
         settings.air_density_kg_m3 = 1.1180887435024176; // 0.0698 lbm/ft^3

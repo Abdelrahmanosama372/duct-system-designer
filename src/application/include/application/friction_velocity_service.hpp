@@ -20,11 +20,6 @@ struct FrictionVelocityResult {
 
 struct FrictionVelocityConfiguration {
     double reference_air_density_kg_m3 = 1.201384753; // McQuay standard-air correction: 0.075 lbm/ft^3
-    // Empirically inferred UI compatibility band, NOT a physical or solver tolerance.
-    // Inverse synchronization selects its lower-loss edge using the existing numerical solver.
-    // One fixed band does not reproduce every McQuay observation. Zero disables the policy;
-    // targets at or below the band use the exact continuous target to remain positive.
-    double inverse_compatibility_tolerance_in_wg_per_100ft = 0.0011;
 };
 
 // Continuous sizing and rounded-diameter display results are intentionally separate.
