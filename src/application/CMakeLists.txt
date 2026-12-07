@@ -13,6 +13,7 @@ function(dsd_add_application_sources target)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_analysis_config.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_registration.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_sizing_configuration.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/friction_velocity_service.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_topology_analyzer.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/duct_system_builder.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_geometry_generator.cpp"

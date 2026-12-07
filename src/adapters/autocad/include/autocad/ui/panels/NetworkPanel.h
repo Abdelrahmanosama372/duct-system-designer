@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/layout/TabbedContent.h"
 #include "autocad/ui/model/NetworkSession.h"
+#include "application/friction_velocity_service.hpp"
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
@@ -10,6 +11,7 @@
 #include <map>
 #include <cmath>
 #include <cwchar>
+#include <climits>
 #include <stdexcept>
 
 enum NetworkControl : UINT
@@ -22,7 +24,7 @@ enum NetworkControl : UINT
     NC_SEGMENTS, NC_FLOW, NC_BOD, NC_DIMENSIONS, NC_REFRESH, NC_STATUS, NC_NOTICE,
     NC_METHOD_LABEL,NC_METHOD,NC_HEAD_LABEL,NC_HEAD,NC_VELOCITY_LABEL,NC_VELOCITY,
     NC_PARAMETERS,NC_MATERIAL_SECTION,NC_MATERIAL_LABEL,NC_MATERIAL,NC_ROUGHNESS_LABEL,NC_ROUGHNESS,
-    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS, NC_TERMINAL_COUNT, NC_TERMINAL_EMPTY, NC_TERMINAL_CLEAR
+    NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS, NC_TERMINAL_COUNT, NC_TERMINAL_EMPTY, NC_TERMINAL_CLEAR, NC_SIZING_WARNING
 };
 void RefreshNetworkCards();
 void EditNetworkDraft(size_t index);
@@ -66,6 +68,9 @@ public:
 class NetworkRegistrationPage : public ScrollPage
 {
     bool m_loading = true;
+    bool m_synchronizingSizing = false;
+    CString m_sizingWarning;
+    std::string m_terminalFlowKey;
     CFont m_terminalFont;
     std::size_t m_terminalRows = 0;
     std::vector<std::wstring> m_terminalTypes;
@@ -169,12 +174,72 @@ class NetworkRegistrationPage : public ScrollPage
             L"Analyze the network after edits, then register when analysis passes.");
         m_name->SetReadOnly(session.editing_network_id.has_value());
     }
+    std::string TerminalFlowKey() const
+    {
+        std::string key;
+        if(const auto* network=NetworkSession::Current().network.get())
+            for(const auto& terminal:network->air_terminal_blocks_infos) {
+                const auto flow=terminal.metadata.find("flow");
+                key+=terminal.id+":"+ (flow==terminal.metadata.end()?std::string{}:flow->second)+";";
+            }
+        return key;
+    }
+    void SynchronizeSizing(bool fromVelocity=false)
+    {
+        if(m_synchronizingSizing || m_multiUi.Multi() || Text(NC_METHOD)!=L"Equal Friction")return;
+        m_synchronizingSizing=true;
+        m_terminalFlowKey=TerminalFlowKey();
+        const auto* network=NetworkSession::Current().network.get();
+        const dsd::application::DuctNetwork empty;
+        auto settings=network?network->sizing:dsd::application::NetworkSizingConfiguration{};
+        CString warning;
+        try {
+            const auto numeric=[&](UINT id) {
+                const CString text=Text(id);wchar_t* end=nullptr;
+                const double value=std::wcstod(text.GetString(),&end);
+                if(text.IsEmpty() || end==text.GetString() || *end || !std::isfinite(value))
+                    throw std::invalid_argument("Enter valid numeric sizing values to synchronize head loss and velocity.");
+                return value;
+            };
+            settings.roughness_mm=numeric(NC_ROUGHNESS);
+            const auto dimension=[&](UINT id) {
+                const double value=numeric(id);
+                if(value<1 || value>INT_MAX || std::floor(value)!=value)
+                    throw std::invalid_argument("Sizing dimensions must be positive whole numbers.");
+                return static_cast<int>(value);
+            };
+            settings.minimum_mm=dimension(NC_MIN);settings.maximum_mm=dimension(NC_MAX);
+            settings.increment_mm=dimension(NC_INCREMENT);settings.aspect_ratio=numeric(NC_ASPECT);
+            const auto result=dsd::application::FrictionVelocityService{}.convert(network?*network:empty,
+                settings,fromVelocity?dsd::application::FrictionVelocityInput::Velocity:
+                                      dsd::application::FrictionVelocityInput::HeadLoss,
+                numeric(fromVelocity?NC_VELOCITY:NC_HEAD));
+            warning=CString(result.warning.c_str());
+            if(result.head_loss_in_wg_per_100ft && result.velocity_fpm) {
+                CString companion;
+                companion.Format(L"%.10g",fromVelocity?*result.head_loss_in_wg_per_100ft:*result.velocity_fpm);
+                const UINT id=fromVelocity?NC_HEAD:NC_VELOCITY;
+                if(Text(id)!=companion) {
+                    const bool loading=m_loading;m_loading=true;
+                    SetDlgItemText(id,companion);m_loading=loading;
+                    NetworkSession::UpdateForm(Read());
+                }
+            }
+        } catch(const std::exception& error) {warning=CString(error.what());}
+        m_sizingWarning=warning;
+        SetDlgItemText(NC_SIZING_WARNING,warning);
+        GetDlgItem(NC_SIZING_WARNING)->ShowWindow(!warning.IsEmpty()?SW_SHOW:SW_HIDE);
+        m_synchronizingSizing=false;
+        Relayout();
+    }
     void UpdateMethod()
     {
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
-        GetDlgItem(NC_HEAD_LABEL)->SetWindowText(friction?L"Required head loss (in.WG / 100 ft)":L"Required head loss");
+        GetDlgItem(NC_HEAD_LABEL)->SetWindowText(L"Head loss (in.WG / 100 ft)");
+        GetDlgItem(NC_VELOCITY_LABEL)->SetWindowText(friction?L"Velocity (FPM)":L"Required velocity (FPM)");
+        GetDlgItem(NC_SIZING_WARNING)->ShowWindow(friction && !m_sizingWarning.IsEmpty()?SW_SHOW:SW_HIDE);
         for(UINT id:{NC_HEAD_LABEL,NC_HEAD})GetDlgItem(id)->ShowWindow(friction?SW_SHOW:SW_HIDE);
-        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(!friction?SW_SHOW:SW_HIDE);
+        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(SW_SHOW);
         Relayout();
     }
     CEdit& NumberEdit(UINT id,LPCTSTR value)
@@ -239,11 +304,13 @@ protected:
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
         const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
-        const int parameters=sizing+202,material=parameters+244;
+        const bool friction=Text(NC_METHOD)==L"Equal Friction";
+        const int sizingHeight=friction?226+(m_sizingWarning.IsEmpty()?0:56):190;
+        const int parameters=sizing+sizingHeight+12,material=parameters+244;
         const int visualization=material+202;
         if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
-            {sizing,sizing+190},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
-        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+190},
+            {sizing,sizing+sizingHeight},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
+        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+sizingHeight},
             {parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
         auto heading=[&](UINT id,int y){Place(id,margin,y,full,28);};
         auto row=[&](UINT label,UINT control,int y,bool combo=false) {
@@ -286,7 +353,14 @@ protected:
         }
         heading(NC_SIZING,sizing+12);
         Place(NC_METHOD_LABEL,margin,sizing+54,full,24);Place(NC_METHOD,margin,sizing+86,full,240);
-        row(NC_HEAD_LABEL,NC_HEAD,sizing+144);row(NC_VELOCITY_LABEL,NC_VELOCITY,sizing+144);
+        if(friction) {
+            const int column=(full-12)/2;
+            Place(NC_HEAD_LABEL,margin,sizing+134,column,40);
+            Place(NC_VELOCITY_LABEL,margin+column+12,sizing+134,full-column-12,40);
+            Place(NC_HEAD,margin,sizing+180,column,34);
+            Place(NC_VELOCITY,margin+column+12,sizing+180,full-column-12,34);
+            Place(NC_SIZING_WARNING,margin,sizing+226,full,44);
+        } else row(NC_VELOCITY_LABEL,NC_VELOCITY,sizing+144);
         heading(NC_PARAMETERS,parameters+12);
         row(NC_INCREMENT_LABEL,NC_INCREMENT,parameters+54,true);row(NC_MIN_LABEL,NC_MIN,parameters+98,true);
         row(NC_MAX_LABEL,NC_MAX,parameters+142,true);row(NC_ASPECT_LABEL,NC_ASPECT,parameters+186);
@@ -370,6 +444,8 @@ protected:
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
         Label(L"Required head loss (in.WG / 100 ft)",NC_HEAD_LABEL);NumberEdit(NC_HEAD,L"0.1");
         Label(L"Required velocity (FPM)",NC_VELOCITY_LABEL);NumberEdit(NC_VELOCITY,L"1000");
+        Label(L"",NC_SIZING_WARNING);
+        UiStyle::TextColor(*GetDlgItem(NC_SIZING_WARNING),UiStyle::Colors(m_hWnd).amber);
         Label(L"Sizing parameters",NC_PARAMETERS,true);
         Label(L"Size increment (mm)",NC_INCREMENT_LABEL);m_increment=&Combo(NC_INCREMENT);
         Fill(*m_increment,{L"25",L"50",L"100"},L"25");
@@ -421,7 +497,13 @@ protected:
             return TRUE;
         }
         if(id>=ML_SCOPE_LABEL){HandlePrototypeCommand(id,code);return TRUE;}
-        if(id==NC_METHOD && code==CBN_SELCHANGE)UpdateMethod();
+        if(id==NC_METHOD && code==CBN_SELCHANGE) {
+            UpdateMethod();SynchronizeSizing();
+        }
+        if(code==EN_KILLFOCUS && (id==NC_HEAD || id==NC_VELOCITY || id==NC_ROUGHNESS || id==NC_ASPECT))
+            SynchronizeSizing(id==NC_VELOCITY);
+        if((code==CBN_SELCHANGE || code==CBN_EDITCHANGE) &&
+           (id==NC_MIN || id==NC_MAX || id==NC_INCREMENT))SynchronizeSizing();
         if(m_multiUi.Multi() && id!=NC_NEW) {
             if(code==BN_CLICKED && id==NC_ROOT) {
                 NetworkActions::Request(NetworkActions::Action::PickRoot,m_hWnd);
@@ -516,7 +598,7 @@ public:
         CheckDlgButton(NC_BOD,draft.bod?BST_CHECKED:BST_UNCHECKED);
         CheckDlgButton(NC_DIMENSIONS,draft.dimensions?BST_CHECKED:BST_UNCHECKED);
         Status(NetworkSession::Current().message);
-        UpdateMethod();UpdateSelectionState();m_loading=false; ScrollTo(0);
+        UpdateMethod();SynchronizeSizing();UpdateSelectionState();m_loading=false; ScrollTo(0);
     }
     void NewDraft()
     {
@@ -535,6 +617,7 @@ public:
             }
             LoadForm(NetworkSession::Current().form);
         }
+        if(!m_loading && m_terminalFlowKey!=TerminalFlowKey())SynchronizeSizing();
         UpdateSelectionState();Status(NetworkSession::Current().message);
         if(NetworkSession::Current().analysisUi.Running())
             RedrawWindow(nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
