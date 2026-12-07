@@ -457,7 +457,7 @@ protected:
         Label(L"Duct material",NC_MATERIAL_SECTION,true);
         Label(L"Material",NC_MATERIAL_LABEL);m_material=&Combo(NC_MATERIAL);
         Fill(*m_material,{L"Galvanized Steel",L"Stainless Steel",L"Aluminum",L"Carbon Steel"},L"Galvanized Steel");
-        Label(L"Absolute roughness (mm)",NC_ROUGHNESS_LABEL);NumberEdit(NC_ROUGHNESS,L"0.15");
+        Label(L"Absolute roughness (mm)",NC_ROUGHNESS_LABEL);NumberEdit(NC_ROUGHNESS,L"0.21336");
         Control<CButton>(L"Analyze Network",BS_PUSHBUTTON,NC_ANALYZE);
         static_cast<UiButton*>(GetDlgItem(NC_ANALYZE))->SetPrimary(true);
         if(!m_analysisResults.Create(this,NC_ANALYSIS_RESULTS,m_font,m_buttonFont))return -1;

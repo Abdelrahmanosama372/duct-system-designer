@@ -538,7 +538,7 @@ public:
                 registered.ShowWindow(SW_HIDE);registration.ShowWindow(SW_SHOW);Pump();
                 for(auto item:{std::pair<UINT,const wchar_t*>{NC_METHOD,L"Equal Friction"},{NC_INCREMENT,L"25"},{NC_MIN,L"100"},
                     {NC_MAX,L"2000"},{NC_ASPECT,L"2.0"},{NC_HEAD,L"0.1"},{NC_VELOCITY,L"1000"},
-                    {NC_MATERIAL,L"Galvanized Steel"},{NC_ROUGHNESS,L"0.15"}})
+                    {NC_MATERIAL,L"Galvanized Steel"},{NC_ROUGHNESS,L"0.21336"}})
                 {registration.GetDlgItemText(item.first,value);if(value!=item.second)++errors;}
                 auto visible=[&](UINT id){return (registration.GetDlgItem(id)->GetStyle()&WS_VISIBLE)!=0;};
                 if(!visible(NC_HEAD) || visible(NC_VELOCITY) || !visible(NC_HEAD_LABEL) || visible(NC_VELOCITY_LABEL))++errors;

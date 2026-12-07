@@ -8,7 +8,7 @@ struct NetworkDraft {
     CString name, system = L"Supply Air";
     CString minimum = L"100", maximum = L"2000", increment = L"25", aspect = L"2.0";
     CString sizingMethod = L"Equal Friction", headLoss = L"0.1", velocity = L"1000";
-    CString material = L"Galvanized Steel", roughness = L"0.15";
+    CString material = L"Galvanized Steel", roughness = L"0.21336";
     bool segments = true, flow = false, bod = false, dimensions = false;
     bool visualizationVisible = true;
     CString segmentCount = L"--", totalFlow = L"--", status = L"Configured";
