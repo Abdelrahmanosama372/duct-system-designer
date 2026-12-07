@@ -575,6 +575,18 @@ protected:
         return ScrollPage::OnCommand(wp,lp);
     }
 public:
+    BOOL PreTranslateMessage(MSG* message) override
+    {
+        if(message->message==WM_KEYDOWN && message->wParam==VK_RETURN &&
+           !m_loading && !m_multiUi.Multi() && Text(NC_METHOD)==L"Equal Friction" &&
+           ::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd()) {
+            static_cast<CEdit*>(GetDlgItem(NC_HEAD))->SetSel(-1,0);
+            // Leaving the field commits through the existing EN_KILLFOCUS synchronization.
+            SetFocus();
+            return TRUE;
+        }
+        return ScrollPage::PreTranslateMessage(message);
+    }
     void LoadDraft(size_t index)
     {
         if(index>=NetworkSession::Drafts().size())return;
