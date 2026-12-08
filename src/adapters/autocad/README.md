@@ -81,7 +81,6 @@ currently registers project information in memory. Keep `Module.cpp` as the sole
 For AutoCAD 2025, add `-DDSD_AUTOCAD_VERSION=2025`, use the 2025 SDK root,
 and choose a separate build directory such as `build-arx-2025`. The default
 remains 2027. Build one ARX per version; do not interchange the binaries.
-See [multi-version CI and build instructions](../../../docs/ci-autocad.md).
 
 ## Use the adapter as the CMake entry point
 

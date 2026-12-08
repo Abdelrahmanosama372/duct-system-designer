@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Autodesk supports VS 2022 17.14 for native ObjectARX 2027; see docs/ci-autocad.md.
+          # Autodesk supports VS 2022 17.14 for native ObjectARX 2027.
           # Each SDK is downloaded, configured, tested and packaged independently.
           - autocad: '2027'
             runner: windows-2022
