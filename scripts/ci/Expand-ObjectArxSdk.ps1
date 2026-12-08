@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Archive,
-    [Parameter(Mandatory)][string]$Destination
+    [Parameter(Mandatory)][string]$Destination,
+    [ValidateSet('2025', '2027')][string]$AutoCADVersion = '2027'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,11 +31,12 @@ if ($sevenZipCommand) {
 if ($LASTEXITCODE -ne 0) { throw "7-Zip SDK extraction failed (exit $LASTEXITCODE)" }
 
 # Discover the actual root (normally CDROM1) rather than assuming archive nesting.
+$api = if ($AutoCADVersion -eq '2025') { '25' } else { '26' }
 $requiredFiles = @(
     'inc\adui.h', 'inc\AcRxDefault.def', 'inc-x64\acadi.h',
-    'lib-x64\rxapi.lib', 'lib-x64\acdb26.lib', 'lib-x64\acge26.lib',
+    'lib-x64\rxapi.lib', "lib-x64\acdb$api.lib", "lib-x64\acge$api.lib",
     'lib-x64\acgeoment.lib', 'lib-x64\accore.lib', 'lib-x64\acad.lib',
-    'lib-x64\adui26.lib', 'lib-x64\acui26.lib', 'lib-x64\AcPal.lib'
+    "lib-x64\adui$api.lib", "lib-x64\acui$api.lib", 'lib-x64\AcPal.lib'
 )
 $roots = @(Get-ChildItem -LiteralPath $Destination -Filter adui.h -File -Recurse |
     Where-Object { $_.Directory.Name -eq 'inc' } |
@@ -48,7 +50,7 @@ $roots = @(Get-ChildItem -LiteralPath $Destination -Filter adui.h -File -Recurse
         $missing.Count -eq 0
     })
 if ($roots.Count -ne 1) {
-    throw "Expected one ObjectARX 2027 SDK root with inc, inc-x64 and all required lib-x64 files; found $($roots.Count)"
+    throw "Expected one ObjectARX $AutoCADVersion SDK root with inc, inc-x64 and all required lib-x64 files; found $($roots.Count)"
 }
 $root = $roots[0]
 Write-Host "Verified ObjectARX SDK root: $root"

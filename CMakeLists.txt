@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 project(DuctSystemDesigner LANGUAGES CXX)
 
-option(DSD_BUILD_AUTOCAD "Build the AutoCAD ObjectARX 2027 application" ${WIN32})
+option(DSD_BUILD_AUTOCAD "Build the AutoCAD ObjectARX application" ${WIN32})
 if(DSD_BUILD_AUTOCAD)
     if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "DSD_BUILD_AUTOCAD requires Windows, MSVC, and an x64 generator.")

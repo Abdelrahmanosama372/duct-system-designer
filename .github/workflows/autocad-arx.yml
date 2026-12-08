@@ -27,7 +27,7 @@ jobs:
       matrix:
         include:
           # Autodesk supports VS 2022 17.14 for native ObjectARX 2027; see docs/ci-autocad.md.
-          # Another release needs its own SDK secret and verified toolchain/finder.
+          # Each SDK is downloaded, configured, tested and packaged independently.
           - autocad: '2027'
             runner: windows-2022
             generator: Visual Studio 17 2022
@@ -35,6 +35,13 @@ jobs:
             vc_tools: 14.44.35207
             windows_sdk: 10.0.22621.0
             sdk_secret: OBJECTARX_2027_DOWNLOAD_URL
+          - autocad: '2025'
+            runner: windows-2022
+            generator: Visual Studio 17 2022
+            toolset: v143
+            vc_tools: 14.44.35207
+            windows_sdk: 10.0.22621.0
+            sdk_secret: OBJECTARX_2025_DOWNLOAD_URL
     defaults:
       run:
         shell: pwsh
@@ -84,7 +91,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:SDK_URL)) {
-              throw 'ObjectARX 2027 download URL is missing'
+              throw "ObjectARX ${{ matrix.autocad }} download URL is missing"
           }
           $archive = "$env:RUNNER_TEMP\ObjectARX${{ matrix.autocad }}.exe"
           Invoke-WebRequest -Uri $env:SDK_URL -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
@@ -95,7 +102,7 @@ jobs:
       - name: Extract and verify ObjectARX SDK
         id: sdk
         run: |
-          ./scripts/ci/Expand-ObjectArxSdk.ps1 -Archive "$env:RUNNER_TEMP\ObjectARX${{ matrix.autocad }}.exe" -Destination "$env:RUNNER_TEMP\ObjectARX-${{ matrix.autocad }}"
+          ./scripts/ci/Expand-ObjectArxSdk.ps1 -Archive "$env:RUNNER_TEMP\ObjectARX${{ matrix.autocad }}.exe" -Destination "$env:RUNNER_TEMP\ObjectARX-${{ matrix.autocad }}" -AutoCADVersion '${{ matrix.autocad }}'
 
       - name: Install GoogleTest for existing CMake tests
         env:
@@ -124,6 +131,7 @@ jobs:
             "-DCMAKE_GENERATOR_INSTANCE=$env:VS_INSTANCE" `
             "-DCMAKE_SYSTEM_VERSION=$env:WINDOWS_SDK_VERSION" `
             "-DOBJECTARX_ROOT=$env:SDK_ROOT" `
+            "-DDSD_AUTOCAD_VERSION=${{ matrix.autocad }}" `
             "-DCMAKE_PREFIX_PATH=$env:GTEST_INSTALL" `
             -DDSD_BUILD_AUTOCAD=ON -DBUILD_TESTING=ON -DDUCT_UI_BUILD_CHECKS=ON `
             -DDSD_FETCH_YAML_CPP=ON -DDSD_FETCH_OPENXLSX=ON
