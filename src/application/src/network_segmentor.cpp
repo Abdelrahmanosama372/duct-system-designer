@@ -143,15 +143,35 @@ LineInfo make_segment(const Chain& chain, const std::vector<Edge>& pieces,
 
 std::vector<LineInfo> NetworkSegmentor::segment(
     const std::vector<SourcePath>& lines, const std::vector<geometry::Point>& split_points,
-    const NetworkProcessingOptions& options, const std::vector<LineInfo>& previous_segments) const {
+    const NetworkProcessingOptions& options, const std::vector<LineInfo>& previous_segments,
+    const std::vector<ExcludedSourceSpan>& excluded_spans) const {
     detail::validate(options);
     for (const auto& line : lines)
         if (line.has_curves)
             throw std::invalid_argument("Curved polylines are not supported");
-    const auto pieces =
-        split_edges(detail::edges(lines), split_points, options.connection_tolerance_mm);
+    auto cut_points = split_points;
+    for (const auto& span : excluded_spans) {
+        cut_points.push_back(span.raw_line.start);
+        cut_points.push_back(span.raw_line.end);
+    }
+    auto pieces =
+        split_edges(detail::edges(lines), cut_points, options.connection_tolerance_mm);
+    // Exclude raw pieces before chaining and minimum-length validation. A new
+    // block may split an ignored span into arbitrarily short pieces.
+    std::erase_if(pieces, [&](const auto& piece) {
+        return std::any_of(
+            excluded_spans.begin(), excluded_spans.end(), [&](const auto& excluded) {
+                const bool same_source =
+                    excluded.source.source_id == piece.source.source_id &&
+                    excluded.source.vertex_index == piece.source.vertex_index;
+                const detail::Edge span{excluded.raw_line.start, excluded.raw_line.end, {}};
+                return same_source &&
+                       detail::projection(piece.a, span, options.connection_tolerance_mm) &&
+                       detail::projection(piece.b, span, options.connection_tolerance_mm);
+            });
+    });
     const auto connections =
-        build_connections(pieces, split_points, options.connection_tolerance_mm);
+        build_connections(pieces, cut_points, options.connection_tolerance_mm);
     std::vector<bool> consumed(pieces.size());
     std::vector<LineInfo> result;
     auto next_id = detail::next_item_number(previous_segments);

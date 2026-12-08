@@ -30,6 +30,10 @@ class DsdApplication {
     [[nodiscard]] std::vector<VisualizationText>
     create_visualization_texts(const DuctNetwork& network,
                                const VisualizationTextFields& fields) const;
+    [[nodiscard]] BranchExclusionSummary
+    describe_network_branch(const DuctNetwork& network, const std::string& segment_id) const;
+    [[nodiscard]] DuctNetwork
+    exclude_network_branch(DuctNetwork network, const std::string& segment_id) const;
     void register_network(DuctNetwork network);
     void delete_network(const std::string& id);
     [[nodiscard]] const std::map<std::string, RegisteredNetwork>& registered_networks() const noexcept;

@@ -2,6 +2,6 @@
 
 namespace Autocad::Commands
 {
-    void RegisterUiCommands();
+    void RegisterUiCommands(void* app_id);
     void UnregisterUiCommands();
 }

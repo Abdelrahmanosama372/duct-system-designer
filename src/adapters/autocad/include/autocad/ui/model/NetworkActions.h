@@ -14,6 +14,10 @@ struct ReportExportCompletion { bool success; CString message; };
 using ReportExportHandler=bool (*)(const dsd::reports::ReportRequest&,HWND);
 void SetReportExportHandler(ReportExportHandler handler);
 bool RequestReportExport(const dsd::reports::ReportRequest& request,HWND window);
+struct BranchExclusionRequest { std::string network_id, segment_id; };
+using BranchExclusionHandler=bool (*)(const BranchExclusionRequest&,HWND);
+void SetBranchExclusionHandler(BranchExclusionHandler handler);
+bool RequestBranchExclusion(const BranchExclusionRequest& request,HWND window);
 using DrawingChangeHandler = void (*)(const std::function<void()>&);
 void SetDrawingChangeHandler(DrawingChangeHandler handler);
 void CommitDrawingChange(const std::function<void()>& change);
@@ -34,6 +38,7 @@ enum class Action {
     RemoveAirTerminalType,
     RegisterNetwork,
     Generate3DGeometry,
+    ExcludeBranch,
     ExportReports
 };
 struct Geometry3DRequest {

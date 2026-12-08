@@ -4,6 +4,9 @@
 #include "autocad/ui/Designer.h"
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/PropertiesSession.h"
+#include "autocad/ui/model/NetworkActions.h"
+#include "autocad/ui/model/ApplicationSession.h"
+#include "dbents.h"
 #include "acdocman.h"
 #include "adscodes.h"
 #include <stdexcept>
@@ -80,7 +83,7 @@ class SelectionWindow final : public CWnd {
                 ImpliedSelection remaining;
                 Adesk::Int32 count=0;
                 if(remaining.Read() && acedSSLength(remaining.entities,&count)==RTNORM && count>0)
-                    acutPrintf(L"\nProperties applied, but the drawing selection could not be cleared.");
+                    acutPrintf(L"\nEdit applied, but the drawing selection could not be cleared.");
             }
             PropertiesSession::Clear();
             auto* view = acedGetAcadDwgView();
@@ -167,6 +170,68 @@ ON_MESSAGE(propertyApplyCompleted, OnPropertyApplyCompleted)
 END_MESSAGE_MAP()
 SelectionWindow window;
 bool initialized = false;
+class BranchContextMenu final : public AcEdUIContext {
+    static constexpr UINT excludeBranch = 1;
+    HMENU menu = nullptr;
+    AcApDocument* targetDocument = nullptr;
+    std::optional<NetworkActions::BranchExclusionRequest> target;
+
+  public:
+    void* getMenuContext(const AcRxClass*, const AcDbObjectIdArray& entities) override {
+        target.reset();
+        targetDocument=acDocManager->mdiActiveDocument();
+        const auto& session = NetworkSession::Current();
+        if (session.busy || !session.network || entities.isEmpty())
+            return nullptr;
+        try {
+            for (int i = 0; i < entities.length(); ++i) {
+                const auto identity = Autocad::Network::ResolveCurrentVisualization(entities[i]);
+                if (!identity || identity->type != L"segment")
+                    return nullptr;
+                NetworkActions::BranchExclusionRequest selected{
+                    std::string(identity->network_id.begin(), identity->network_id.end()),
+                    std::string(identity->item_id.begin(), identity->item_id.end())};
+                if (target && (target->network_id != selected.network_id ||
+                               target->segment_id != selected.segment_id))
+                    return nullptr;
+                target = std::move(selected);
+            }
+            (void)DuctUi::Application().describe_network_branch(*session.network,
+                                                                target->segment_id);
+            if (!menu) {
+                menu = ::CreatePopupMenu();
+                if (!menu || !::AppendMenuW(menu, MF_STRING, excludeBranch, L"Exclude Branch...")) {
+                    Release();
+                    return nullptr;
+                }
+            }
+            return &menu;
+        } catch (const std::exception&) {
+            target.reset();
+            return nullptr;
+        } catch (CException* error) {
+            error->Delete();
+            target.reset();
+            return nullptr;
+        }
+    }
+    void onCommand(Adesk::UInt32 command) override {
+        if (command == excludeBranch && target && targetDocument==acDocManager->mdiActiveDocument()) {
+            if (!NetworkActions::RequestBranchExclusion(*target, nullptr))
+                acutPrintf(L"\nCould not start branch exclusion. Finish the current command and "
+                           L"try again.");
+        }
+        target.reset();
+    }
+    void Release() {
+        if (menu)
+            ::DestroyMenu(menu);
+        menu = nullptr;
+        target.reset();
+    }
+};
+BranchContextMenu branchMenu;
+bool branchMenuRegistered = false;
 class EditorReactor final : public AcEditorReactor {
     void pickfirstModified() override { window.Schedule(); }
     void commandEnded(const ACHAR*) override { window.ResumeCompletion(); }
@@ -181,7 +246,7 @@ class DocumentReactor final : public AcApDocManagerReactor {
 DocumentReactor documentReactor;
 } // namespace
 
-void Autocad::VisualizationSelection::Initialize() {
+void Autocad::VisualizationSelection::Initialize(void* app_id) {
     if (initialized)
         return;
     CAcModuleResourceOverride resources;
@@ -192,16 +257,20 @@ void Autocad::VisualizationSelection::Initialize() {
     }
     acedEditor->addReactor(&editorReactor);
     acDocManager->addReactor(&documentReactor);
+    branchMenuRegistered=acedAddObjectContextMenu(AcDbEntity::desc(),&branchMenu,app_id)!=Adesk::kFalse;
+    if(!branchMenuRegistered)acutPrintf(L"\nCould not register the Exclude Branch shortcut menu.");
     initialized = true;
 }
 void Autocad::VisualizationSelection::Shutdown() {
     if (!initialized)
         return;
     initialized = false;
+    if(branchMenuRegistered)acedRemoveObjectContextMenu(AcDbEntity::desc(),&branchMenu);
+    branchMenuRegistered=false;branchMenu.Release();
     acedEditor->removeReactor(&editorReactor);
     acDocManager->removeReactor(&documentReactor);
     if (::IsWindow(window.m_hWnd))
         window.DestroyWindow();
     PropertiesSession::Clear();
 }
-void Autocad::VisualizationSelection::CompletePropertyApply() { window.CompleteApply(); }
+void Autocad::VisualizationSelection::CompleteEdit() { window.CompleteApply(); }

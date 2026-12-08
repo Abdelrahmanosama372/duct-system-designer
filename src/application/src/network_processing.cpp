@@ -1,5 +1,6 @@
 #include "application/application.hpp"
 #include "network_equipment.hpp"
+#include "network_branch_exclusion.hpp"
 #include "network_topology.hpp"
 #include <algorithm>
 #include <iomanip>
@@ -44,9 +45,10 @@ DuctNetwork DsdApplication::prepare_network(DuctNetwork draft,
     draft.root = draft.lines.front();
     auto equipment = detail::match_equipment(draft, blocks);
     draft.segmented_lines_infos = network_segmentor_.segment(
-        draft.lines, equipment.split_points, draft.options, draft.segmented_lines_infos);
+        draft.lines, equipment.split_points, draft.options, draft.segmented_lines_infos, draft.excluded_spans);
     draft.air_terminal_blocks_infos = std::move(equipment.air_terminals);
     draft.damper_blocks_infos = std::move(equipment.dampers);
+    detail::prune_excluded_equipment(draft);
     draft.network_ids_tree = detail::build_network_ids_tree(draft);
 
     draft.segmented_lines_vis_rectangles.clear();
