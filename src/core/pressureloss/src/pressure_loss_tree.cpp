@@ -44,8 +44,10 @@ PressureLossTree::build(std::shared_ptr<const ductsystem::DuctSystem> system,
             throw std::invalid_argument("Invalid component pressure-loss paths");
         const auto index = append(values.front());
         if (const auto terminal = endpoints.find(id); terminal != endpoints.end()) {
-            if (!source.children().empty())
-                throw std::invalid_argument("Terminal neck endpoint must be a leaf component");
+            if (std::any_of(source.children().begin(),source.children().end(),[](const auto& child) {
+                return !dynamic_cast<const ductsystem::RectangularEndcap*>(&child->component());
+            }))
+                throw std::invalid_argument("Route endpoint must have no downstream components other than end caps");
             tree.nodes_[index].terminal_id = terminal->second;
             visited_endpoints.insert(id);
         }

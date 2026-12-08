@@ -57,7 +57,7 @@ void write_pressure_2(Workbook &workbook, const application::reports::PressureLo
     for (const auto &route : data.routes) {
         append_row(heading, row);
         sheet.text(row, 1,
-                   (route.maximum_loss ? "Maximum pressure-loss route — " : "Terminal route — ") +
+                   (route.maximum_loss ? "Maximum pressure-loss route — " : (route.terminal_id.starts_with("DUCT-")?"Duct endpoint route — ":"Terminal route — ")) +
                        route.terminal_id);
         auto merge = merges.append_child("mergeCell");
         merge.append_attribute("ref") =

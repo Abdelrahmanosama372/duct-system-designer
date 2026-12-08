@@ -13,12 +13,14 @@ struct Snapshot {
     Selection selection;
     std::wstring network_name;
     dsd::application::Metadata metadata;
+    bool calculated_flow=false;
 };
 void Attach(HWND window);
 void Detach(HWND window);
 void StopNotifications();
 void Select(Selection selection);
 void Clear();
+void Refresh();
 std::optional<Snapshot> Read();
 void Apply(const Selection& expected, const dsd::application::Metadata& changes);
 } // namespace PropertiesSession

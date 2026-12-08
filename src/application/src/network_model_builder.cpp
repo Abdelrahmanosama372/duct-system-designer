@@ -141,7 +141,8 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
                                         const ductsystem::FittingSizingConfig &fittings) const {
     NetworkModel result;
     result.topology = topology_analyzer_.analyze(network);
-    (void)NetworkInputResolver{}.resolve_terminal_flows(result.topology);
+    if(!NetworkInputResolver{}.resolve_flows(network,result.topology))
+        throw std::invalid_argument("Cannot build a model with unresolved terminal-derived flows");
     auto system =
         system_builder_.build(network.id, result.topology,
                               {material(network.material), ductsystem::PressureLevel::LowPressure,

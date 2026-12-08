@@ -13,6 +13,7 @@ namespace dsd::application {
 
 using Metadata = std::map<std::string, std::string>;
 enum class NetworkSystemType { Supply, Return, Exhaust };
+enum class NetworkFlowSource { AirTerminals, ManualDuctFlows };
 enum class NetworkMaterial { GalvanizedSteel, StainlessSteel, Aluminum, CarbonSteel };
 enum class NetworkItemType { Segment, AirTerminal, Damper };
 
@@ -99,6 +100,7 @@ struct DuctNetwork {
     std::string id;
     std::wstring name;
     NetworkSystemType system_type = NetworkSystemType::Supply;
+    NetworkFlowSource flow_source = NetworkFlowSource::AirTerminals;
     NetworkMaterial material = NetworkMaterial::GalvanizedSteel;
     NetworkSizingConfiguration sizing;
     std::string document_key;

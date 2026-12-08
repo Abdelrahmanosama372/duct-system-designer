@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <set>
+#include "application/network_input_resolver.hpp"
 
 namespace Autocad::Persistence {
 using namespace detail;
@@ -96,7 +97,9 @@ NetworkDraft form(const NetworkRecord &record) {
     out.bod = record.visualization_fields.bod;
     out.visualizationVisible = record.visualization_visible;
     out.segmentCount.Format(L"%zu", n.segmented_lines_infos.size());
-    out.totalFlow.Format(L"%.12g CFM", network_total_flow(n));
+    out.flowSource=n.flow_source;
+    const auto flow=resolve_network_flows(n).root;
+    out.totalFlow=CString(network_flow_text(flow).c_str())+(flow?L" CFM":L"");
     out.status = !r.consistent() ? L"Inconsistent" : r.generation ? L"Generated" : L"Registered";
     return out;
 }

@@ -413,7 +413,7 @@ template <class A, class T> void fields(A &a, T &x) {
           x.head_loss_in_wg_per_100ft, x.velocity_fpm, x.roughness_mm, x.air_density_kg_m3,
           x.dynamic_viscosity_pa_s);
     else if constexpr (std::is_same_v<U, DuctNetwork>) {
-        a(x.id, x.name, x.system_type, x.material, x.sizing, x.root, x.lines,
+        a(x.id, x.name, x.system_type, x.flow_source, x.material, x.sizing, x.root, x.lines,
           x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos, x.excluded_spans,
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
@@ -568,6 +568,8 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         network.system_type != NetworkSystemType::Return &&
         network.system_type != NetworkSystemType::Exhaust)
         throw std::invalid_argument("Invalid saved system type");
+    if(network.flow_source!=NetworkFlowSource::AirTerminals && network.flow_source!=NetworkFlowSource::ManualDuctFlows)
+        throw std::invalid_argument("Invalid saved flow source");
     if (network.material != NetworkMaterial::GalvanizedSteel &&
         network.material != NetworkMaterial::StainlessSteel &&
         network.material != NetworkMaterial::Aluminum &&

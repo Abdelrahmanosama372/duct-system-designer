@@ -3,11 +3,12 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include <tuple>
+#include "application/network_input_resolver.hpp"
 
 namespace {
 std::vector<HWND> listeners;
 auto settings(const NetworkDraft& form) {
-    return std::tie(form.name, form.system, form.minimum, form.maximum, form.increment, form.aspect,
+    return std::tie(form.name, form.system, form.flowSource, form.minimum, form.maximum, form.increment, form.aspect,
                     form.sizingMethod, form.headLoss, form.velocity, form.material, form.roughness,
                     form.segments, form.flow, form.bod, form.dimensions);
 }
@@ -36,7 +37,15 @@ void NetworkSession::StopNotifications() {
     }
     listeners.clear();
 }
+void NetworkSession::RefreshFlowSummary() {
+    auto& session=Current();
+    if(!session.network)return;
+    const auto flow=dsd::application::resolve_network_flows(*session.network).root;
+    const auto text=dsd::application::network_flow_text(flow);
+    session.form.totalFlow=CString(text.c_str())+(flow?L" CFM":L"");
+}
 void NetworkSession::InvalidateAnalysis() {
+    RefreshFlowSummary();
     Current().analysis.reset();
     auto& presentation=Current().analysisUi;
     if(presentation.Visible()) {
@@ -63,16 +72,19 @@ void NetworkSession::Reset() {
     ResetDraft();
     NextId() = 1;
 }
-void NetworkSession::UpdateForm(const NetworkDraft& form) {
+void NetworkSession::UpdateForm(const NetworkDraft& form,bool copy_calculated_flows) {
     auto updated = form;
     if (Current().editing_network_id)
         updated.name = Current().form.name;
     const bool changed = settings(Current().form) != settings(updated);
+    const bool mode_changed=Current().network && Current().network->flow_source!=updated.flowSource;
+    if(Current().network)
+        dsd::application::set_network_flow_source(*Current().network,updated.flowSource,copy_calculated_flows);
     Current().form = std::move(updated);
-    if (changed)
-        InvalidateAnalysis();
-    if (!Current().network)
+    if (!Current().network) {
+        if(changed)InvalidateAnalysis();
         return;
+    }
     auto& network = *Current().network;
     const auto& saved = Current().form;
     network.name = {saved.name.GetString(), static_cast<std::size_t>(saved.name.GetLength())};
@@ -84,4 +96,6 @@ void NetworkSession::UpdateForm(const NetworkDraft& form) {
                        : saved.material == L"Aluminum"      ? NetworkMaterial::Aluminum
                        : saved.material == L"Carbon Steel"  ? NetworkMaterial::CarbonSteel
                                                             : NetworkMaterial::GalvanizedSteel;
+    if(changed)InvalidateAnalysis();
+    if(mode_changed)PropertiesSession::Refresh();
 }

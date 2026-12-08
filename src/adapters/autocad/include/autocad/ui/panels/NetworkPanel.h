@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cwchar>
 #include <stdexcept>
+#include "application/network_input_resolver.hpp"
 
 enum NetworkControl : UINT
 {
@@ -22,6 +23,7 @@ enum NetworkControl : UINT
     NC_SEGMENTS, NC_FLOW, NC_BOD, NC_DIMENSIONS, NC_REFRESH, NC_STATUS, NC_NOTICE,
     NC_METHOD_LABEL,NC_METHOD,NC_HEAD_LABEL,NC_HEAD,NC_VELOCITY_LABEL,NC_VELOCITY,
     NC_PARAMETERS,NC_MATERIAL_SECTION,NC_MATERIAL_LABEL,NC_MATERIAL,NC_ROUGHNESS_LABEL,NC_ROUGHNESS,
+    NC_FLOW_SOURCE_LABEL=2200,NC_FLOW_SOURCE,
     NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS, NC_TERMINAL_COUNT, NC_TERMINAL_EMPTY, NC_TERMINAL_CLEAR
 };
 void RefreshNetworkCards();
@@ -146,6 +148,7 @@ class NetworkRegistrationPage : public ScrollPage
         const bool root=network && network->root.has_value();
         const auto& view=session.analysisUi;
         for(auto& control:m_controls)control->EnableWindow(!view.Running());
+        GetDlgItem(NC_FLOW_SOURCE)->EnableWindow(!session.busy && !view.Running());
         static_cast<UiButton*>(GetDlgItem(NC_ROOT))->SetSelectionComplete(root);
         static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && !network->air_terminal_blocks_infos.empty());
         static_cast<UiButton*>(GetDlgItem(NC_DAMPER))->SetSelectionComplete(root && network->damper_block_name.has_value());
@@ -193,6 +196,8 @@ class NetworkRegistrationPage : public ScrollPage
     {
         NetworkDraft draft=NetworkSession::Current().form;
         draft.name=Text(NC_NAME); draft.system=Text(NC_SYSTEM);
+        draft.flowSource=static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->GetCurSel()==1
+            ?dsd::application::NetworkFlowSource::ManualDuctFlows:dsd::application::NetworkFlowSource::AirTerminals;
         draft.sizingMethod=Text(NC_METHOD);draft.headLoss=Text(NC_HEAD);draft.velocity=Text(NC_VELOCITY);
         draft.material=Text(NC_MATERIAL);draft.roughness=Text(NC_ROUGHNESS);
         draft.minimum=Text(NC_MIN); draft.maximum=Text(NC_MAX);
@@ -239,11 +244,11 @@ protected:
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
         const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
-        const int parameters=sizing+202,material=parameters+244;
+        const int parameters=sizing+290,material=parameters+244;
         const int visualization=material+202;
         if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
-            {sizing,sizing+190},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
-        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+190},
+            {sizing,sizing+278},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
+        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+278},
             {parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
         auto heading=[&](UINT id,int y){Place(id,margin,y,full,28);};
         auto row=[&](UINT label,UINT control,int y,bool combo=false) {
@@ -287,6 +292,7 @@ protected:
         heading(NC_SIZING,sizing+12);
         Place(NC_METHOD_LABEL,margin,sizing+54,full,24);Place(NC_METHOD,margin,sizing+86,full,240);
         row(NC_HEAD_LABEL,NC_HEAD,sizing+144);row(NC_VELOCITY_LABEL,NC_VELOCITY,sizing+144);
+        Place(NC_FLOW_SOURCE_LABEL,margin,sizing+190,full,24);Place(NC_FLOW_SOURCE,margin,sizing+222,full,240);
         heading(NC_PARAMETERS,parameters+12);
         row(NC_INCREMENT_LABEL,NC_INCREMENT,parameters+54,true);row(NC_MIN_LABEL,NC_MIN,parameters+98,true);
         row(NC_MAX_LABEL,NC_MAX,parameters+142,true);row(NC_ASPECT_LABEL,NC_ASPECT,parameters+186);
@@ -366,6 +372,8 @@ protected:
         Control<CButton>(L"Clear All",BS_PUSHBUTTON,NC_TERMINAL_CLEAR);
         Label(L"Damper Block:",NC_DAMPER_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_DAMPER);
         Label(L"Sizing configuration",NC_SIZING,true);
+        Label(L"Flow Source",NC_FLOW_SOURCE_LABEL);
+        Fill(Combo(NC_FLOW_SOURCE),{L"Air Terminals",L"Manual Duct Flows"},L"Air Terminals");
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
         Label(L"Required head loss (in.WG / 100 ft)",NC_HEAD_LABEL);NumberEdit(NC_HEAD,L"0.1");
@@ -407,6 +415,25 @@ protected:
     BOOL OnCommand(WPARAM wp, LPARAM lp) override
     {
         if(m_loading)return ScrollPage::OnCommand(wp,lp);
+        if(LOWORD(wp)==NC_FLOW_SOURCE && HIWORD(wp)==CBN_SELCHANGE) {
+            if(NetworkSession::Current().busy) {
+                static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->SetCurSel(NetworkSession::Current().form.flowSource==dsd::application::NetworkFlowSource::ManualDuctFlows?1:0);return TRUE;
+            }
+            const auto updated=Read();bool copy=false;
+            const auto& session=NetworkSession::Current();
+            if(session.network && session.network->flow_source==dsd::application::NetworkFlowSource::AirTerminals &&
+                updated.flowSource==dsd::application::NetworkFlowSource::ManualDuctFlows &&
+                dsd::application::resolve_network_flows(*session.network).complete()) {
+                const int answer=::MessageBoxW(m_hWnd,L"Copy the current calculated duct flows into the manual flow inputs?\n\nChoose No to keep any existing manual inputs.",L"Manual Duct Flows",MB_YESNOCANCEL|MB_ICONQUESTION);
+                if(answer==IDCANCEL){static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->SetCurSel(0);return TRUE;}copy=answer==IDYES;
+            }
+            try {
+                NetworkSession::UpdateForm(updated,copy);
+                if(NetworkSession::Current().network)NetworkActions::RefreshLabels(m_hWnd);
+            } catch(const std::exception& error){LoadForm(NetworkSession::Current().form);Status(CString(error.what()));}
+            UpdateSelectionState();return TRUE;
+        }
+
         const UINT id=LOWORD(wp), code=HIWORD(wp);
         if(id>=TerminalRowBase && id<TerminalRowBase+2*m_terminalRowsCreated &&
            (id-TerminalRowBase)%2==1 && code==BN_CLICKED) {
@@ -506,6 +533,7 @@ public:
     {
         m_loading=true;
         m_name->SetWindowText(draft.name); Select(m_system,draft.system);
+        static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->SetCurSel(draft.flowSource==dsd::application::NetworkFlowSource::ManualDuctFlows?1:0);
         Select(m_method,draft.sizingMethod);Select(m_material,draft.material);
         SetDlgItemText(NC_HEAD,draft.headLoss);SetDlgItemText(NC_VELOCITY,draft.velocity);
         SetDlgItemText(NC_ROUGHNESS,draft.roughness);

@@ -1,6 +1,8 @@
 #include "application/network_input_resolver.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 
 namespace dsd::application {
@@ -43,6 +45,92 @@ bool NetworkInputResolver::resolve_terminal_flows(NetworkTopology &topology) con
     for (std::size_t i = 0; i < flows.size(); ++i)
         topology.ducts[i].flow = flows[i];
     return true;
+}
+bool NetworkInputResolver::resolve_flows(const DuctNetwork &network,
+                                         NetworkTopology &topology) const {
+    switch (network.flow_source) {
+    case NetworkFlowSource::ManualDuctFlows: {
+        std::map<std::string, double> inputs;
+        for (const auto &segment : network.segmented_lines_infos)
+            inputs.emplace(segment.id,
+                           positive_metadata_value(segment.metadata, "flow").value_or(0));
+        for (auto &duct : topology.ducts)
+            duct.flow = inputs.at(duct.id);
+        return true;
+    }
+    case NetworkFlowSource::AirTerminals:
+        for (auto &duct : topology.ducts)
+            duct.flow = 0;
+        return resolve_terminal_flows(topology);
+    }
+    throw std::invalid_argument("Unsupported network flow source");
+}
+bool NetworkFlowValues::complete() const {
+    return !ducts.empty() && std::all_of(ducts.begin(), ducts.end(),
+                                         [](const auto &item) { return item.second.has_value(); });
+}
+NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
+    NetworkFlowValues result;
+    for (const auto &segment : network.segmented_lines_infos) {
+        result.ducts.emplace(segment.id, network.flow_source == NetworkFlowSource::ManualDuctFlows
+                                             ? std::optional<double>{positive_metadata_value(
+                                                                         segment.metadata, "flow")
+                                                                         .value_or(0)}
+                                             : std::nullopt);
+    }
+    if (network.flow_source == NetworkFlowSource::ManualDuctFlows) {
+        if (const auto root = result.ducts.find(network.network_ids_tree.root_id);
+            root != result.ducts.end())
+            result.root = root->second;
+        try {
+            // A picked polyline may be entered from its final free endpoint.
+            const auto topology = TopologyAnalyzer{}.analyze(network);
+            result.root = result.ducts.at(topology.ducts.front().id);
+        } catch (const std::invalid_argument &) {
+        }
+        return result;
+    }
+    if (network.flow_source != NetworkFlowSource::AirTerminals)
+        throw std::invalid_argument("Unsupported network flow source");
+    try {
+        auto topology = TopologyAnalyzer{}.analyze(network);
+        if (!NetworkInputResolver{}.resolve_flows(network, topology))
+            return result;
+        for (const auto &duct : topology.ducts)
+            result.ducts.at(duct.id) = duct.flow;
+        result.root = topology.ducts.front().flow;
+    } catch (const std::invalid_argument &) {
+        // An incomplete or invalid draft has no authoritative calculated flow.
+    }
+    return result;
+}
+std::string network_flow_text(std::optional<double> flow) {
+    if (!flow)
+        return "Unresolved";
+    std::ostringstream text;
+    text.imbue(std::locale::classic());
+    text << std::setprecision(12) << *flow;
+    return text.str();
+}
+void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source,
+                             bool copy_calculated_flows) {
+    if (source != NetworkFlowSource::AirTerminals && source != NetworkFlowSource::ManualDuctFlows)
+        throw std::invalid_argument("Unsupported network flow source");
+    if (source == network.flow_source)
+        return;
+    if (source == NetworkFlowSource::ManualDuctFlows && copy_calculated_flows) {
+        const auto flows = resolve_network_flows(network);
+        if (!flows.complete())
+            throw std::invalid_argument("Terminal-derived flows must be resolved before copying");
+        auto updated = network;
+        for (auto &segment : updated.segmented_lines_infos)
+            segment.metadata["flow"] = network_flow_text(flows.ducts.at(segment.id));
+        for (auto &rectangle : updated.segmented_lines_vis_rectangles)
+            rectangle.metadata["flow"] = network_flow_text(flows.ducts.at(rectangle.item_id));
+        updated.flow_source = source;
+        network = std::move(updated);
+    } else
+        network.flow_source = source;
 }
 AnalysisDuctDimensions
 NetworkInputResolver::resolve_dimensions(const DuctInfo &duct, const sizing::DuctSizer &sizer,

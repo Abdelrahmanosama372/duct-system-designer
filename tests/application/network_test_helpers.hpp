@@ -16,6 +16,8 @@ inline geometry::Block block(std::string id, std::wstring name, geometry::Point 
 }
 inline DuctNetwork draft(std::vector<SourcePath> lines) {
     DuctNetwork result;
+    // These fixtures supply duct inputs explicitly; terminal-flow tests opt in.
+    result.flow_source=NetworkFlowSource::ManualDuctFlows;
     result.id = "NET-001";
     result.root = lines.front();
     result.lines = std::move(lines);

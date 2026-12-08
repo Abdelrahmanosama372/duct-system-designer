@@ -1,5 +1,6 @@
 #include "application/visualization_text_factory.hpp"
 #include "network_geometry.hpp"
+#include "application/network_input_resolver.hpp"
 
 namespace dsd::application {
 namespace {
@@ -10,8 +11,10 @@ std::string value(const Metadata& metadata, const char* key, const char* fallbac
 std::vector<std::string> text_lines(const Metadata& metadata, NetworkItemType type,
                                     const VisualizationTextFields& fields) {
     std::vector<std::string> lines;
-    if (fields.flow)
-        lines.push_back(value(metadata, "flow", "0") + " cfm");
+    if (fields.flow) {
+        const auto flow=value(metadata,"flow","0");
+        lines.push_back(flow=="Unresolved"?flow:flow+" cfm");
+    }
     if (fields.dimensions) {
         const auto fallback = type == NetworkItemType::AirTerminal ? "none" : "AC";
         lines.push_back(value(metadata, "width", fallback) + " x " +
@@ -60,12 +63,16 @@ VisualizationTextFactory::create(const DuctNetwork& network,
     std::vector<VisualizationText> result;
     if (!fields.flow && !fields.dimensions && !fields.bod)
         return result;
+    const auto flows=fields.flow?resolve_network_flows(network):NetworkFlowValues{};
     for (const auto& segment : network.segmented_lines_infos) {
         const auto& rectangle = rectangle_for(network.segmented_lines_vis_rectangles, segment.id);
         const double rotation = std::atan2(segment.raw_line.end.y - segment.raw_line.start.y,
                                            segment.raw_line.end.x - segment.raw_line.start.x);
+        auto metadata=segment.metadata;
+        if(fields.flow && network.flow_source==NetworkFlowSource::AirTerminals)
+            metadata["flow"]=network_flow_text(flows.ducts.at(segment.id));
         result.push_back(layout(network, rectangle, rotation,
-                                text_lines(segment.metadata, NetworkItemType::Segment, fields)));
+                                text_lines(metadata, NetworkItemType::Segment, fields)));
     }
     for (const auto& terminal : network.air_terminal_blocks_infos) {
         const auto& rectangle =

@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <cmath>
 #include <limits>
+#include "application/network_input_resolver.hpp"
 
 namespace {
 CString wide(const std::string& text) {
@@ -40,7 +41,8 @@ dsd::application::NetworkSizingConfiguration sizing_config(const NetworkDraft& f
 }
 void summarize(NetworkDraft& form, const dsd::application::DuctNetwork& network) {
     form.segmentCount.Format(L"%zu", network.segmented_lines_infos.size());
-    form.totalFlow.Format(L"%.12g CFM", dsd::application::network_total_flow(network));
+    const auto flow=dsd::application::resolve_network_flows(network).root;
+    form.totalFlow=wide(dsd::application::network_flow_text(flow))+(flow?L" CFM":L"");
 }
 } // namespace
 void NetworkSession::AnalyzeCurrent() {
@@ -140,6 +142,7 @@ void NetworkSession::EditRegistered(size_t index) {
     ResetDraft();
     auto& session = Current();
     session.form = form;
+    session.form.flowSource=copy->flow_source;
     session.network = std::move(copy);
     session.editing_network_id = id;
     InvalidateAnalysis();

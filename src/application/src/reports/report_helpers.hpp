@@ -27,23 +27,9 @@ inline std::string name(const ductsystem::SheetMetalComponent &c) {
     throw std::invalid_argument("Unsupported report component");
 }
 inline std::map<int, std::string> endpoints(const NetworkModel &model) {
-    std::map<int, std::string> result;
-    for (const auto &terminal : model.topology.air_terminals) {
-        const auto &ids = model.item_components.at(terminal.block.id);
-        std::optional<int> found;
-        for (const auto *node : model.system->preorder_traversal())
-            if (node->children().empty() &&
-                !dynamic_cast<const ductsystem::RectangularEndcap *>(&node->component()) &&
-                std::find(ids.begin(), ids.end(), node->component().id) != ids.end()) {
-                if (found)
-                    throw std::invalid_argument("Ambiguous report terminal endpoint");
-                found = node->component().id;
-            }
-        if (!found || !result.emplace(*found, terminal.block.id).second)
-            throw std::invalid_argument("Missing or shared report terminal endpoint");
-    }
-    return result;
+    return network_route_endpoints(model);
 }
+
 inline std::string source_id(const NetworkModel &model, int id) {
     for (const auto &[item, components] : model.item_components)
         if (item.starts_with("DUCT-") &&

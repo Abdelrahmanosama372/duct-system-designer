@@ -20,6 +20,7 @@ const auto source = std::filesystem::path{DSD_REPORT_SOURCE_DIR};
 DuctNetwork network() {
     auto value = draft({path("A", {{0, 0}, {4000, 0}}), path("B", {{4000, 0}, {8000, 0}})});
     value.name = L"Report network";
+    value.flow_source = NetworkFlowSource::AirTerminals;
     Metadata metadata{{"width", "400"},
                       {"height", "200"},
                       {"flow", "1000"},
@@ -349,6 +350,32 @@ TEST_F(ExcelReports, FormatOneRoundsElbowAnglesUpAndAssignsFittingsToTheirUpstre
     EXPECT_EQ(counts[static_cast<unsigned>(FittingCount::Contraction)], 1);
     for (auto count : data.sections.back().fittings)
         EXPECT_EQ(count, 0);
+}
+
+TEST_F(ExcelReports, ManualNetworkWithoutTerminalsExportsAllFourSheetsWithoutGrilleQuantities) {
+    auto value = network();
+    value.flow_source = NetworkFlowSource::ManualDuctFlows;
+    value.air_terminal_blocks_infos.clear();
+    value.air_terminals_blocks_vis_rectangles.clear();
+    app.register_network(value);
+    const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(
+        app, request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
+                      ReportType::PressureLoss1, ReportType::PressureLoss2}));
+    ASSERT_EQ(result.files.size(), 1);
+    OpenXLSX::XLZipArchive output;
+    output.open(result.files.front().string());
+    EXPECT_NO_THROW((void)sheet_path(output, "NET-001 Ducts 1"));
+    EXPECT_NO_THROW((void)sheet_path(output, "NET-001 Fittings 1"));
+    pugi::xml_document pressure;
+    load(pressure, output.getEntry(sheet_path(output, "NET-001 Pressure 1")));
+    EXPECT_DOUBLE_EQ(cell(pressure, "C15").child("v").text().as_double(), 1000);
+    EXPECT_EQ(cell(pressure, "F48").child("v").text().as_int(), 0);
+    EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 0);
+    pugi::xml_document pressure2;
+    load(pressure2, output.getEntry(sheet_path(output, "NET-001 Pressure 2")));
+    EXPECT_NE(
+        std::string(cell(pressure2, "A21").child("is").child("t").text().get()).find("DUCT-002"),
+        std::string::npos);
 }
 
 } // namespace

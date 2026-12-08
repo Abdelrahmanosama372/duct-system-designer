@@ -70,14 +70,14 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
             covered[terminal.upstream_duct] = true;
     bool coverage_ok = true;
     for (std::size_t i = 0; i < topology.ducts.size(); ++i)
-        if (topology.ducts[i].children.empty() && !covered[i]) {
+        if (network.flow_source==NetworkFlowSource::AirTerminals && topology.ducts[i].children.empty() && !covered[i]) {
             coverage_ok = false;
             issue(topology.ducts[i].id, "Terminal duct must end at an air terminal");
         }
     report(Check::TerminalCoverage, coverage_ok ? State::Passed : State::Failed);
     report(Check::SegmentInputs, State::Checking);
     NetworkInputResolver resolver;
-    (void)resolver.resolve_terminal_flows(topology);
+    const bool flows_resolved=resolver.resolve_flows(network,topology);
     const auto sizing = config_.sizing.to_sizer_config();
     std::unique_ptr<dsd::sizing::DuctSizer> sizer;
     if (config_.sizing.method == NetworkSizingMethod::EqualFriction)
@@ -85,7 +85,9 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     else
         sizer = std::make_unique<dsd::sizing::EqualVelocityDuctSizer>(sizing);
     std::vector<std::optional<AnalysisDuctDimensions>> dimensions(topology.ducts.size());
-    bool inputs_ok = true;
+    bool inputs_ok = flows_resolved;
+    if(!flows_resolved)
+        issue(network.id,"Air Terminals flow source requires positive finite flow on every terminal and complete terminal coverage");
     for (std::size_t i = 0; i < topology.ducts.size(); ++i) {
         const auto &duct = topology.ducts[i];
         std::optional<double> parent_width;
@@ -231,15 +233,6 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     return result;
 }
 double network_total_flow(const DuctNetwork &network) {
-    try {
-        auto topology = TopologyAnalyzer{}.analyze(network);
-        if (NetworkInputResolver{}.resolve_terminal_flows(topology) && !topology.ducts.empty())
-            return topology.ducts.front().flow;
-    } catch (const std::exception &) {
-    }
-    const auto root = root_segment(network);
-    return root == network.segmented_lines_infos.end()
-               ? 0
-               : positive_metadata_value(root->metadata, "flow").value_or(0);
+    return resolve_network_flows(network).root.value_or(0);
 }
 } // namespace dsd::application
