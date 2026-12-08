@@ -1,0 +1,121 @@
+#include "network_branch_exclusion.hpp"
+#include "application/application.hpp"
+#include "network_geometry.hpp"
+#include "network_topology.hpp"
+#include <set>
+
+namespace dsd::application {
+BranchExclusionSummary
+DsdApplication::describe_network_branch(const DuctNetwork& network,
+                                        const std::string& segment_id) const {
+    // Use physical parent/child relationships, not the visualization ID tree's
+    // arbitrary ordering of siblings sharing a junction.
+    const auto topology =
+        TopologyAnalyzer{}.analyze(network, TopologyLoopPolicy::StopAtVisitedJunction);
+    const auto selected = std::find_if(topology.ducts.begin(), topology.ducts.end(),
+                                       [&](const auto& duct) { return duct.id == segment_id; });
+    if (selected == topology.ducts.end())
+        throw std::invalid_argument("Select a current duct visualization");
+    if (!selected->parent)
+        throw std::invalid_argument("The root duct cannot be excluded");
+    std::vector<std::size_t> pending{static_cast<std::size_t>(selected - topology.ducts.begin())};
+    std::set<std::size_t> removed;
+    BranchExclusionSummary result;
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto index = pending[i];
+        if (!removed.insert(index).second)
+            continue;
+        const auto& duct = topology.ducts[index];
+        result.duct_ids.push_back(duct.id);
+        pending.insert(pending.end(), duct.children.begin(), duct.children.end());
+    }
+    for (const auto& item : topology.air_terminals)
+        if (removed.contains(item.upstream_duct))
+            result.air_terminal_ids.push_back(item.block.id);
+    for (const auto& item : topology.dampers)
+        if (removed.contains(item.upstream_duct))
+            result.damper_ids.push_back(item.block.id);
+    return result;
+}
+
+DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network,
+                                                   const std::string& segment_id) const {
+    const auto branch = describe_network_branch(network, segment_id);
+    const std::set<std::string> ducts(branch.duct_ids.begin(), branch.duct_ids.end());
+    const std::set<std::string> terminals(branch.air_terminal_ids.begin(),
+                                          branch.air_terminal_ids.end());
+    const std::set<std::string> dampers(branch.damper_ids.begin(), branch.damper_ids.end());
+    const auto edges = detail::edges(network.lines);
+    for (const auto& segment : network.segmented_lines_infos)
+        if (ducts.contains(segment.id)) {
+            const auto before=network.excluded_spans.size();
+            const auto a = segment.raw_line.start, b = segment.raw_line.end;
+            const double dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+            // Store actual source-edge intervals, even when the segment approximates
+            // a polyline containing several turns below the angle threshold.
+            for (const auto& edge : edges) {
+                if (std::none_of(segment.sources.begin(), segment.sources.end(),
+                                 [&](const auto& source) {
+                                     return source.source_id == edge.source.source_id &&
+                                            source.vertex_index == edge.source.vertex_index;
+                                 }))
+                    continue;
+                const auto along = [&](const auto& p) {
+                    return ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2;
+                };
+                const double start = along(edge.a), end = along(edge.b), delta = end - start;
+                if (std::abs(delta) < detail::epsilon)
+                    continue;
+                const double first = std::max(0., std::min(-start / delta, (1 - start) / delta));
+                const double last = std::min(1., std::max(-start / delta, (1 - start) / delta));
+                if (last - first > detail::epsilon)
+                    network.excluded_spans.push_back(
+                        {{detail::point_at(edge, first), detail::point_at(edge, last)},
+                         edge.source});
+            }
+            if(network.excluded_spans.size()==before)
+                throw std::invalid_argument("Cannot exclude a duct without its original source geometry");
+        }
+    std::erase_if(network.segmented_lines_infos,
+                  [&](const auto& item) { return ducts.contains(item.id); });
+    std::erase_if(network.air_terminal_blocks_infos,
+                  [&](const auto& item) { return terminals.contains(item.id); });
+    std::erase_if(network.damper_blocks_infos,
+                  [&](const auto& item) { return dampers.contains(item.id); });
+    std::erase_if(network.segmented_lines_vis_rectangles,
+                  [&](const auto& item) { return ducts.contains(item.item_id); });
+    std::erase_if(network.air_terminals_blocks_vis_rectangles,
+                  [&](const auto& item) { return terminals.contains(item.item_id); });
+    std::erase_if(network.damper_blocks_vis_rectangles,
+                  [&](const auto& item) { return dampers.contains(item.item_id); });
+    detail::prune_network_sources(network);
+    network.network_ids_tree = detail::build_network_ids_tree(network);
+    return network;
+}
+
+namespace detail {
+void prune_network_sources(DuctNetwork& network) {
+    std::set<std::string> used;
+    for (const auto& segment : network.segmented_lines_infos)
+        for (const auto& source : segment.sources)
+            used.insert(source.source_id);
+    std::erase_if(network.lines, [&](const auto& line) { return !used.contains(line.source_id); });
+}
+void prune_excluded_equipment(DuctNetwork& network) {
+    if (network.excluded_spans.empty())
+        return;
+    const double tolerance = network.options.connection_tolerance_mm;
+    const auto disconnected = [&](const auto& block) {
+        return std::none_of(
+            network.segmented_lines_infos.begin(), network.segmented_lines_infos.end(),
+            [&](const auto& segment) {
+                return distance(block.raw_block.insertion, segment.raw_line.start) <= tolerance ||
+                       distance(block.raw_block.insertion, segment.raw_line.end) <= tolerance;
+            });
+    };
+    std::erase_if(network.air_terminal_blocks_infos, disconnected);
+    std::erase_if(network.damper_blocks_infos, disconnected);
+    prune_network_sources(network);
+}
+} // namespace detail
+} // namespace dsd::application

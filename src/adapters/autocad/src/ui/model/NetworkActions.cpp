@@ -3,6 +3,7 @@
 
 namespace {
 NetworkActions::Handler handler = nullptr;
+NetworkActions::BranchExclusionHandler branchExclusionHandler=nullptr;
 NetworkActions::ReportExportHandler reportExportHandler=nullptr;
 NetworkActions::DrawingChangeHandler drawingChangeHandler = nullptr;
 NetworkActions::GeometryHandler geometryHandler = nullptr;
@@ -94,4 +95,9 @@ void NetworkActions::SetReportExportHandler(ReportExportHandler value){reportExp
 bool NetworkActions::RequestReportExport(const dsd::reports::ReportRequest& request,HWND window) {
     if(reportExportHandler)return reportExportHandler(request,window);
     NetworkSession::Current().message=L"Report export requires AutoCAD.";return false;
+}
+
+void NetworkActions::SetBranchExclusionHandler(BranchExclusionHandler value) {branchExclusionHandler=value;}
+bool NetworkActions::RequestBranchExclusion(const BranchExclusionRequest& request,HWND window) {
+    return branchExclusionHandler && branchExclusionHandler(request,window);
 }

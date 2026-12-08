@@ -5,7 +5,7 @@
 #include <set>
 
 namespace dsd::application {
-NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network) const {
+NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLoopPolicy loop_policy) const {
     detail::validate(network.options);
     const auto &segments = network.segmented_lines_infos;
     if (!network.root || segments.empty())
@@ -75,8 +75,11 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network) const {
     while (!pending.empty()) {
         const auto [port, parent] = pending.front();
         pending.pop_front();
-        if (visited_ports[port])
-            throw std::invalid_argument("Network contains a physical loop");
+        if (visited_ports[port]) {
+            if(loop_policy==TopologyLoopPolicy::Reject)
+                throw std::invalid_argument("Network contains a physical loop");
+            continue;
+        }
         visited_ports[port] = true;
         incoming[port] = parent;
         for (const auto index : incident[port]) {

@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace dsd::application::persistence {
-inline constexpr std::uint32_t SchemaVersion = 6;
+inline constexpr std::uint32_t SchemaVersion = 7;
 enum class OutputGroup { Geometry, Visualization, Annotation };
 enum class EntityKind { Line, Polyline, Hatch, Text };
 struct LayerDefinition {

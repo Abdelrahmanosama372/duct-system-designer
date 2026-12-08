@@ -36,6 +36,16 @@ struct LineInfo {
     std::vector<SourcePiece> sources;
 };
 
+// Retained source spans keep excluded branches out when equipment changes segmentation.
+struct ExcludedSourceSpan {
+    geometry::Line raw_line;
+    SourcePiece source;
+};
+
+struct BranchExclusionSummary {
+    std::vector<std::string> duct_ids, air_terminal_ids, damper_ids;
+};
+
 struct BlockInfo {
     std::string id;
     geometry::Block raw_block;
@@ -97,6 +107,7 @@ struct DuctNetwork {
     std::vector<std::wstring> air_terminal_block_names;
     std::optional<std::wstring> damper_block_name;
     std::vector<LineInfo> segmented_lines_infos;
+    std::vector<ExcludedSourceSpan> excluded_spans;
     std::vector<VisualizationRectangle> segmented_lines_vis_rectangles;
     std::vector<BlockInfo> air_terminal_blocks_infos;
     std::vector<VisualizationRectangle> air_terminals_blocks_vis_rectangles;

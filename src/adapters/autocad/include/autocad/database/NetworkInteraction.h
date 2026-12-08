@@ -9,7 +9,7 @@ namespace Autocad::Network {
 struct VisualizationIdentity {
     std::wstring network_id, visualization_id, item_id, type;
 };
-void Initialize();
+void Initialize(void* app_id);
 void Shutdown();
 void ForgetPersistentNetwork(const dsd::application::DuctNetwork& network);
 void ExecutePendingAction();

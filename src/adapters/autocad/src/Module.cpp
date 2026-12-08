@@ -73,7 +73,7 @@ acrxEntryPoint(AcRx::AppMsgCode msg, void* appId)
         acrxDynamicLinker->unlockApplication(appId);
         acrxDynamicLinker->registerAppMDIAware(appId);
 
-        Autocad::Commands::RegisterUiCommands();
+        Autocad::Commands::RegisterUiCommands(appId);
 
         DuctLog(L"ARX initialization completed");
 

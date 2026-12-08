@@ -17,9 +17,9 @@ void ShowNetworkPalette(){DuctUi::Show(DuctUi::Panel::Network);}
 void HideNetworkPalette(){DuctUi::SelectProjectInformation();}
 }
 
-void Autocad::Commands::RegisterUiCommands()
+void Autocad::Commands::RegisterUiCommands(void* app_id)
 {
-        Autocad::Network::Initialize();
+        Autocad::Network::Initialize(app_id);
         Autocad::LevelAreas::Initialize();
         acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DSD_PICK_LEVEL_AREA",L"DSD_PICK_LEVEL_AREA",ACRX_CMD_MODAL|ACRX_CMD_REDRAW,Autocad::LevelAreas::ExecutePendingPick);
         acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DSD_RECOVER_NETWORKS"),

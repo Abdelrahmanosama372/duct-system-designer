@@ -45,6 +45,7 @@ struct Pending {
     std::optional<std::wstring> terminal_type;
     std::optional<NetworkActions::Geometry3DRequest> model3d;
     std::optional<dsd::reports::ReportRequest> reports;
+    std::optional<NetworkActions::BranchExclusionRequest> branch_exclusion;
 };
 std::optional<Pending> pending;
 struct DisplayedNetwork {
@@ -492,7 +493,7 @@ bool request(NetworkActions::Action action, HWND window) {
         session.busy = false;
         session.message = L"Could not start the drawing update.";
         if (action == NetworkActions::Action::FinishPropertyApply)
-            Autocad::VisualizationSelection::CompletePropertyApply();
+            Autocad::VisualizationSelection::CompleteEdit();
         NetworkSession::Notify();
         return false;
     }
@@ -540,6 +541,10 @@ bool request_annotations(const NetworkActions::AnnotationRequest& annotations, H
     pending->annotations = annotations;
     NetworkSession::Current().message = annotations.remove ? L"Removing annotations..." : L"Generating duct annotations...";
     return true;
+}
+bool request_branch_exclusion(const NetworkActions::BranchExclusionRequest& branch,HWND window) {
+    if(!request(NetworkActions::Action::ExcludeBranch,window))return false;
+    pending->branch_exclusion=branch;return true;
 }
 bool request_reports(const dsd::reports::ReportRequest& reports,HWND window) {
     if(!request(NetworkActions::Action::ExportReports,window))return false;
@@ -592,13 +597,14 @@ bool request_deletion(const std::string& id, HWND window) {
 }
 } // namespace
 
-void Autocad::Network::Initialize() {
-    Autocad::VisualizationSelection::Initialize();
+void Autocad::Network::Initialize(void* app_id) {
+    Autocad::VisualizationSelection::Initialize(app_id);
     acDocManager->addReactor(&documentReactor);
     NetworkActions::SetHandler(request);
     NetworkActions::SetGeometryHandler(request_geometry);
     NetworkActions::SetGeometry3DHandler(request_3d);
     NetworkActions::SetReportExportHandler(request_reports);
+    NetworkActions::SetBranchExclusionHandler(request_branch_exclusion);
     NetworkActions::SetVisibilityHandler(request_visibility);
     NetworkActions::SetLayerProvider(drawing_layers);
     NetworkActions::SetTextStyleProvider(drawing_text_styles);
@@ -612,6 +618,7 @@ void Autocad::Network::Shutdown() {
     NetworkActions::SetGeometryHandler(nullptr);
     NetworkActions::SetGeometry3DHandler(nullptr);
     NetworkActions::SetReportExportHandler(nullptr);
+    NetworkActions::SetBranchExclusionHandler(nullptr);
     NetworkActions::SetVisibilityHandler(nullptr);
     NetworkActions::SetLayerProvider(nullptr);
     NetworkActions::SetTextStyleProvider(nullptr);
@@ -766,7 +773,42 @@ void Autocad::Network::ExecutePendingAction() {
             session.busy = false;
             session.message = L"Visualization text refreshed.";
             if (operation.action == NetworkActions::Action::FinishPropertyApply)
-                Autocad::VisualizationSelection::CompletePropertyApply();
+                Autocad::VisualizationSelection::CompleteEdit();
+            NetworkSession::Notify();
+            return;
+        }
+        if (operation.branch_exclusion) {
+            const auto& target = *operation.branch_exclusion;
+            if (!session.network || session.network->document_key != key ||
+                session.network->id != target.network_id)
+                throw std::invalid_argument(
+                    "Select a duct from the current draft in its source layout");
+            auto& application = DuctUi::Application();
+            const auto branch =
+                application.describe_network_branch(*session.network, target.segment_id);
+            CString prompt;
+            prompt.Format(L"Exclude %hs and its downstream branch?\n\nDucts: %zu\nAir terminals: "
+                          L"%zu\nDampers: %zu\n\nOriginal drawing lines and blocks will be kept.",
+                          target.segment_id.c_str(), branch.duct_ids.size(),
+                          branch.air_terminal_ids.size(), branch.damper_ids.size());
+            if (::MessageBoxW(acedGetAcadFrame()->GetSafeHwnd(), prompt, L"Exclude Branch",
+                              MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+                session.busy = false;
+                session.message = L"Branch exclusion cancelled.";
+                NetworkSession::Notify();
+                return;
+            }
+            auto updated = std::make_unique<DuctNetwork>(
+                application.exclude_network_branch(*session.network, target.segment_id));
+            render(*database, space, scale, *updated, session.form);
+            session.network = std::move(updated);
+            PropertiesSession::Clear();
+            session.form.segmentCount.Format(L"%zu", session.network->segmented_lines_infos.size());
+            session.form.totalFlow = L"0 CFM";
+            NetworkSession::InvalidateAnalysis();
+            session.message = L"Branch excluded. Analyze the network before registering.";
+            session.busy = false;
+            Autocad::VisualizationSelection::CompleteEdit();
             NetworkSession::Notify();
             return;
         }
@@ -789,6 +831,7 @@ void Autocad::Network::ExecutePendingAction() {
                 throw std::invalid_argument("Root must be a LINE or straight POLYLINE");
             // A new root changes the source network, not the equipment templates.
             draft.root = root;
+            draft.excluded_spans.clear();
         } else {
             if (!draft.root)
                 throw std::invalid_argument("Select a root line first");
@@ -870,7 +913,7 @@ void Autocad::Network::ExecutePendingAction() {
     // Saved metadata still completes its selection lifecycle if label drawing fails.
     if (operation.action == NetworkActions::Action::FinishPropertyApply &&
         operation.document == acDocManager->mdiActiveDocument())
-        Autocad::VisualizationSelection::CompletePropertyApply();
+        Autocad::VisualizationSelection::CompleteEdit();
     NetworkSession::Notify();
 }
 

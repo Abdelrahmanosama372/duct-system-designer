@@ -22,8 +22,12 @@ struct NetworkTopology {
     std::vector<EquipmentInfo> air_terminals;
     std::vector<EquipmentInfo> dampers;
 };
+// Draft editing follows each junction once so an unwanted loop-closing
+// connection can be excluded. Analysis and generation keep strict rejection.
+enum class TopologyLoopPolicy { Reject, StopAtVisitedJunction };
 class TopologyAnalyzer {
 public:
-    [[nodiscard]] NetworkTopology analyze(const DuctNetwork &network) const;
+    [[nodiscard]] NetworkTopology analyze(const DuctNetwork &network,
+        TopologyLoopPolicy loop_policy = TopologyLoopPolicy::Reject) const;
 };
 } // namespace dsd::application

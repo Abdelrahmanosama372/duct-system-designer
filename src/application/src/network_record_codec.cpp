@@ -113,6 +113,8 @@ template <class T> T empty_value() {
         return geometry::Line{{}, {}};
     else if constexpr (std::is_same_v<T, LineInfo>)
         return {"", {{}, {}}, {}, {}};
+    else if constexpr (std::is_same_v<T, ExcludedSourceSpan>)
+        return {{{}, {}}, {}};
     else if constexpr (std::is_same_v<T, DuctInfo>)
         return {"", 0, {{}, {}}, 0, {}, {}, {}, {}};
     else
@@ -391,6 +393,8 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.source_id); // Source geometry is never duplicated in NOD.
     else if constexpr (std::is_same_v<U, LineInfo>)
         a(x.id, x.raw_line, x.metadata, x.sources);
+    else if constexpr (std::is_same_v<U, ExcludedSourceSpan>)
+        a(x.raw_line, x.source);
     else if constexpr (std::is_same_v<U, VisualizationRectangle>)
         a(x.id, x.item_id, x.type, x.corners, x.metadata);
     else if constexpr (std::is_same_v<U, BlockInfo>)
@@ -410,7 +414,7 @@ template <class A, class T> void fields(A &a, T &x) {
           x.dynamic_viscosity_pa_s);
     else if constexpr (std::is_same_v<U, DuctNetwork>) {
         a(x.id, x.name, x.system_type, x.material, x.sizing, x.root, x.lines,
-          x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos,
+          x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos, x.excluded_spans,
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index);
@@ -579,6 +583,9 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
     for (const auto &segment : network.segmented_lines_infos)
         if (segment.id.empty() || !ids.insert(segment.id).second)
             throw std::invalid_argument("Invalid saved segment IDs");
+    for(const auto& span:network.excluded_spans)
+        if(span.source.source_id.empty() || span.raw_line.length()<=0)
+            throw std::invalid_argument("Invalid saved branch exclusion span");
     for (const auto &entity : record.entities) {
         const wchar_t *app = entity.group == OutputGroup::Geometry        ? L"DSD_GEOMETRY"
                              : entity.group == OutputGroup::Visualization ? L"DSD_NETWORK_VIS"
