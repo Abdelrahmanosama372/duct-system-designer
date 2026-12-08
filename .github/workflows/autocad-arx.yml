@@ -1,0 +1,177 @@
+name: AutoCAD ARX
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arx-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Fork PRs cannot access repository secrets. Do not use pull_request_target.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: AutoCAD ${{ matrix.autocad }} / x64 / Release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Autodesk supports VS 2022 17.14 for native ObjectARX 2027.
+          # Each SDK is downloaded, configured, tested and packaged independently.
+          - autocad: '2027'
+            runner: windows-2022
+            generator: Visual Studio 17 2022
+            toolset: v143
+            vc_tools: 14.44.35207
+            windows_sdk: 10.0.22621.0
+            sdk_secret: OBJECTARX_2027_DOWNLOAD_URL
+          - autocad: '2025'
+            runner: windows-2022
+            generator: Visual Studio 17 2022
+            toolset: v143
+            vc_tools: 14.44.35207
+            windows_sdk: 10.0.22621.0
+            sdk_secret: OBJECTARX_2025_DOWNLOAD_URL
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BUILD_DIR: build-ci/autocad-${{ matrix.autocad }}
+      CMAKE_GENERATOR: ${{ matrix.generator }}
+      CMAKE_TOOLSET: ${{ matrix.toolset }},host=x64,version=${{ matrix.vc_tools }}
+      VC_TOOLS_VERSION: ${{ matrix.vc_tools }}
+      WINDOWS_SDK_VERSION: ${{ matrix.windows_sdk }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify x64 MSVC, MFC and Windows SDK
+        id: toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $instance = & $vswhere -latest -products '*' -version '[17.14,18.0)' `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.ATLMFC `
+            -property installationPath
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($instance)) {
+              throw 'Visual Studio 2022 17.14 with C++ and MFC is required'
+          }
+          $tools = Join-Path $instance "VC\Tools\MSVC\$env:VC_TOOLS_VERSION"
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          foreach ($required in @(
+              "$tools\bin\Hostx64\x64\cl.exe",
+              "$tools\ATLMFC\include\afxwin.h",
+              "$tools\ATLMFC\lib\x64\mfc140u.lib",
+              "$sdk\Include\$env:WINDOWS_SDK_VERSION\um\Windows.h",
+              "$sdk\Lib\$env:WINDOWS_SDK_VERSION\um\x64\kernel32.lib",
+              "$sdk\Lib\$env:WINDOWS_SDK_VERSION\ucrt\x64\ucrt.lib"
+          )) {
+              if (!(Test-Path -LiteralPath $required -PathType Leaf)) {
+                  throw "Required x64 toolchain file is missing: $required"
+              }
+          }
+          "instance=$instance" >> $env:GITHUB_OUTPUT
+          "GTEST_INSTALL=$env:RUNNER_TEMP/gtest-install" >> $env:GITHUB_ENV
+          cmake --version
+          if ($LASTEXITCODE -ne 0) { throw 'CMake is unavailable' }
+
+      - name: Download ObjectARX SDK
+        env:
+          SDK_URL: ${{ secrets[matrix.sdk_secret] }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:SDK_URL)) {
+              throw "ObjectARX ${{ matrix.autocad }} download URL is missing"
+          }
+          $archive = "$env:RUNNER_TEMP\ObjectARX${{ matrix.autocad }}.exe"
+          Invoke-WebRequest -Uri $env:SDK_URL -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          if (!(Test-Path -LiteralPath $archive -PathType Leaf) -or (Get-Item -LiteralPath $archive).Length -eq 0) {
+              throw 'SDK download failed'
+          }
+
+      - name: Extract and verify ObjectARX SDK
+        id: sdk
+        run: |
+          ./scripts/ci/Expand-ObjectArxSdk.ps1 -Archive "$env:RUNNER_TEMP\ObjectARX${{ matrix.autocad }}.exe" -Destination "$env:RUNNER_TEMP\ObjectARX-${{ matrix.autocad }}" -AutoCADVersion '${{ matrix.autocad }}'
+
+      - name: Install GoogleTest for existing CMake tests
+        env:
+          VS_INSTANCE: ${{ steps.toolchain.outputs.instance }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = "$env:RUNNER_TEMP\googletest"
+          $build = "$env:RUNNER_TEMP\googletest-build"
+          git clone --depth 1 --branch v1.17.0 https://github.com/google/googletest.git $source
+          if ($LASTEXITCODE -ne 0) { throw 'GoogleTest checkout failed' }
+          cmake -S $source -B $build -G $env:CMAKE_GENERATOR -A x64 -T $env:CMAKE_TOOLSET `
+            "-DCMAKE_GENERATOR_INSTANCE=$env:VS_INSTANCE" `
+            "-DCMAKE_SYSTEM_VERSION=$env:WINDOWS_SDK_VERSION" `
+            "-DCMAKE_INSTALL_PREFIX=$env:GTEST_INSTALL" `
+            -DCMAKE_CXX_STANDARD=20 -Dgtest_force_shared_crt=ON -DBUILD_GMOCK=OFF -DINSTALL_GTEST=ON
+          if ($LASTEXITCODE -ne 0) { throw 'GoogleTest configuration failed' }
+          cmake --build $build --config Release --target install --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw 'GoogleTest installation failed' }
+
+      - name: Configure existing CMake project
+        env:
+          SDK_ROOT: ${{ steps.sdk.outputs.root }}
+          VS_INSTANCE: ${{ steps.toolchain.outputs.instance }}
+        run: |
+          cmake -S . -B $env:BUILD_DIR -G $env:CMAKE_GENERATOR -A x64 -T $env:CMAKE_TOOLSET `
+            "-DCMAKE_GENERATOR_INSTANCE=$env:VS_INSTANCE" `
+            "-DCMAKE_SYSTEM_VERSION=$env:WINDOWS_SDK_VERSION" `
+            "-DOBJECTARX_ROOT=$env:SDK_ROOT" `
+            "-DDSD_AUTOCAD_VERSION=${{ matrix.autocad }}" `
+            "-DCMAKE_PREFIX_PATH=$env:GTEST_INSTALL" `
+            -DDSD_BUILD_AUTOCAD=ON -DBUILD_TESTING=ON -DDUCT_UI_BUILD_CHECKS=ON `
+            -DDSD_FETCH_YAML_CPP=ON -DDSD_FETCH_OPENXLSX=ON
+          if ($LASTEXITCODE -ne 0) { throw 'Project configuration failed' }
+
+      - name: Build Release ARX and existing test targets
+        run: |
+          cmake --build $env:BUILD_DIR --config Release --parallel 4 --target `
+            DuctSystemDesignerUi DuctUiNativeChecks sizing_tests ductsystem_tests `
+            geometry_tests application_tests pressureloss_tests report_tests
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
+
+      - name: Run existing CTest suite
+        run: |
+          ctest --test-dir $env:BUILD_DIR -C Release --output-on-failure --no-tests=error --output-junit "$env:RUNNER_TEMP\ctest-results.xml" --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'CTest reported failures' }
+
+      - name: Package ARX and CMake-deployed runtime assets
+        id: package
+        run: |
+          ./scripts/ci/Package-Arx.ps1 -BinaryDirectory "$env:BUILD_DIR/src/adapters/autocad/Release" -OutputDirectory "$env:RUNNER_TEMP/packages" -AutoCADVersion '${{ matrix.autocad }}' -Revision $env:GITHUB_SHA
+
+      - name: Upload distributable
+        uses: actions/upload-artifact@v4
+        with:
+          name: DuctSystemDesigner-AutoCAD-${{ matrix.autocad }}-x64-Release
+          path: |
+            ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.checksum }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-AutoCAD-${{ matrix.autocad }}
+          path: |
+            ${{ runner.temp }}/ctest-results.xml
+            ${{ env.BUILD_DIR }}/Testing/Temporary/
+            ${{ env.BUILD_DIR }}/src/adapters/autocad/Release/qa.log
+          if-no-files-found: ignore
+          retention-days: 14
