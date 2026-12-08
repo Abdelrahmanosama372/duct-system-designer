@@ -304,13 +304,13 @@ protected:
         const int scopeExtra=NetworkMultiLevelUi::ScopeCardHeight-100;
         const int configEnd=410+scopeExtra;
         const int terminalListHeight=m_terminalRows?32*static_cast<int>(m_terminalRows):28;
-        const int definition=configEnd+12,definitionEnd=definition+(multi?100:244+terminalListHeight);
+        const int definition=configEnd+12,definitionEnd=definition+(multi?182:322+terminalListHeight);
         const int multiTop=definitionEnd+12;
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
         const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
-        const int sizingHeight=friction?304+(m_sizingWarning.IsEmpty()?0:56):278;
+        const int sizingHeight=friction?226+(m_sizingWarning.IsEmpty()?0:56):190;
         const int parameters=sizing+sizingHeight+12,material=parameters+244;
         const int visualization=material+202;
         if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
@@ -327,13 +327,15 @@ protected:
         row(NC_NAME_LABEL,NC_NAME,320+scopeExtra);row(NC_SYSTEM_LABEL,NC_SYSTEM,364+scopeExtra,true);
         heading(NC_DEFINITION,definition+12);
         row(NC_ROOT_LABEL,NC_ROOT,definition+54);
+        Place(NC_FLOW_SOURCE_LABEL,margin,definition+104,full,24);
+        Place(NC_FLOW_SOURCE,margin,definition+136,full,240);
         if(!multi) {
-            Place(NC_TERMINAL_LABEL,margin,definition+104,full-120,24);
-            Place(NC_TERMINAL_COUNT,w-margin-120,definition+104,120,24);
-            Place(NC_TERMINAL_EMPTY,margin,definition+136,full,28);
+            Place(NC_TERMINAL_LABEL,margin,definition+182,full-120,24);
+            Place(NC_TERMINAL_COUNT,w-margin-120,definition+182,120,24);
+            Place(NC_TERMINAL_EMPTY,margin,definition+214,full,28);
             for(std::size_t i=0;i<m_terminalRows;++i) {
                 const UINT id=TerminalRowBase+static_cast<UINT>(2*i);
-                const int y=definition+136+static_cast<int>(i)*32;
+                const int y=definition+214+static_cast<int>(i)*32;
                 Place(id,margin,y,full,32);
                 Place(id+1,w-margin-34,y+2,28,28);
                 // Keep the interactive close control above its owner-drawn row.
@@ -341,7 +343,7 @@ protected:
                     SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
                 ::RemoveProp(GetDlgItem(id+1)->m_hWnd,L"FormSectionSurface");
             }
-            const int buttonTop=definition+148+terminalListHeight;
+            const int buttonTop=definition+226+terminalListHeight;
             const int buttonWidth=(full-12)/2;
             Place(NC_TERMINAL,margin,buttonTop,buttonWidth,36);
             Place(NC_TERMINAL_CLEAR,margin+buttonWidth+12,buttonTop,full-buttonWidth-12,36);
@@ -364,10 +366,8 @@ protected:
             Place(NC_VELOCITY_LABEL,margin+column+12,sizing+148,full-column-12,24);
             Place(NC_HEAD,margin,sizing+180,column,34);
             Place(NC_VELOCITY,margin+column+12,sizing+180,full-column-12,34);
-            Place(NC_SIZING_WARNING,margin,sizing+304,full,44);
+            Place(NC_SIZING_WARNING,margin,sizing+226,full,44);
         } else row(NC_VELOCITY_LABEL,NC_VELOCITY,sizing+144);
-        const int flowSourceTop=sizing+(friction?226:190);
-        Place(NC_FLOW_SOURCE_LABEL,margin,flowSourceTop,full,24);Place(NC_FLOW_SOURCE,margin,flowSourceTop+32,full,240);
         heading(NC_PARAMETERS,parameters+12);
         row(NC_INCREMENT_LABEL,NC_INCREMENT,parameters+54,true);row(NC_MIN_LABEL,NC_MIN,parameters+98,true);
         row(NC_MAX_LABEL,NC_MAX,parameters+142,true);row(NC_ASPECT_LABEL,NC_ASPECT,parameters+186);
@@ -439,6 +439,8 @@ protected:
         Fill(*m_system,{L"Supply Air",L"Return Air",L"Exhaust Air"},L"Supply Air");
         Label(L"Network definition",NC_DEFINITION,true);
         Label(L"Root:",NC_ROOT_LABEL); Control<CButton>(L"Pick Line",BS_PUSHBUTTON,NC_ROOT);
+        Label(L"Flow Source",NC_FLOW_SOURCE_LABEL);
+        Fill(Combo(NC_FLOW_SOURCE),{L"Air Terminals",L"Manual Duct Flows"},L"Air Terminals");
         Label(L"Air terminal blocks",NC_TERMINAL_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_TERMINAL);
         auto& terminalCount=Label(L"0 selected",NC_TERMINAL_COUNT);
         terminalCount.ModifyStyle(SS_TYPEMASK,SS_RIGHT|SS_NOPREFIX);
@@ -447,8 +449,6 @@ protected:
         Control<CButton>(L"Clear All",BS_PUSHBUTTON,NC_TERMINAL_CLEAR);
         Label(L"Damper Block:",NC_DAMPER_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_DAMPER);
         Label(L"Sizing configuration",NC_SIZING,true);
-        Label(L"Flow Source",NC_FLOW_SOURCE_LABEL);
-        Fill(Combo(NC_FLOW_SOURCE),{L"Air Terminals",L"Manual Duct Flows"},L"Air Terminals");
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
         Label(L"Required head loss (in.WG / 100 ft)",NC_HEAD_LABEL);NumberEdit(NC_HEAD,L"0.1");
