@@ -266,5 +266,28 @@ TEST(NetworkProcessingTest, RejectsEmptyTerminalTypeNamesAndDamperTypeOverlap) {
             {block("D", L"Damper", {1000, 0})}), std::invalid_argument);
     }
 }
+TEST(NetworkProcessingTest, ShortSegmentsInALoopRemainVisibleForBranchExclusionAndAnalysis) {
+    DsdApplication application;
+    auto network=application.prepare_network(draft({
+        path("ROOT",{{0,0},{2000,0}}),path("SHORT-A",{{2000,0},{2300,0}}),
+        path("CLOSING",{{2300,0},{2300,1000}}),path("SHORT-B",{{2300,1000},{2000,1000}}),
+        path("RETURN",{{2000,1000},{2000,0}})}),{});
+    ASSERT_EQ(network.segmented_lines_infos.size(),5);
+    ASSERT_EQ(network.segmented_lines_vis_rectangles.size(),5);
+    EXPECT_TRUE(network.excluded_spans.empty());
+    for(auto& segment:network.segmented_lines_infos)
+        segment.metadata={{"flow","0"},{"width","400"},{"height","200"},{"elevation","3000"},{"elevation_reference","COD"}};
+    const auto closing=std::find_if(network.segmented_lines_infos.begin(),network.segmented_lines_infos.end(),[](const auto& segment) {
+        return segment.sources.front().source_id=="CLOSING";
+    });
+    ASSERT_NE(closing,network.segmented_lines_infos.end());
+    network=application.exclude_network_branch(network,closing->id);
+    const auto analysis=application.analyze_network(network);
+    EXPECT_FALSE(analysis.ok());
+    EXPECT_TRUE(std::any_of(analysis.issues.begin(),analysis.issues.end(),[](const auto& issue) {
+        return issue.message.find("shorter than 400")!=std::string::npos;
+    }));
+    EXPECT_EQ(network.segmented_lines_vis_rectangles.size(),network.segmented_lines_infos.size());
+}
 } // namespace
 } // namespace dsd::application::test

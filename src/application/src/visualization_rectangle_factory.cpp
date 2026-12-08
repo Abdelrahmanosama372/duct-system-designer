@@ -10,9 +10,13 @@ VisualizationRectangleFactory::create_for_segment(const std::string& network_id,
     validate(options);
     const auto& line = info.raw_line;
     const double length = distance(line.start, line.end);
-    const double inset = options.visualization_end_inset_mm;
-    if (length <= 2 * inset)
-        throw std::invalid_argument("Duct segment is too short for its visualization");
+    if (!std::isfinite(length) || length <= epsilon)
+        throw std::invalid_argument("Visualization requires a positive finite XY segment length");
+    // Keep at least one quarter of a short segment visible: a 400 mm duct
+    // gets 150 mm insets and a 100 mm rectangle. Long ducts retain the configured inset.
+    constexpr double maximum_inset_fraction = 3.0 / 8.0;
+    const double inset = std::min(options.visualization_end_inset_mm,
+                                  length * maximum_inset_fraction);
     const double ux = (line.end.x - line.start.x) / length,
                  uy = (line.end.y - line.start.y) / length;
     const double half = options.visualization_width_mm / 2;
