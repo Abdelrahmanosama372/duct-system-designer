@@ -6,6 +6,7 @@
 
 struct NetworkDraft {
     CString name, system = L"Supply Air";
+    dsd::application::NetworkFlowSource flowSource=dsd::application::NetworkFlowSource::AirTerminals;
     CString minimum = L"100", maximum = L"2000", increment = L"25", aspect = L"2.0";
     CString sizingMethod = L"Equal Friction", headLoss = L"0.1", velocity = L"1000";
     CString material = L"Galvanized Steel", roughness = L"0.21336";
@@ -27,7 +28,8 @@ namespace NetworkSession {
 std::vector<NetworkDraft>& Drafts();
 int& NextId();
 NetworkDraftSession& Current();
-void UpdateForm(const NetworkDraft& form);
+void UpdateForm(const NetworkDraft& form, bool copy_calculated_flows=false);
+void RefreshFlowSummary();
 void Attach(HWND window);
 void Detach(HWND window);
 void Notify(bool drawing_changed = false);

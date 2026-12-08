@@ -804,7 +804,7 @@ void Autocad::Network::ExecutePendingAction() {
             session.network = std::move(updated);
             PropertiesSession::Clear();
             session.form.segmentCount.Format(L"%zu", session.network->segmented_lines_infos.size());
-            session.form.totalFlow = L"0 CFM";
+
             NetworkSession::InvalidateAnalysis();
             session.message = L"Branch excluded. Analyze the network before registering.";
             session.busy = false;
@@ -820,6 +820,7 @@ void Autocad::Network::ExecutePendingAction() {
                                  NetworkColorPool.size()];
         }
         draft.document_key = key;
+        draft.flow_source=session.form.flowSource;
         if (operation.action == NetworkActions::Action::PickRoot) {
             auto selected = open<AcDbEntity>(select(L"\nSelect root LINE or straight POLYLINE: "));
             if (selected->ownerId() != space || layer_name(*selected) == visualizationLayer ||
@@ -879,7 +880,7 @@ void Autocad::Network::ExecutePendingAction() {
         PropertiesSession::Clear();
         NetworkSession::UpdateForm(session.form);
         session.form.segmentCount.Format(L"%zu", session.network->segmented_lines_infos.size());
-        session.form.totalFlow = L"0 CFM";
+
         session.form.status = L"Draft";
         session.message.Format(L"Draft %hs: %zu ducts, %zu air terminals, %zu "
                                L"dampers. Analyze the network before registering.",

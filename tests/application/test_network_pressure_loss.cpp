@@ -7,6 +7,7 @@ namespace {
 DuctNetwork pressure_network() {
     auto network = draft({path("A", {{0, 0}, {4000, 0}}), path("B", {{4000, 0}, {8000, 0}})});
     network.name = L"Pressure-loss network";
+    network.flow_source=NetworkFlowSource::AirTerminals;
     const Metadata values{{"width", "400"},
                           {"height", "200"},
                           {"flow", "1000"},
@@ -87,6 +88,7 @@ TEST_F(NetworkPressureLossTest, KeepsTheAnalyzedSnapshotAliveAfterTheNetworkIsDe
 }
 TEST_F(NetworkPressureLossTest, DimensionOnlyRegistrationGivesZeroLossesWhenTheRootHasNoFlow) {
     auto network = pressure_network();
+    network.flow_source=NetworkFlowSource::ManualDuctFlows;
     for (auto &segment : network.segmented_lines_infos)
         segment.metadata["flow"] = "0";
     for (auto &terminal : network.air_terminal_blocks_infos)

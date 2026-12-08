@@ -139,7 +139,7 @@ int SegmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     static_cast<UiHeading*>(GetDlgItem(PC_DATA_SECTION))->SetNumber(2);
     Label(L"Segment properties", PC_TITLE, true).SetFont(&m_title);
     static_cast<UiHeading*>(GetDlgItem(PC_TITLE))->SetPlainTitle();
-    Label(L"Adjust flow and dimensions for the selected duct segments.", PC_SUBTITLE);
+    Label(L"Review airflow and adjust dimensions for the selected duct segments.", PC_SUBTITLE);
     UiStyle::TextColor(*GetDlgItem(PC_SUBTITLE), UiStyle::GraphiteTechnicalBlueStyle.muted);
     Label(L"Selected segments:", PC_SEGMENT_LABEL);
     Control<CEdit>(L"", ES_READONLY | ES_AUTOHSCROLL, PC_SEGMENT);
@@ -181,6 +181,8 @@ void SegmentPropertiesPage::LoadSelection() {
     SetDlgItemText(PC_SEGMENT, active ? selected_ids(snapshot->selection) : CString());
     SetDlgItemText(PC_NETWORK, active ? CString(snapshot->network_name.c_str()) : CString());
     SetDlgItemText(PC_FLOW, active ? wide(snapshot->metadata.at("flow")) : CString());
+    static_cast<CEdit*>(GetDlgItem(PC_FLOW))->SetReadOnly(active && snapshot->calculated_flow);
+    SetDlgItemText(PC_FLOW_LABEL,active && snapshot->calculated_flow?L"Flow (CFM) · Calculated":L"Flow (CFM)");
     set_combo(*this, PC_WIDTH, active ? wide(snapshot->metadata.at("width")) : CString());
     set_combo(*this, PC_HEIGHT, active ? wide(snapshot->metadata.at("height")) : CString());
     SetDlgItemText(PC_ELEVATION, active ? metadata_text(snapshot->metadata,"elevation",L"0") : CString());
@@ -211,11 +213,13 @@ BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
             GetDlgItem(PC_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(PC_ELEVATION));return TRUE;
         }
         try {
-            PropertiesSession::Apply(*m_selection, {{"flow", narrow(text(*this, PC_FLOW))},
-                                                    {"width", narrow(text(*this, PC_WIDTH))},
-                                                    {"height", narrow(text(*this, PC_HEIGHT))},
-                                                    {"elevation", narrow(text(*this, PC_ELEVATION))},
-                                                    {"elevation_reference", static_cast<CComboBox*>(GetDlgItem(PC_REFERENCE))->GetCurSel()==0 ? "BOD" : "COD"}});
+            Metadata changes{{"width", narrow(text(*this, PC_WIDTH))},
+                             {"height", narrow(text(*this, PC_HEIGHT))},
+                             {"elevation", narrow(text(*this, PC_ELEVATION))},
+                             {"elevation_reference", static_cast<CComboBox*>(GetDlgItem(PC_REFERENCE))->GetCurSel()==0 ? "BOD" : "COD"}};
+            const auto current=PropertiesSession::Read();
+            if(current && !current->calculated_flow)changes["flow"]=narrow(text(*this,PC_FLOW));
+            PropertiesSession::Apply(*m_selection,changes);
             SetDlgItemText(PC_STATUS, L"Changes saved to the current network draft.");
         } catch (const std::exception& error) {
             SetDlgItemText(PC_STATUS, CString(error.what()));

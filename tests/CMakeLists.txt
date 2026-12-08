@@ -43,6 +43,7 @@ add_executable(application_tests
     application/test_network_segmentor.cpp
     application/test_visualization_rectangle_factory.cpp
     application/test_visualization_text_factory.cpp
+    application/test_network_flow_sources.cpp
     application/test_network_branch_exclusion.cpp
     application/test_network_processing.cpp
     application/test_network_properties.cpp

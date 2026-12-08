@@ -59,9 +59,10 @@ PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkMode
     }
     if (result.sections.size() > 100)
         throw std::invalid_argument("Pressure Loss Report 1 supports up to 100 ducts per route");
-    if (result.header.system_type == NetworkSystemType::Supply)
+    const bool endpoint_is_terminal=std::any_of(model.topology.air_terminals.begin(),model.topology.air_terminals.end(),[&](const auto& item){return item.block.id==terminal;});
+    if (endpoint_is_terminal && result.header.system_type == NetworkSystemType::Supply)
         result.supply_grilles = 1;
-    else
+    else if(endpoint_is_terminal)
         result.return_grilles = 1;
     return result;
 }

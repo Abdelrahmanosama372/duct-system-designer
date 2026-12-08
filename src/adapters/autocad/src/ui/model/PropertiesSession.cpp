@@ -30,6 +30,7 @@ void PropertiesSession::Select(Selection selection) {
     selected = std::move(selection);
     notify();
 }
+void PropertiesSession::Refresh() {notify();}
 void PropertiesSession::Clear() {
     if(!selected)return;
     selected.reset();
@@ -47,7 +48,9 @@ std::optional<PropertiesSession::Snapshot> PropertiesSession::Read() {
             if (i == 0)
                 first_values = std::move(values);
         }
-        return Snapshot{*selected, network->name, std::move(first_values)};
+        return Snapshot{*selected, network->name, std::move(first_values),
+            selected->type==dsd::application::NetworkItemType::Segment &&
+            network->flow_source==dsd::application::NetworkFlowSource::AirTerminals};
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }

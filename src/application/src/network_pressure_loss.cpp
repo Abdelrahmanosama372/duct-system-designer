@@ -3,16 +3,7 @@
 #include "ductsystem/visitors/pressure_loss_calculator.hpp"
 #include <algorithm>
 namespace dsd::application {
-NetworkPressureLossResult DsdApplication::calculate_network_pressure_loss(
-    const std::string &id, const pressureloss::PressureLossTablesManager &tables,
-    pressureloss::PressureLossTableOverrides overrides) const {
-    const auto &record = registered_network_record(id);
-    if (!record.consistent())
-        throw std::invalid_argument("Network has missing source entities");
-    if (!record.model || !record.model->system)
-        throw std::invalid_argument("Register the network to construct its pressure-loss model");
-    const auto &model = *record.model;
-    const auto &sizing = record.network.sizing;
+std::map<int, std::string> network_route_endpoints(const NetworkModel &model) {
     std::map<int, std::string> endpoints;
     const auto nodes = model.system->preorder_traversal();
     for (const auto &terminal : model.topology.air_terminals) {
@@ -34,6 +25,32 @@ NetworkPressureLossResult DsdApplication::calculate_network_pressure_loss(
             throw std::invalid_argument(terminal.block.id +
                                         ": terminal neck endpoint is missing or shared");
     }
+    // Manual networks may end at a duct without a modelled air terminal.
+    for (const auto &duct : model.topology.ducts) {
+        if (!duct.children.empty())
+            continue;
+        const bool has_terminal = std::any_of(
+            model.topology.air_terminals.begin(), model.topology.air_terminals.end(),
+            [&](const auto &terminal) {
+                return terminal.at_duct_end &&
+                       terminal.upstream_duct == static_cast<std::size_t>(duct.component_id);
+            });
+        if (!has_terminal)
+            endpoints.emplace(duct.component_id, duct.id);
+    }
+    return endpoints;
+}
+NetworkPressureLossResult DsdApplication::calculate_network_pressure_loss(
+    const std::string &id, const pressureloss::PressureLossTablesManager &tables,
+    pressureloss::PressureLossTableOverrides overrides) const {
+    const auto &record = registered_network_record(id);
+    if (!record.consistent())
+        throw std::invalid_argument("Network has missing source entities");
+    if (!record.model || !record.model->system)
+        throw std::invalid_argument("Register the network to construct its pressure-loss model");
+    const auto &model = *record.model;
+    const auto &sizing = record.network.sizing;
+    const auto endpoints = network_route_endpoints(model);
     ductsystem::PressureLossCalculatorVisitor visitor{
         *model.system,
         tables,

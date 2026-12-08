@@ -91,7 +91,10 @@ void validate(NetworkItemType type, const Metadata& values) {
 } // namespace
 Metadata read_network_item_metadata(const DuctNetwork& network, NetworkItemType type,
                                     const std::string& item_id) {
-    return metadata(network, type, item_id);
+    auto values=metadata(network,type,item_id);
+    if(type==NetworkItemType::Segment && network.flow_source==NetworkFlowSource::AirTerminals)
+        values["flow"]=network_flow_text(resolve_network_flows(network).ducts.at(item_id));
+    return values;
 }
 void update_network_item_metadata(DuctNetwork& network, NetworkItemType type,
                                   const std::string& item_id, const Metadata& changes) {
@@ -100,6 +103,8 @@ void update_network_item_metadata(DuctNetwork& network, NetworkItemType type,
 void update_network_items_metadata(DuctNetwork& network, NetworkItemType type,
                                    const std::vector<std::string>& item_ids,
                                    const Metadata& changes) {
+    if(type==NetworkItemType::Segment && network.flow_source==NetworkFlowSource::AirTerminals && changes.contains("flow"))
+        throw std::invalid_argument("Duct flow is calculated from air terminals and is read-only");
     if (item_ids.empty())
         throw std::invalid_argument("Select at least one network item");
     struct Update {

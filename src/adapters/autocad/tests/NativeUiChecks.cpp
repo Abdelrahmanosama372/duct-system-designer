@@ -456,12 +456,12 @@ public:
             // Explicit fixtures for card/search/report checks; product startup remains empty.
             for(int i=0;i<3;++i)
             {
-                NetworkDraft fixture;fixture.id=i+1;
+                NetworkDraft fixture;fixture.id=i+1;fixture.flowSource=dsd::application::NetworkFlowSource::ManualDuctFlows;
                 fixture.name=i==0?L"Supply Network 01":i==1?L"Return Network 01":L"Exhaust Network 01";
                 fixture.system=i==0?L"Supply Air":i==1?L"Return Air":L"Exhaust Air";
                 fixture.segmentCount=L"3";fixture.totalFlow=L"0 CFM";fixture.status=L"Fixture";
                 using namespace dsd::application;
-                DuctNetwork data;data.id=network_item_id("NET",i+1);
+                DuctNetwork data;data.id=network_item_id("NET",i+1);data.flow_source=NetworkFlowSource::ManualDuctFlows;
                 data.name=std::wstring(fixture.name.GetString());
                 data.root=SourcePath{"Fixture",L"Ducts",{{0,0},{1000,0},{1000,1000},{2000,1000}}};
                 data.lines={*data.root};
@@ -548,7 +548,12 @@ public:
                 if(target.top<methodBox.bottom || target.top-methodBox.bottom>32)++errors;
                 using namespace dsd::application;
                 const SourcePath root{"QA",L"Ducts",{{0,0},{2000,0}}};
-                DuctNetwork draft;draft.id="NET-004";draft.root=root;draft.lines={root};
+                auto* flowSource=static_cast<CComboBox*>(registration.GetDlgItem(NC_FLOW_SOURCE));
+                if(flowSource->GetCount()!=2 || flowSource->GetCurSel()!=0)++errors;
+                flowSource->SetCurSel(1);
+                registration.SendMessage(WM_COMMAND,MAKEWPARAM(NC_FLOW_SOURCE,CBN_SELCHANGE),reinterpret_cast<LPARAM>(flowSource->m_hWnd));Pump();
+                if(NetworkSession::Current().form.flowSource!=NetworkFlowSource::ManualDuctFlows)++errors;
+                DuctNetwork draft;draft.id="NET-004";draft.root=root;draft.lines={root};draft.flow_source=NetworkFlowSource::ManualDuctFlows;
                 NetworkSession::Current().form.id=4;NetworkSession::NextId()=5;
                 NetworkSession::Current().network=std::make_unique<DuctNetwork>(
                     ProjectInfo::Application().prepare_network(draft,{}));
@@ -762,7 +767,7 @@ public:
             registration.ShowWindow(SW_HIDE);registered.ShowWindow(SW_HIDE);
             {
                 using namespace dsd::application;
-                auto draft=DuctNetwork{};draft.id="NET-QA";draft.name=L"Properties QA";
+                auto draft=DuctNetwork{};draft.id="NET-QA";draft.name=L"Properties QA";draft.flow_source=NetworkFlowSource::ManualDuctFlows;
                 draft.root=SourcePath{"QA",L"Ducts",{{0,0},{10000,0}}};draft.lines={*draft.root};
                 draft.air_terminal_block_names={L"Terminal"};draft.damper_block_name=L"Damper";
                 const std::vector<dsd::geometry::Block> blocks{
@@ -879,6 +884,14 @@ public:
                     if(batch.segmented_lines_infos[0].metadata.at("flow")!="600" || batch.segmented_lines_infos[2].metadata.at("flow")!="0")++errors;
                     PropertiesSession::Select({"NET-QA",{},NetworkItemType::Segment});
                     if(PropertiesSession::Read() || segment->GetDlgItem(PC_APPLY)->IsWindowEnabled())++errors;
+                    set_network_flow_source(*NetworkSession::Current().network,NetworkFlowSource::AirTerminals);
+                    PropertiesSession::Select({"NET-QA",{"DUCT-001"},NetworkItemType::Segment});PropertiesSession::Refresh();Pump();
+                    segment->GetDlgItemText(PC_FLOW,value);
+                    if(!(segment->GetDlgItem(PC_FLOW)->GetStyle()&ES_READONLY) || value!=L"Unresolved")++errors;
+                    set_network_flow_source(*NetworkSession::Current().network,NetworkFlowSource::ManualDuctFlows);
+                    PropertiesSession::Refresh();Pump();
+                    if(segment->GetDlgItem(PC_FLOW)->GetStyle()&ES_READONLY)++errors;
+                    PropertiesSession::Clear();
                     const PropertiesSession::Selection stale{"NET-QA",{"DUCT-001"},NetworkItemType::Segment};
                     NetworkSession::ResetDraft();Pump();
                     if(segment->GetDlgItem(PC_APPLY)->IsWindowEnabled())++errors;
@@ -1528,7 +1541,7 @@ public:
             int deletionDrawing=0;
             DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);simulatedDrawing=&deletionDrawing;
             using namespace dsd::application;
-            DuctNetwork input;input.id="NET-001";input.name=L"Deletion test";
+            DuctNetwork input;input.id="NET-001";input.name=L"Deletion test";input.flow_source=NetworkFlowSource::ManualDuctFlows;
             input.root=SourcePath{"SOURCE",L"Ducts",{{0,0},{4000,0}}};input.lines={*input.root};
             auto data=DuctUi::Application().prepare_network(input,{});
             for(auto& segment:data.segmented_lines_infos)
