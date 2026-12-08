@@ -304,7 +304,7 @@ protected:
         const int scopeExtra=NetworkMultiLevelUi::ScopeCardHeight-100;
         const int configEnd=410+scopeExtra;
         const int terminalListHeight=m_terminalRows?32*static_cast<int>(m_terminalRows):28;
-        const int definition=configEnd+12,definitionEnd=definition+(multi?182:322+terminalListHeight);
+        const int definition=configEnd+12,definitionEnd=definition+(multi?182:286+terminalListHeight);
         const int multiTop=definitionEnd+12;
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
@@ -330,12 +330,12 @@ protected:
         Place(NC_FLOW_SOURCE_LABEL,margin,definition+104,full,24);
         Place(NC_FLOW_SOURCE,margin,definition+136,full,240);
         if(!multi) {
-            Place(NC_TERMINAL_LABEL,margin,definition+182,full-120,24);
-            Place(NC_TERMINAL_COUNT,w-margin-120,definition+182,120,24);
-            Place(NC_TERMINAL_EMPTY,margin,definition+214,full,28);
+            Place(NC_TERMINAL_LABEL,margin,definition+194,full-120,24);
+            Place(NC_TERMINAL_COUNT,w-margin-120,definition+194,120,24);
+            Place(NC_TERMINAL_EMPTY,margin,definition+226,full,28);
             for(std::size_t i=0;i<m_terminalRows;++i) {
                 const UINT id=TerminalRowBase+static_cast<UINT>(2*i);
-                const int y=definition+214+static_cast<int>(i)*32;
+                const int y=definition+226+static_cast<int>(i)*32;
                 Place(id,margin,y,full,32);
                 Place(id+1,w-margin-34,y+2,28,28);
                 // Keep the interactive close control above its owner-drawn row.
@@ -343,11 +343,10 @@ protected:
                     SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
                 ::RemoveProp(GetDlgItem(id+1)->m_hWnd,L"FormSectionSurface");
             }
-            const int buttonTop=definition+226+terminalListHeight;
+            const int buttonTop=definition+238+terminalListHeight;
             const int buttonWidth=(full-12)/2;
             Place(NC_TERMINAL,margin,buttonTop,buttonWidth,36);
             Place(NC_TERMINAL_CLEAR,margin+buttonWidth+12,buttonTop,full-buttonWidth-12,36);
-            row(NC_DAMPER_LABEL,NC_DAMPER,buttonTop+48);
         } else {
             m_multiUi.LayoutSummary(place,w,multiTop+12);
             if(m_multiUi.CurrentView()!=NetworkMultiLevelUi::View::Main) {
@@ -393,8 +392,10 @@ protected:
     {
         for(auto& control:m_controls)control->ShowWindow(SW_SHOW);
         m_multiUi.ShowMain(true);
-        for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL,NC_DAMPER_LABEL,NC_DAMPER})
+        for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL})
             GetDlgItem(id)->ShowWindow(!m_multiUi.Multi()?SW_SHOW:SW_HIDE);
+        // Keep the damper controls available to existing handlers while their UI is hidden.
+        for(UINT id:{NC_DAMPER_LABEL,NC_DAMPER})GetDlgItem(id)->ShowWindow(SW_HIDE);
         const UINT sections[]={NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
         for(int i=0;i<4;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
     }
