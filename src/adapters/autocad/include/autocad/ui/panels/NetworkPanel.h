@@ -172,6 +172,7 @@ class NetworkRegistrationPage : public ScrollPage
     void UpdateMethod()
     {
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
+        GetDlgItem(NC_HEAD_LABEL)->SetWindowText(friction?L"Required head loss (in.WG / 100 ft)":L"Required head loss");
         for(UINT id:{NC_HEAD_LABEL,NC_HEAD})GetDlgItem(id)->ShowWindow(friction?SW_SHOW:SW_HIDE);
         for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(!friction?SW_SHOW:SW_HIDE);
         Relayout();
@@ -367,7 +368,7 @@ protected:
         Label(L"Sizing configuration",NC_SIZING,true);
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
-        Label(L"Required head loss",NC_HEAD_LABEL);NumberEdit(NC_HEAD,L"0.1");
+        Label(L"Required head loss (in.WG / 100 ft)",NC_HEAD_LABEL);NumberEdit(NC_HEAD,L"0.1");
         Label(L"Required velocity (FPM)",NC_VELOCITY_LABEL);NumberEdit(NC_VELOCITY,L"1000");
         Label(L"Sizing parameters",NC_PARAMETERS,true);
         Label(L"Size increment (mm)",NC_INCREMENT_LABEL);m_increment=&Combo(NC_INCREMENT);
