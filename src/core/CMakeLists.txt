@@ -13,6 +13,7 @@ add_library(dsd_core STATIC
     ductsystem/src/visitors/geometry_3d_constructor.cpp
     ductsystem/src/visitors/pressure_loss_calculator.cpp
     geometry/src/primitives.cpp
+    geometry/src/plan_paths.cpp
     geometry/src/geometric_representation.cpp
     geometry/src/source_geometry_repository.cpp
     geometry/src/rectangular_geometry_builder.cpp
