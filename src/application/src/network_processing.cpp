@@ -33,7 +33,8 @@ DuctNetwork DsdApplication::prepare_network(DuctNetwork draft,
                                             const std::vector<geometry::Block>& blocks,
                                             const std::vector<LevelBoundary>& boundaries) const {
     if (draft.multi_level)
-        return MultiLevelNetworkProcessor{}.prepare(std::move(draft), blocks, boundaries);
+        return MultiLevelNetworkProcessor{network_discovery_,network_segmentor_,visualization_rectangle_factory_}
+            .prepare(std::move(draft), blocks, boundaries);
     if (!draft.root || draft.id.empty())
         throw std::invalid_argument("Network requires an ID and root");
     auto& names = draft.air_terminal_block_names;

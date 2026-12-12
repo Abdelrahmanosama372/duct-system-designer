@@ -94,7 +94,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
         }
         std::set<std::string> included;
         for (const auto &seed : seeds)
-            for (const auto &line : NetworkDiscovery{}.discover(seed, paths, draft.options))
+            for (const auto &line : discovery_.discover(seed, paths, draft.options))
                 if (included.insert(line.source_id).second) {
                     const auto [owner,inserted]=source_levels.emplace(line.source_id,level.level_id);
                     if (!inserted && owner->second!=level.level_id)
@@ -120,7 +120,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
         for (const auto &riser : definition.risers)
             for (const auto &span : riser.spans)
                 old.push_back({span.id, {{0, 0}, {0, 0}}, {}, {}});
-        auto segments = NetworkSegmentor{}.segment(local.lines, equipment.split_points,
+        auto segments = segmentor_.segment(local.lines, equipment.split_points,
                                                    draft.options, old, draft.excluded_spans);
         const auto detached=[&](const auto& block) {
             return std::none_of(segments.begin(),segments.end(),[&](const auto& segment) {
@@ -185,10 +185,9 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
             }
         }
     }
-    VisualizationRectangleFactory visuals;
     for (const auto &s : draft.segmented_lines_infos) {
         draft.segmented_lines_vis_rectangles.push_back(
-            visuals.create_for_segment(draft.id, s, draft.options));
+            visuals_.create_for_segment(draft.id, s, draft.options));
         if (std::any_of(s.sources.begin(), s.sources.end(),
                         [&](const auto &p) { return p.source_id == draft.root->source_id; }))
             if (draft.network_ids_tree.root_id.empty())
@@ -202,10 +201,10 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
                     positive_metadata_value(span->inputs,"height").value_or(200)));
     for (const auto &b : draft.air_terminal_blocks_infos)
         draft.air_terminals_blocks_vis_rectangles.push_back(
-            visuals.create_for_block(draft.id, b, NetworkItemType::AirTerminal, draft.options));
+            visuals_.create_for_block(draft.id, b, NetworkItemType::AirTerminal, draft.options));
     for (const auto &b : draft.damper_blocks_infos)
         draft.damper_blocks_vis_rectangles.push_back(
-            visuals.create_for_block(draft.id, b, NetworkItemType::Damper, draft.options));
+            visuals_.create_for_block(draft.id, b, NetworkItemType::Damper, draft.options));
     try {
         const auto topology =
             TopologyAnalyzer{}.analyze(draft, TopologyLoopPolicy::StopAtVisitedJunction);
