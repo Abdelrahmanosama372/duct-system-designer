@@ -154,7 +154,7 @@ void NetworkMultiLevelUi::BuildDetails() {
     m_notice=&Label(m_detailControls,L"",ML_DETAIL_NOTICE);
     if(m_view==View::Risers) {
         m_addRiser=&Button(m_detailControls,L"+ Add Riser",ML_ADD_RISER);
-        m_addRiser->EnableWindow(m_data.risers.size()<20);
+        m_addRiser->EnableWindow(TRUE);
         static_cast<UiButton*>(m_addRiser)->SetPrimary(true);
         auto totals=std::make_unique<TotalsBadge>();size_t totalConnections=0;
         for(const auto& riser:m_data.risers)totalConnections+=riser.connections.size();
@@ -211,7 +211,7 @@ void NetworkMultiLevelUi::BuildDetails() {
                     card.connections.push_back(row);
                 }
                 card.add=&Button(m_detailControls,L"+ Add Connection",Bind({Action::AddConnection,i}));
-                card.add->EnableWindow(riser.connections.size()<10);
+                card.add->EnableWindow(riser.connections.size()<m_data.levels.size());
             }
             for(size_t control=firstControl;control<m_detailControls.size();++control)
                 UiStyle::SetVisualStyle(*m_detailControls[control],m_cardStyle);
@@ -263,7 +263,7 @@ NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id,UINT code) {
         m_view=next;BuildDetails();
         return Change::Navigation;
     }
-    if(code==BN_CLICKED && id==ML_ADD_RISER && m_view==View::Risers && m_data.risers.size()<20) {
+    if(code==BN_CLICKED && id==ML_ADD_RISER && m_view==View::Risers) {
         NetworkActions::RequestMultiLevel({NetworkActions::MultiLevelRequest::Kind::AddRiser},m_parent->GetSafeHwnd());
         return Change::None;
     }

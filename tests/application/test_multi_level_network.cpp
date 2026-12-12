@@ -55,6 +55,7 @@ TEST(MultiLevelDrawingTest, RotatedRectangleUsesOnlyXYAndRejectsSkewedAndCurvedI
 TEST(MultiLevelDrawingTest, AttachmentRequiresOneEndpointAtAnEdgeMidpointAndIgnoresCrossStrokes) {
     RiserConnection connection{"C-001","LVL-0","A",{{{0,0},{200,0},{200,200},{0,200}}}};
     EXPECT_TRUE(is_indicator_stroke({"B",L"Ducts",{{0,0},{200,200}}},connection,5));
+    EXPECT_TRUE(is_indicator_stroke({"B",L"Ducts",{{0,0},{100,100},{200,200}}},connection,5));
     EXPECT_FALSE(is_indicator_stroke({"D",L"Ducts",{{100,0},{100,-500}}},connection,5));
     std::vector<LineInfo> segments{{"DUCT-001",{{100,-500},{100,3}},{},{}}};
     EXPECT_EQ(connection_attachment(connection,segments,5).first,"DUCT-001");

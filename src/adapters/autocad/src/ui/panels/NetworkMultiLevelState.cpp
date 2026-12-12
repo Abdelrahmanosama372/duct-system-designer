@@ -1,4 +1,5 @@
 #include "autocad/ui/panels/NetworkMultiLevelUi.h"
+#include <algorithm>
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
@@ -76,6 +77,6 @@ void NetworkMultiLevelUi::Synchronize() {
     const bool can_edit=!session.busy && network && network->root && !session.analysisUi.Running();
     for (const auto& [control,action]:m_actions)
         if (action.kind!=Action::ToggleRiser && action.kind!=Action::ToggleLevel)
-            m_parent->GetDlgItem(control)->EnableWindow(can_edit);
+            m_parent->GetDlgItem(control)->EnableWindow(can_edit && (action.kind!=Action::AddConnection || m_data.risers[action.item].connections.size()<m_data.levels.size()));
     if (m_view==View::Risers && m_addRiser)m_addRiser->EnableWindow(can_edit);
 }

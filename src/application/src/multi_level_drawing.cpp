@@ -1,5 +1,6 @@
 #include "application/multi_level_drawing.hpp"
 #include <cmath>
+#include <algorithm>
 #include <set>
 #include <stdexcept>
 
@@ -50,13 +51,11 @@ const LevelBoundary& find_level(const std::vector<LevelBoundary>& boundaries,
 }
 bool is_indicator_stroke(const SourcePath& path,const RiserConnection& connection,double tolerance) {
     if (path.source_id==connection.source_handle)return true;
-    if (path.closed || path.vertices.size()!=2)return false;
-    for (std::size_t i=0;i<4;++i) {
-        const auto a=connection.indicator_outline[i],b=connection.indicator_outline[(i+2)%4];
-        if (distance(path.vertices.front(),a)<=tolerance &&
-            distance(path.vertices.back(),b)<=tolerance)return true;
-    }
-    return false;
+    if (path.vertices.empty())return false;
+    const LevelBoundary interior{{},connection.indicator_outline};
+    return std::all_of(path.vertices.begin(),path.vertices.end(),[&](const auto& point) {
+        return contains_xy(interior,point,tolerance);
+    });
 }
 std::pair<std::string,geometry::Point> connection_attachment(
     const RiserConnection& connection,const std::vector<LineInfo>& segments,double tolerance) {

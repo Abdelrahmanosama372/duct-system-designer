@@ -57,6 +57,7 @@ class RiserConnector {
         auto &down = duct(child);
         const auto &fittings = a.config->fittings;
         const auto &parent_info = a.inputs.topology.ducts[parent];
+        auto outlet_width = up.width, outlet_height = up.height;
         auto frame = a.model.placements.at(down.id);
         const double yaw = std::atan2(frame.longitudinal_axis.y, frame.longitudinal_axis.x);
         if (pv && cv) {
@@ -83,7 +84,19 @@ class RiserConnector {
             predecessor = node;
             trim(child, reach + fittings.takeoff_length, 0);
         } else if (pv != cv) {
-            const double radius = (fittings.elbow_inside_radius_ratio + 0.5) * *up.height;
+            double twist = 0;
+            if (pv) {
+                const auto shaft = a.model.placements.at(up.id);
+                const auto desired =
+                    ComponentPlacement3D::from_angles({}, yaw, -std::numbers::pi / 2);
+                const auto dot = [](auto x, auto y) { return x.x * y.x + x.y * y.y + x.z * y.z; };
+                const double cosine = dot(desired.width_axis, shaft.width_axis);
+                if (std::abs(cosine) < 1e-8)
+                    std::swap(outlet_width, outlet_height);
+                else if (std::abs(cosine) < 1 - 1e-8)
+                    twist = std::atan2(dot(desired.width_axis, shaft.height_axis), cosine);
+            }
+            const double radius = (fittings.elbow_inside_radius_ratio + 0.5) * *outlet_height;
             ComponentPlacement3D elbow_frame;
             double elbow_yaw;
             if (cv) {
@@ -97,9 +110,26 @@ class RiserConnector {
                 elbow_frame = ComponentPlacement3D::from_angles(
                     frame.origin + geometry::Vector3D{0, 0, radius}, yaw, -std::numbers::pi / 2);
             }
+            const double twist_length = std::abs(twist) > 1e-8 ? fittings.reducer_length : 0;
+            if (twist_length > 0) {
+                const auto shaft = a.model.placements.at(up.id);
+                auto start = shaft;
+                start.origin = shaft.at(*up.length - radius - twist_length);
+                auto transition = std::make_unique<RectangularReducer>(
+                    a.next_id++, down.flow, up.pressure_level, up.material, up.width, up.height,
+                    up.width, up.height, outlet_width, outlet_height, twist_length);
+                transition->outlet_rotation = twist;
+                transition->elevation =
+                    ElevationProfile{start.origin.z, start.at(twist_length).z,
+                                     -std::numbers::pi / 2, -std::numbers::pi / 2};
+                auto node = own(std::move(transition), start, child);
+                predecessor->add_child(node);
+                predecessor = node;
+            }
             auto elbow = std::make_unique<RectangularElbow>(
                 a.next_id++, down.flow, up.pressure_level, up.material, std::numbers::pi / 2,
-                up.width, up.height, cv ? ElbowOrientation::Downward : ElbowOrientation::Upward);
+                outlet_width, outlet_height,
+                cv ? ElbowOrientation::Downward : ElbowOrientation::Upward);
             elbow->elevation = ElevationProfile{
                 elbow_frame.origin.z, cv ? elbow_frame.origin.z - radius : frame.origin.z,
                 cv ? 0 : -std::numbers::pi / 2, cv ? -std::numbers::pi / 2 : 0};
@@ -110,15 +140,16 @@ class RiserConnector {
                                   component, context(cv ? parent : child, elbow_frame, elbow_yaw)));
             predecessor->add_child(node);
             predecessor = node;
-            trim(parent, 0, radius);
+            trim(parent, 0, radius + twist_length);
             trim(child, radius, 0);
         }
-        const bool takeoff=pv && !cv && parent_info.children.size()>1;
-        if (!takeoff && (up.width != down.width || up.height != down.height)) {
+        const bool takeoff = pv && !cv && parent_info.children.size() > 1;
+        if (!takeoff && (outlet_width != down.width || outlet_height != down.height)) {
             auto start = a.model.placements.at(down.id);
             auto reducer = std::make_unique<RectangularReducer>(
-                a.next_id++, down.flow, down.pressure_level, down.material, up.width, up.height,
-                up.width, up.height, down.width, down.height, fittings.reducer_length);
+                a.next_id++, down.flow, down.pressure_level, down.material, outlet_width,
+                outlet_height, outlet_width, outlet_height, down.width, down.height,
+                fittings.reducer_length);
             reducer->elevation =
                 ElevationProfile{start.origin.z, start.at(fittings.reducer_length).z,
                                  cv ? -std::numbers::pi / 2 : 0, cv ? -std::numbers::pi / 2 : 0};

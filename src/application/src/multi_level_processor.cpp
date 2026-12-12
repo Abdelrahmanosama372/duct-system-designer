@@ -62,7 +62,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
             for (const auto &riser : definition.risers)
                 for (const auto &connection : riser.connections)
                     indicator |= is_indicator_stroke(path, connection, tolerance);
-            if (!indicator && !path.closed)
+            if (!indicator)
                 paths.push_back(path);
         }
         if (level.level_id == root_level)

@@ -2,6 +2,7 @@
 #include "application/multi_level_model_builder.hpp"
 #include "application/network_input_resolver.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
+#include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
 #include "ductsystem/visitors/geometry_3d_constructor.hpp"
@@ -121,5 +122,41 @@ TEST(MultiLevelEditingTest, ExcludesHorizontalBranchesWithoutDiscardingRiserConn
     EXPECT_EQ(resolve_network_flows(updated).root,500);
     EXPECT_EQ(updated.multi_level->risers.size(),1);
     EXPECT_THROW(app.exclude_network_branch(n,"DUCT-005"),std::invalid_argument);
+}
+TEST(MultiLevelModelTest, MatchesRectangularShaftSectionsAtPerpendicularFloorOutlets) {
+    auto n=two_level_network();
+    auto& branch=n.segmented_lines_infos[1];
+    branch.raw_line={{10000,200},{10000,2200}};
+    n.lines[1].vertices={branch.raw_line.start,branch.raw_line.end};
+    n.air_terminal_blocks_infos[0].raw_block=block("F",L"Terminal",branch.raw_line.end);
+    n.multi_level->risers[0].connections[1].indicator_outline={{{9900,0},{10100,0},{10100,200},{9900,200}}};
+    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
+    bool found=false;
+    for (const auto* node:model.system->preorder_traversal())
+        if (const auto* elbow=dynamic_cast<const ductsystem::RectangularElbow*>(&node->component());
+            elbow && elbow->orientation==ductsystem::ElbowOrientation::Upward) {
+            found=true;EXPECT_EQ(elbow->width,200);EXPECT_EQ(elbow->height,400);
+        }
+    EXPECT_TRUE(found);
+    ductsystem::Geometry3DConstructorVisitor visitor{*model.system,model.placements};
+    EXPECT_NO_THROW(visitor.construct());
+}
+TEST(MultiLevelModelTest, UsesAnOrientedTransitionForAnObliqueRiserOutlet) {
+    auto n=two_level_network();
+    const geometry::Transform2D rotation{{10000,0},0.4};
+    auto& branch=n.segmented_lines_infos[1];
+    branch.raw_line={{10000,0},rotation.apply({-2000,0})};
+    n.lines[1].vertices={branch.raw_line.start,branch.raw_line.end};
+    n.air_terminal_blocks_infos[0].raw_block=block("F",L"Terminal",branch.raw_line.end);
+    auto& corners=n.multi_level->risers[0].connections[1].indicator_outline;
+    for (auto& point:corners)point=rotation.apply({point.x-10000,point.y});
+    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
+    bool found=false;
+    for (const auto* node:model.system->preorder_traversal())
+        if (const auto* reducer=dynamic_cast<const ductsystem::RectangularReducer*>(&node->component()))
+            found|=std::abs(reducer->outlet_rotation)>0.1 && std::abs(model.placements.at(reducer->id).longitudinal_axis.z)>0.99;
+    EXPECT_TRUE(found);
+    ductsystem::Geometry3DConstructorVisitor visitor{*model.system,model.placements};
+    EXPECT_NO_THROW(visitor.construct());
 }
 } // namespace dsd::application::test
