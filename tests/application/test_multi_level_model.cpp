@@ -1,6 +1,7 @@
 #include "../../src/application/src/multi_level_assembly.hpp"
 #include "application/multi_level_model_builder.hpp"
 #include "application/network_input_resolver.hpp"
+#include "geometry/plan_paths.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
@@ -158,5 +159,35 @@ TEST(MultiLevelModelTest, UsesAnOrientedTransitionForAnObliqueRiserOutlet) {
     EXPECT_TRUE(found);
     ductsystem::Geometry3DConstructorVisitor visitor{*model.system,model.placements};
     EXPECT_NO_THROW(visitor.construct());
+}
+TEST(MultiLevelPlanOutputTest, ConvertsBothFloorSymbolsToSeparateEntitiesWithTheSameComponentId) {
+    DsdApplication app;
+    ProjectInformation project;
+    project.building_levels = {{"LVL-0", L"Ground", 0, "A0"}, {"LVL-1", L"First", 4000, "A1"}};
+    app.register_project_information(project);
+    const auto network = two_level_network();
+    app.register_network(network);
+    const auto generation = app.prepare_network_generation(network.id, {150, 300, 1});
+    const auto span = generation.topology.ducts[1].component_id;
+    const auto &representation = generation.geometry.at(span);
+    const auto paths = geometry::trace_plan_paths(representation);
+    ASSERT_EQ(paths.size(), 6);
+    EXPECT_EQ(representation.component_id, span);
+    EXPECT_EQ(
+        std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.closed; }), 2);
+    EXPECT_EQ(
+        std::count_if(paths.begin(), paths.end(),
+                      [](const auto &path) { return !path.closed && path.edges.size() == 1; }),
+        4);
+    for (const auto &[id, component] : generation.geometry) {
+        const auto component_paths = geometry::trace_plan_paths(component);
+        std::size_t total_edges = 0;
+        for (const auto &path : component_paths)
+            total_edges += path.edges.size();
+        EXPECT_EQ(total_edges, component.primitives.size());
+        EXPECT_EQ(id, component.component_id);
+    }
+    EXPECT_TRUE(
+        representation.layout_skeleton.empty()); // No centerline across separate floor plans.
 }
 } // namespace dsd::application::test

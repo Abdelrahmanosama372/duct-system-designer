@@ -1,4 +1,5 @@
 #include "autocad/database/GeneratedGeometry.h"
+#include "geometry/plan_paths.hpp"
 #include "PersistenceDatabase.h"
 #include "autocad/database/PersistentDrawingEntities.h"
 #include "autocad/database/AnnotationWriter.h"
@@ -124,45 +125,22 @@ void tag(AcDbEntity &entity, const std::string &network, int component) {
     acutRelRb(data);
     check(status, "Could not identify generated component");
 }
-struct Edge {
-    Point start, end;
-    double bulge;
-};
-std::unique_ptr<AcDbPolyline> boundary(const GeometricRepresentation &representation,
-                                       double scale) {
-    std::vector<Edge> edges;
-    for (const auto &primitive : representation.primitives) {
-        if (const auto *line = std::get_if<Line>(&primitive))
-            edges.push_back({line->start, line->end, 0});
-        else {
-            const auto &arc = std::get<dsd::geometry::Arc>(primitive);
-            edges.push_back({arc.start, arc.end(), std::tan(arc.angle / 4)});
-        }
-    }
-    auto poly = std::make_unique<AcDbPolyline>(static_cast<unsigned>(edges.size()));
-    Point first = edges.front().start, current = first;
-    const auto points_close = [](const Point &a, const Point &b) {
-        return std::hypot(a.x - b.x, a.y - b.y) < 1e-5;
-    };
+std::unique_ptr<AcDbPolyline> path_polyline(const PlanPath &path, double scale) {
+    const auto count = path.edges.size() + (path.closed ? 0 : 1);
+    auto poly = std::make_unique<AcDbPolyline>(static_cast<unsigned>(count));
     unsigned vertex = 0;
-    while (!edges.empty()) {
-        const auto next = std::find_if(edges.begin(), edges.end(), [&](const auto &edge) {
-            return points_close(current, edge.start) || points_close(current, edge.end);
-        });
-        if (next == edges.end())
-            throw std::runtime_error("Component outline is disconnected");
-        const bool reverse = !points_close(current, next->start);
-        check(poly->addVertexAt(vertex++, {current.x / scale, current.y / scale},
-                                reverse ? -next->bulge : next->bulge),
-              "Could not build component outline");
-        current = reverse ? next->start : next->end;
-        edges.erase(next);
+    for (const auto &edge : path.edges)
+        check(poly->addVertexAt(vertex++, {edge.start.x / scale, edge.start.y / scale}, edge.bulge),
+              "Could not build component path");
+    if (!path.closed) {
+        const auto end = path.edges.back().end;
+        check(poly->addVertexAt(vertex, {end.x / scale, end.y / scale}),
+              "Could not finish component path");
     }
-    if (!points_close(current, first))
-        throw std::runtime_error("Component outline is not closed");
-    poly->setClosed(true);
+    poly->setClosed(path.closed);
     return poly;
 }
+
 void erase(Transaction &transaction, const std::vector<AcDbObjectId> &entities) {
     for (auto it = entities.rbegin(); it != entities.rend(); ++it)
         if (it->isValid() && !it->isErased())
@@ -201,14 +179,16 @@ void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
             created.push_back(entityId);
             tag(*added, network.id, id);
         };
-        if (representation.primitives.size() == 1) {
-            const auto &line = std::get<Line>(representation.primitives.front());
-            append(std::make_unique<AcDbLine>(
-                AcGePoint3d{line.start.x / scale, line.start.y / scale, 0},
-                AcGePoint3d{line.end.x / scale, line.end.y / scale, 0}),
-                ductLayer, database.continuousLinetype());
-        } else {
-            append(boundary(representation, scale), ductLayer, database.continuousLinetype());
+        for (const auto& path:trace_plan_paths(representation)) {
+            if (path.edges.size()==1 && path.edges.front().bulge==0) {
+                const auto& edge=path.edges.front();
+                append(std::make_unique<AcDbLine>(
+                    AcGePoint3d{edge.start.x/scale,edge.start.y/scale,0},
+                    AcGePoint3d{edge.end.x/scale,edge.end.y/scale,0}),
+                    ductLayer,database.continuousLinetype());
+            } else {
+                append(path_polyline(path,scale),ductLayer,database.continuousLinetype());
+            }
         }
         if (withCenterlines) {
             for (const auto &line : representation.layout_skeleton)
