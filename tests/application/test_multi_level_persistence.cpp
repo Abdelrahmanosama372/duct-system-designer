@@ -1,5 +1,6 @@
 #include "application/network_persistence.hpp"
 #include "multi_level_test_helpers.hpp"
+#include "geometry/plan_paths.hpp"
 
 namespace dsd::application::test {
 namespace {
@@ -91,7 +92,8 @@ TEST_F(MultiLevelPersistenceTest, RestoresDerivedTopologyAndReadyModelWithoutRea
     EXPECT_EQ(app.registered_network(saved.registered.network.id).multi_level->levels[1].floor_elevation_mm, 0);
 }
 TEST_F(MultiLevelPersistenceTest, MissingSourceBlocksAllOutputRecoveryAndPreservesRegistration) {
-    const auto saved = roundtrip(sample());
+    auto saved = roundtrip(sample());
+    saved.entities.emplace_back(); // A missing output must not even be checked when a source is absent.
     for (const auto& missing : {"A", "B", "F", "B1", "B0", "B2", "A0", "A1", "A2"}) {
         auto record = saved;
         int output_checks = 0;
@@ -141,6 +143,62 @@ TEST_F(MultiLevelPersistenceTest, RecoversOnlyMissingOutputDefinitionsAndHonorsI
     record.entities.clear();
     plan = NetworkRecoveryService{}.plan(record, source_exists, output_exists, project.building_levels);
     EXPECT_TRUE(plan.missing_entities.empty());
+}
+TEST_F(MultiLevelPersistenceTest, RestoresGeneratedSymbolsAndSharedModelIdentity) {
+    auto record = sample(two_level_network());
+    const auto id = record.registered.network.id;
+    app.set_geometry_output_settings(id, {true, L"Ducts", L"Axes", 150, 300, 1.5});
+    app.commit_network_generation(app.prepare_network_generation(id, {150, 300, 1.5}));
+    record.registered = app.registered_network_record(id);
+    EntityDefinition symbol;
+    symbol.handle = "DD";
+    symbol.kind = EntityKind::Polyline;
+    symbol.layer.name = L"Ducts";
+    symbol.tag_app = L"DSD_GEOMETRY";
+    symbol.tag_strings = {std::wstring(id.begin(), id.end())};
+    symbol.points = {{2000, -100}, {2200, -100}, {2200, 100}, {2000, 100}};
+    symbol.bulges = {0, 0, 0, 0};
+    symbol.closed = true;
+    symbol.component_id = record.registered.model->topology.ducts[1].component_id;
+    record.entities.push_back(symbol);
+    const auto saved = roundtrip(record);
+    ASSERT_TRUE(saved.registered.generation);
+    const auto& generation = *saved.registered.generation;
+    EXPECT_EQ(generation.model, saved.registered.model);
+    EXPECT_EQ(generation.system, saved.registered.model->system);
+    EXPECT_TRUE(saved.registered.geometry_settings->centerlines);
+    EXPECT_EQ(saved.registered.geometry_settings->centerline_layer, L"Axes");
+    const auto paths = geometry::trace_plan_paths(generation.geometry.at(*symbol.component_id));
+    EXPECT_EQ(paths.size(), 6);
+    EXPECT_EQ(std::count_if(paths.begin(), paths.end(), [](const auto& p) { return p.closed; }), 2);
+    ASSERT_EQ(saved.entities.size(), 1);
+    EXPECT_EQ(saved.entities[0].handle, "DD");
+    EXPECT_EQ(saved.entities[0].component_id, symbol.component_id);
+    EXPECT_TRUE(saved.entities[0].closed);
+}
+TEST_F(MultiLevelPersistenceTest, RetainsIndependentRisersAndBasementTerminalPlacements) {
+    auto network = two_riser_network();
+    project.building_levels[0].elevation_mm = -4000;
+    network.multi_level->levels[1].floor_elevation_mm = -4000;
+    network.air_terminal_blocks_infos[1].raw_block.rotation = 0.7;
+    app.register_project_information(project);
+    const auto original = sample(network);
+    const auto saved = roundtrip(original);
+    ASSERT_EQ(saved.registered.network.multi_level->risers.size(), 2);
+    EXPECT_EQ(saved.registered.network.multi_level->risers[1].spans[0].id, "DUCT-007");
+    const auto& terminal = saved.registered.model->topology.air_terminals[1];
+    EXPECT_DOUBLE_EQ(*terminal.absolute_neck_elevation, -3000);
+    EXPECT_DOUBLE_EQ(terminal.block.raw_block.rotation, 0.7);
+    EXPECT_EQ(terminal.block.raw_block.insertion.x,
+              original.registered.model->topology.air_terminals[1].block.raw_block.insertion.x);
+    app.restore_networks({saved.registered});
+    const auto solids = app.prepare_3d_export({saved.registered.network.id}, {false, false, true});
+    EXPECT_EQ(solids.solids.size(), 2);
+}
+TEST_F(MultiLevelPersistenceTest, RejectsBrokenSavedSpanReferences) {
+    auto record = sample();
+    record.registered.network.multi_level->risers[0].spans[0].lower_connection_id = "missing";
+    EXPECT_THROW((void)roundtrip(record), std::invalid_argument);
 }
 } // namespace
 } // namespace dsd::application::test

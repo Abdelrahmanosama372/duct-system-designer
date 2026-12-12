@@ -1,5 +1,6 @@
 #include "../application/multi_level_test_helpers.hpp"
 #include "application/multi_level_model_builder.hpp"
+#include "application/network_persistence.hpp"
 #include "application/reports/report_data.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -182,6 +183,41 @@ TEST(MultiLevelReports, FanFloorTerminalsAndIndependentRisersKeepDistinctPressur
             EXPECT_EQ(second_riser,
                       network.multi_level->risers.size() == 2 && route.terminal_id == "AT-002");
         }
+    }
+}
+TEST(MultiLevelReports, ReopenedNetworkReproducesPhysicalLengthsAndPressureLossRoutes) {
+    const auto network = three_level_network();
+    DsdApplication app;
+    save_levels(app, network);
+    app.register_network(network);
+    pressureloss::PressureLossTablesManager tables{std::filesystem::path{DSD_REPORT_SOURCE_DIR} /
+                                                   "data/pressure_loss/config.yaml"};
+    const auto original_loss = app.calculate_network_pressure_loss(network.id, tables);
+    const auto& original = *app.registered_network_record(network.id).model;
+    const auto original_route = PressureLossReport1Generator{}.generate(original, report_header(network));
+    const auto original_weight = DuctWeightReportGenerator{}.generate(original, report_header(network));
+    persistence::NetworkRecord record;
+    record.registered = app.registered_network_record(network.id);
+    auto saved = persistence::NetworkRecordCodec::decode_network(
+        persistence::NetworkRecordCodec::encode_network(record));
+    app.restore_networks({saved.registered});
+    const auto loss = app.calculate_network_pressure_loss(network.id, tables);
+    const auto& model = *app.registered_network_record(network.id).model;
+    const auto route = PressureLossReport1Generator{}.generate(model, report_header(network));
+    const auto weight = DuctWeightReportGenerator{}.generate(model, report_header(network));
+    EXPECT_EQ(route.terminal_id, original_route.terminal_id);
+    EXPECT_DOUBLE_EQ(route.route_length_m, original_route.route_length_m);
+    ASSERT_EQ(weight.rows.size(), original_weight.rows.size());
+    for (std::size_t i = 0; i < weight.rows.size(); ++i) {
+        EXPECT_EQ(weight.rows[i].component_id, original_weight.rows[i].component_id);
+        EXPECT_DOUBLE_EQ(weight.rows[i].length_m, original_weight.rows[i].length_m);
+    }
+    const auto report = PressureLossReport2Generator{}.generate(model, loss, report_header(network));
+    const auto expected = PressureLossReport2Generator{}.generate(original, original_loss, report_header(network));
+    ASSERT_EQ(report.routes.size(), expected.routes.size());
+    for (std::size_t i = 0; i < report.routes.size(); ++i) {
+        EXPECT_EQ(report.routes[i].terminal_id, expected.routes[i].terminal_id);
+        EXPECT_DOUBLE_EQ(report.routes[i].total_loss_pa, expected.routes[i].total_loss_pa);
     }
 }
 } // namespace
