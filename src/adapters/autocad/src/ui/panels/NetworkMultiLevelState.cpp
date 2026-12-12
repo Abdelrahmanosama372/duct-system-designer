@@ -2,6 +2,8 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
+#include "application/riser_flow_summary.hpp"
+#include "application/network_input_resolver.hpp"
 namespace {
 std::wstring wide(const std::string& text) {return {text.begin(),text.end()};}
 std::string id(const std::wstring& text) {return {text.begin(),text.end()};}
@@ -49,6 +51,7 @@ void NetworkMultiLevelUi::Synchronize() {
             }
             data.levels.push_back(view);
         }
+        const auto flows=dsd::application::riser_connection_flows(*network);
         for (const auto& riser:network->multi_level->risers) {
             DuctUi::MultiLevelPresentation::Riser view;
             view.name=wide(riser.id);
@@ -56,7 +59,10 @@ void NetworkMultiLevelUi::Synchronize() {
             if (previous!=m_data.risers.end())view.expanded=previous->expanded;
             for (const auto& connection:riser.connections) {
                 const auto level=std::find_if(data.levels.begin(),data.levels.end(),[&](const auto& l){return l.id==connection.level_id;});
-                view.connections.push_back({wide(connection.id),level==data.levels.end()?wide(connection.level_id):level->name});
+                auto label=level==data.levels.end()?wide(connection.level_id):level->name;
+                const auto flow=flows.at(connection.id);
+                label+=L" · "+wide(dsd::application::network_flow_text(flow))+(flow?L" CFM":L"");
+                view.connections.push_back({wide(connection.id),std::move(label)});
             }
             data.risers.push_back(std::move(view));
         }

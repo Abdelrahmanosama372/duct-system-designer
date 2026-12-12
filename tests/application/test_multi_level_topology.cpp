@@ -1,5 +1,6 @@
 #include "multi_level_test_helpers.hpp"
 #include "application/multi_level_topology.hpp"
+#include "application/riser_flow_summary.hpp"
 #include "application/network_input_resolver.hpp"
 #include "application/network_properties.hpp"
 #include "application/multi_level_model_inputs.hpp"
@@ -58,5 +59,14 @@ TEST(MultiLevelModelInputsTest, ResolvesAbsoluteCODAndAlignsRisersWithoutChangin
     EXPECT_DOUBLE_EQ(resolved.levels.at("LVL-0").translation.x,-8000);
     EXPECT_DOUBLE_EQ(resolved.topology.ducts[0].line.end.x,2100);
     EXPECT_DOUBLE_EQ(n.segmented_lines_infos[0].raw_line.end.x,2000);
+}
+TEST(MultiLevelFlowsTest, ConnectionSummariesIncludeLocalDemandAndAllDownstreamLevels) {
+    const auto flows=riser_connection_flows(three_level_network());
+    EXPECT_EQ(flows.at("C-001"),800);
+    EXPECT_EQ(flows.at("C-003"),800);
+    EXPECT_EQ(flows.at("C-002"),500);
+    const auto fan=riser_connection_flows(network_with_fan_floor_terminal());
+    EXPECT_EQ(fan.at("C-001"),800);
+    EXPECT_EQ(fan.at("C-002"),500);
 }
 } // namespace dsd::application::test

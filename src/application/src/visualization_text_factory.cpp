@@ -1,4 +1,5 @@
 #include "application/visualization_text_factory.hpp"
+#include "application/riser_symbol_factory.hpp"
 #include "network_geometry.hpp"
 #include "application/network_input_resolver.hpp"
 
@@ -74,6 +75,22 @@ VisualizationTextFactory::create(const DuctNetwork& network,
         result.push_back(layout(network, rectangle, rotation,
                                 text_lines(metadata, NetworkItemType::Segment, fields)));
     }
+    if (network.multi_level)
+        for (const auto& riser:network.multi_level->risers)
+            for (const auto& connection:riser.connections) {
+                const auto* span=connection_span(riser,connection.id);
+                if (!span)continue;
+                const auto visual_id=network.id+"-VIS-"+connection.id;
+                const auto found=std::find_if(network.segmented_lines_vis_rectangles.begin(),network.segmented_lines_vis_rectangles.end(),[&](const auto& r){return r.id==visual_id;});
+                if (found==network.segmented_lines_vis_rectangles.end())continue;
+                auto metadata=span->inputs;
+                if (fields.flow && network.flow_source==NetworkFlowSource::AirTerminals)
+                    metadata["flow"]=network_flow_text(flows.ducts.at(span->id));
+                const auto a=found->corners[0],b=found->corners[1];
+                auto text=layout(network,*found,std::atan2(b.y-a.y,b.x-a.x),text_lines(metadata,NetworkItemType::Segment,fields));
+                text.id+=":"+connection.id;
+                result.push_back(std::move(text));
+            }
     for (const auto& terminal : network.air_terminal_blocks_infos) {
         const auto& rectangle =
             rectangle_for(network.air_terminals_blocks_vis_rectangles, terminal.id);
