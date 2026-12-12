@@ -93,7 +93,7 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
             const auto &block = terminal.block.raw_block;
             const auto width = positive_metadata_value(terminal.block.metadata, "width");
             const auto height = positive_metadata_value(terminal.block.metadata, "height");
-            const auto elevation = positive_metadata_value(terminal.block.metadata, "elevation");
+            const auto elevation = terminal.absolute_neck_elevation ? terminal.absolute_neck_elevation : positive_metadata_value(terminal.block.metadata, "elevation");
             if (!width || !height || !elevation)
                 throw std::invalid_argument(
                     terminal.block.id + ": terminal neck dimensions and elevation are required");

@@ -24,6 +24,7 @@ struct EquipmentInfo {
     BlockInfo block;
     std::size_t upstream_duct;
     bool at_duct_end;
+    std::optional<double> absolute_neck_elevation = std::nullopt;
 };
 struct NetworkTopology {
     std::vector<DuctInfo> ducts; // Parent before child; the first duct is the root.

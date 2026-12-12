@@ -118,7 +118,7 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidDefinition{"EqualLevelElevations",
                           [](auto&, auto& l) { l[0].elevation_mm = l[1].elevation_mm; }}),
     [](const auto& info) { return info.param.name; });
-TEST(MultiLevelDefinitionTest, UnfinishedFeatureCannotEnterSingleLevelProcessingOrPersistence) {
+TEST(MultiLevelDefinitionTest, RequiresSavedLevelsAndBoundariesAndDefersPersistence) {
     DsdApplication app;
     auto network = app.prepare_network(draft({path("A", {{0, 0}, {2000, 0}})}), {});
     network.name = L"Multi-level";

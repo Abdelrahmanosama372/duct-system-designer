@@ -1,4 +1,6 @@
 #include "application/multi_level_processor.hpp"
+#include "application/riser_symbol_factory.hpp"
+#include "application/network_input_resolver.hpp"
 #include "application/network_discovery.hpp"
 #include "application/network_segmentor.hpp"
 #include "application/network_topology_analyzer.hpp"
@@ -181,6 +183,12 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
             if (draft.network_ids_tree.root_id.empty())
                 draft.network_ids_tree.root_id = s.id;
     }
+    for (const auto& riser:definition.risers)
+        for (const auto& connection:riser.connections)
+            if (const auto* span=connection_span(riser,connection.id))
+                draft.segmented_lines_vis_rectangles.push_back(RiserSymbolFactory{}.visualization(
+                    draft.id,connection,*span,positive_metadata_value(span->inputs,"width").value_or(200),
+                    positive_metadata_value(span->inputs,"height").value_or(200)));
     for (const auto &b : draft.air_terminal_blocks_infos)
         draft.air_terminals_blocks_vis_rectangles.push_back(
             visuals.create_for_block(draft.id, b, NetworkItemType::AirTerminal, draft.options));

@@ -120,6 +120,14 @@ void classify(AcDbDatabase &db, NetworkRecord &record) {
 void publish(AcDbDatabase &db, DrawingState &state, bool reload_project) {
     std::vector<RegisteredNetwork> registered;
     std::vector<NetworkDraft> forms;
+    // Session-only networks survive document activation and persistent-source refresh.
+    for (const auto& [id,record]:DuctUi::Application().registered_networks()) {
+        if (!record.network.multi_level)continue;
+        registered.push_back(record);
+        const auto saved=std::find_if(NetworkSession::Drafts().begin(),NetworkSession::Drafts().end(),
+            [&](const auto& f){return network_item_id("NET",f.id)==id;});
+        if (saved!=NetworkSession::Drafts().end())forms.push_back(*saved);
+    }
     for (auto &[id, record] : state.records) {
         (void)id;
         Network::RebindPersistentNetwork(db, record);

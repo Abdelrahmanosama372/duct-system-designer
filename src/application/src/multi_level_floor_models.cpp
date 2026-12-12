@@ -163,8 +163,8 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
         const auto offset = a.inputs.levels.at(axis.level_id).translation;
         terminal.block.raw_block.insertion.x += offset.x;
         terminal.block.raw_block.insertion.y += offset.y;
-        terminal.block.metadata["elevation"] = network_flow_text(
-            positive_metadata_value(terminal.block.metadata, "elevation").value() + offset.z);
+        terminal.absolute_neck_elevation =
+            positive_metadata_value(terminal.block.metadata, "elevation").value() + offset.z;
     }
     return a;
 }

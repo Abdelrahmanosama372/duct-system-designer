@@ -21,6 +21,16 @@ std::wstring name_key(const std::wstring &name) {
 } // namespace
 NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network,
     const NetworkAnalysisObserver& observer) const {
+    if (network.multi_level) {
+        try {
+            if (!project_information_)throw std::invalid_argument("Save building levels before analysis");
+            validate_multi_level_definition(*network.multi_level,project_information_->building_levels);
+        } catch (const std::exception& error) {
+            NetworkAnalysisResult result;
+            result.issues.push_back({network.id,error.what()});
+            return result;
+        }
+    }
     return network_analyzer_.analyze(network,observer);
 }
 void DsdApplication::register_network(DuctNetwork network) {

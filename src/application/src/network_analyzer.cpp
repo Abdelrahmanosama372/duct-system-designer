@@ -73,7 +73,9 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     std::map<std::string, const LineInfo *> segments;
     for (const auto &segment : network.segmented_lines_infos)
         segments.emplace(segment.id, &segment);
+    std::map<std::string,double> vertical_lengths;
     const auto length = [&](std::size_t i) {
+        if (const auto found=vertical_lengths.find(topology.ducts[i].id);found!=vertical_lengths.end())return found->second;
         if (const auto* vertical=std::get_if<VerticalDuctAxis>(&topology.ducts[i].axis))
             return vertical->upper_floor_mm-vertical->lower_floor_mm;
         return xy_length(segments.at(topology.ducts[i].id)->raw_line);
@@ -136,6 +138,7 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
             issue(duct.id, error.what());
         }
     }
+    std::map<std::string,double> connection_cod;
     if (network.multi_level) {
         for (const auto& riser:network.multi_level->risers) {
             for (const auto& connection:riser.connections) {
@@ -148,12 +151,17 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
                 const auto found=std::find_if(topology.ducts.begin(),topology.ducts.end(),[&](const auto& d){return d.id==attachment.first;});
                 const auto index=static_cast<std::size_t>(found-topology.ducts.begin());
                 if (!cod[index])continue;
+                connection_cod[connection.id]=*cod[index]+level.floor_elevation_mm;
                 for (std::size_t i=0;i<topology.ducts.size();++i)
                     if (const auto* axis=std::get_if<VerticalDuctAxis>(&topology.ducts[i].axis);
                         axis && axis->upper_connection_id==connection.id)cod[i]=*cod[index]+level.floor_elevation_mm;
             }
         }
     }
+    for (const auto& duct:topology.ducts)
+        if (const auto* axis=std::get_if<VerticalDuctAxis>(&duct.axis);
+            axis && connection_cod.contains(axis->upper_connection_id) && connection_cod.contains(axis->lower_connection_id))
+            vertical_lengths[duct.id]=connection_cod.at(axis->upper_connection_id)-connection_cod.at(axis->lower_connection_id);
     report(Check::Elevations, elevations_ok ? State::Passed : State::Failed);
     report(Check::MinimumLength, State::Checking);
     bool lengths_ok = true;

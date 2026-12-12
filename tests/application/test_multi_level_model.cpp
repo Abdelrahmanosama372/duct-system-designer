@@ -47,4 +47,12 @@ TEST(MultiLevelRegistrationTest, RegistersOneNetworkAndExportsAllSolidsFromItsSh
     EXPECT_FALSE(result.solids.empty());
     EXPECT_TRUE(app.prepare_network_generation(n.id,{150,300,1}).system);
 }
+TEST(MultiLevelModelTest, AcceptsAbsoluteTerminalElevationsBelowZeroWithoutUsingDrawingZ) {
+    auto n=two_level_network();
+    for (auto& level:n.multi_level->levels)level.floor_elevation_mm-=8000;
+    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
+    ASSERT_EQ(model.topology.air_terminals.size(),1);
+    EXPECT_EQ(model.topology.air_terminals[0].absolute_neck_elevation,-7000);
+    EXPECT_EQ(model.topology.air_terminals[0].block.metadata.at("elevation"),"1000");
+}
 } // namespace dsd::application::test
