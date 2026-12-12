@@ -1,6 +1,6 @@
 #pragma once
 #include "autocad/ui/controls/Controls.h"
-#include "autocad/ui/model/MultiLevelDemo.h"
+#include "autocad/ui/model/MultiLevelPresentation.h"
 #include <functional>
 #include <map>
 
@@ -12,7 +12,7 @@ enum MultiLevelControl : UINT {
 };
 
 // A native child-control presenter hosted by the existing registration ScrollPage.
-// It owns only prototype data and controls; no network or drawing-service access.
+// Displays the current draft; drawing mutations use the queued host actions.
 class NetworkMultiLevelUi {
 public:
     // Main is the Single-Level form; Multi-Level always has one active editor.
@@ -22,6 +22,7 @@ public:
     void Create(CWnd& parent,CFont& body,CFont& heading,CFont& title,CFont& button);
     Change Handle(UINT id,UINT code);
     void Reset();
+    void Synchronize();
     bool Multi() const {return m_multi;}
     View CurrentView() const {return m_view;}
     void ShowMain(bool show);
@@ -34,7 +35,7 @@ public:
     int SummaryHeight() const {return 268;}
 private:
     struct Action {
-        enum Kind { ToggleRiser,RemoveRiser,AddConnection,RemoveConnection,EditConnection,ToggleLevel,TerminalPlaceholder,DamperPlaceholder } kind;
+        enum Kind { ToggleRiser,RemoveRiser,AddConnection,RemoveConnection,EditConnection,ToggleLevel,PickTerminal,PickDamper } kind;
         size_t item=0,connection=0;
     };
     struct Summary {
@@ -53,7 +54,7 @@ private:
     CFont *m_body=nullptr,*m_heading=nullptr,*m_titleFont=nullptr,*m_button=nullptr;
     bool m_multi=false;
     View m_view=View::Main;
-    DuctUi::Demo::MultiLevel m_data;
+    DuctUi::MultiLevelPresentation m_data;
     std::vector<std::unique_ptr<CWnd>> m_mainControls,m_detailControls;
     Summary m_risers,m_levels;
     CWnd *m_scopeLabel=nullptr,*m_single=nullptr,*m_multiple=nullptr,*m_headingLabel=nullptr;
@@ -74,4 +75,5 @@ private:
     CString RiserStatus(size_t index) const;
     CString RisersStatus() const;
     UINT Bind(Action action);
+    void Request(const Action& action);
 };

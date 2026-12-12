@@ -75,6 +75,7 @@ add_library(DuctSystemDesignerUi MODULE
     src/ui/panels/AnalysisPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
+    src/ui/panels/NetworkMultiLevelState.cpp
     src/ui/panels/ProjectInformationPanel.cpp
     src/ui/panels/PropertiesPanel.cpp
     src/ui/panels/ReportsPanel.cpp
@@ -133,6 +134,7 @@ if(DUCT_UI_BUILD_CHECKS)
     src/ui/panels/AnalysisPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
+    src/ui/panels/NetworkMultiLevelState.cpp
     src/ui/panels/ProjectInformationPanel.cpp
     src/ui/panels/PropertiesPanel.cpp
     src/ui/panels/ReportsPanel.cpp

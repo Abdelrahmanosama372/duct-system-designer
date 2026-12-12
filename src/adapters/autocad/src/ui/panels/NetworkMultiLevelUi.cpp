@@ -1,5 +1,6 @@
 #include "autocad/ui/panels/NetworkMultiLevelUi.h"
 #include <set>
+#include "autocad/ui/model/NetworkActions.h"
 
 namespace {
 class SummaryFrame final : public CStatic {
@@ -95,7 +96,7 @@ void NetworkMultiLevelUi::Create(CWnd& parent,CFont& body,CFont& heading,CFont& 
 }
 bool NetworkMultiLevelUi::RiserConfigured(size_t index) const {
     const auto& connections=m_data.risers[index].connections;
-    return !connections.empty() && std::all_of(connections.begin(),connections.end(),
+    return connections.size()>=2 && std::all_of(connections.begin(),connections.end(),
         [](const auto& connection){return !connection.id.empty() && !connection.level.empty();});
 }
 CString NetworkMultiLevelUi::RiserStatus(size_t index) const {
@@ -111,8 +112,9 @@ void NetworkMultiLevelUi::UpdateSummaries() {
     for(const auto& riser:m_data.risers)connections+=riser.connections.size();
     CString summary;summary.Format(L"%zu risers · %zu connections",m_data.risers.size(),connections);
     m_risers.selector->SetChoiceSummary(RisersStatus(),summary);
-    summary.Format(L"%zu levels · %zu configured",m_data.levels.size(),m_data.levels.size());
-    m_levels.selector->SetChoiceSummary(L"Configured",summary);
+    const auto configured=std::count_if(m_data.levels.begin(),m_data.levels.end(),[](const auto& l){return l.terminal_selected || l.damper_selected;});
+    summary.Format(L"%zu levels · %zu configured",m_data.levels.size(),static_cast<size_t>(configured));
+    m_levels.selector->SetChoiceSummary(configured?L"Configured":L"Optional",summary);
 }
 void NetworkMultiLevelUi::ShowMain(bool show) {
     for(auto& control:m_mainControls)control->ShowWindow(show?SW_SHOW:SW_HIDE);
@@ -147,9 +149,9 @@ void NetworkMultiLevelUi::BuildDetails() {
     m_detailTitle=&Label(m_detailControls,m_view==View::Risers?L"Risers configuration":L"Level configuration",ML_DETAIL_TITLE,true);
     m_detailTitle->SetFont(m_titleFont);
     m_detailSubtitle=&Label(m_detailControls,m_view==View::Risers?
-        L"Connect each riser to openings on different levels. Demo data only.":
-        L"Review air terminal and damper blocks on each level. Demo data only.",ML_DETAIL_SUBTITLE);
-    m_notice=&Label(m_detailControls,L"UI prototype only. No drawing selection, analysis or DWG saving.",ML_DETAIL_NOTICE);
+        L"Connect each riser to indicators on different building levels.":
+        L"Select the original air terminal and damper block types on each level.",ML_DETAIL_SUBTITLE);
+    m_notice=&Label(m_detailControls,L"",ML_DETAIL_NOTICE);
     if(m_view==View::Risers) {
         m_addRiser=&Button(m_detailControls,L"+ Add Riser",ML_ADD_RISER);
         m_addRiser->EnableWindow(m_data.risers.size()<20);
@@ -231,12 +233,12 @@ void NetworkMultiLevelUi::BuildDetails() {
             if(level.expanded) {
                 card.terminalLabel=&Label(m_detailControls,L"Air terminal blocks");
                 summary.Format(L"%d selected",level.terminals);card.terminalCount=&Label(m_detailControls,summary);
-                card.terminals=&Button(m_detailControls,L"Select air terminals (demo)",Bind({Action::TerminalPlaceholder,i}));
-                static_cast<UiButton*>(card.terminals)->SetSelectionComplete(true);
+                card.terminals=&Button(m_detailControls,L"Pick air terminal type",Bind({Action::PickTerminal,i}));
+                static_cast<UiButton*>(card.terminals)->SetSelectionComplete(level.terminal_selected);
                 card.damperLabel=&Label(m_detailControls,L"Damper blocks");
                 summary.Format(L"%d selected",level.dampers);card.damperCount=&Label(m_detailControls,summary);
-                card.dampers=&Button(m_detailControls,L"Select dampers (demo)",Bind({Action::DamperPlaceholder,i}));
-                static_cast<UiButton*>(card.dampers)->SetSelectionComplete(true);
+                card.dampers=&Button(m_detailControls,L"Pick damper type",Bind({Action::PickDamper,i}));
+                static_cast<UiButton*>(card.dampers)->SetSelectionComplete(level.damper_selected);
             }
             for(size_t control=firstControl;control<m_detailControls.size();++control)
                 UiStyle::SetVisualStyle(*m_detailControls[control],m_cardStyle);
@@ -250,10 +252,10 @@ void NetworkMultiLevelUi::BuildDetails() {
 NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id,UINT code) {
     if(code==BN_CLICKED && (id==ML_SINGLE || id==ML_MULTI)) {
         if(m_multi==(id==ML_MULTI))return Change::None;
-        m_multi=id==ML_MULTI;
-        if(m_multi) {m_view=View::Risers;BuildDetails();}
-        else CloseView();
-        return Change::Scope;
+        NetworkActions::MultiLevelRequest request{NetworkActions::MultiLevelRequest::Kind::SetScope};
+        request.multi=id==ML_MULTI;
+        NetworkActions::RequestMultiLevel(request,m_parent->GetSafeHwnd());
+        return Change::None;
     }
     if(code==BN_CLICKED && m_multi && (id==ML_RISERS_SELECT || id==ML_LEVELS_SELECT)) {
         const auto next=id==ML_RISERS_SELECT?View::Risers:View::Levels;
@@ -262,8 +264,8 @@ NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id,UINT code) {
         return Change::Navigation;
     }
     if(code==BN_CLICKED && id==ML_ADD_RISER && m_view==View::Risers && m_data.risers.size()<20) {
-        CString name;name.Format(L"R-%02u",m_data.nextRiser++);
-        m_data.risers.push_back({name.GetString(),{}});BuildDetails();UpdateSummaries();return Change::Layout;
+        NetworkActions::RequestMultiLevel({NetworkActions::MultiLevelRequest::Kind::AddRiser},m_parent->GetSafeHwnd());
+        return Change::None;
     }
     const auto found=m_actions.find(id);
     if(found==m_actions.end())return Change::None;
@@ -271,22 +273,10 @@ NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id,UINT code) {
     if(code!=BN_CLICKED)return Change::None;
     switch(action.kind) {
     case Action::ToggleRiser:m_data.risers[action.item].expanded=!m_data.risers[action.item].expanded;break;
-    case Action::RemoveRiser:m_data.risers.erase(m_data.risers.begin()+action.item);break;
-    case Action::AddConnection: {
-        auto& connections=m_data.risers[action.item].connections;
-        connections.push_back(m_data.NewConnection(connections.size()));break;
-    }
-    case Action::RemoveConnection:
-        m_data.risers[action.item].connections.erase(m_data.risers[action.item].connections.begin()+action.connection);break;
-    case Action::EditConnection: {
-        CString message;message.Format(L"Demo only. Connection %s is selected for editing.",
-            m_data.risers[action.item].connections[action.connection].id.c_str());
-        m_notice->SetWindowText(message);return Change::None;
-    }
     case Action::ToggleLevel:m_data.levels[action.item].expanded=!m_data.levels[action.item].expanded;break;
-    case Action::TerminalPlaceholder:case Action::DamperPlaceholder:
-        m_notice->SetWindowText(L"Demo only. The displayed block counts are mock data; no drawing selection was started.");
-        return Change::None;
+    case Action::RemoveRiser:case Action::AddConnection:case Action::RemoveConnection:
+    case Action::EditConnection:case Action::PickTerminal:case Action::PickDamper:
+        Request(action);return Change::None;
     default:return Change::None;
     }
     BuildDetails();UpdateSummaries();return Change::Layout;
