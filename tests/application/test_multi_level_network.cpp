@@ -2,6 +2,7 @@
 #include "application/multi_level_network.hpp"
 #include "application/network_persistence.hpp"
 #include "network_test_helpers.hpp"
+#include "application/multi_level_drawing.hpp"
 #include <functional>
 #include <gtest/gtest.h>
 
@@ -37,6 +38,30 @@ TEST(MultiLevelDefinitionTest, AcceptsConnectionsPickedOutOfElevationOrderAndInd
     }
     value.risers.push_back(second);
     EXPECT_NO_THROW(validate_multi_level_definition(value, project_levels()));
+}
+TEST(MultiLevelDrawingTest, RotatedRectangleUsesOnlyXYAndRejectsSkewedAndCurvedIndicators) {
+    SourcePath path{"A",L"Ducts",{{0,100,99},{100,0,99},{200,100,99},{100,200,99}},true};
+    const auto corners=connection_rectangle(path);
+    EXPECT_EQ(rectangle_center(corners).x,100);
+    EXPECT_EQ(corners[0].z,0);
+    LevelBoundary level{{"LVL-0",L"Ground",0,"A"},corners};
+    EXPECT_TRUE(contains_xy(level,{100,100},5));
+    EXPECT_FALSE(contains_xy(level,{300,100},5));
+    path.vertices[1].x=110;
+    EXPECT_THROW(connection_rectangle(path),std::invalid_argument);
+    path.has_curves=true;
+    EXPECT_THROW(connection_rectangle(path),std::invalid_argument);
+}
+TEST(MultiLevelDrawingTest, AttachmentRequiresOneEndpointAtAnEdgeMidpointAndIgnoresCrossStrokes) {
+    RiserConnection connection{"C-001","LVL-0","A",{{{0,0},{200,0},{200,200},{0,200}}}};
+    EXPECT_TRUE(is_indicator_stroke({"B",L"Ducts",{{0,0},{200,200}}},connection,5));
+    EXPECT_FALSE(is_indicator_stroke({"D",L"Ducts",{{100,0},{100,-500}}},connection,5));
+    std::vector<LineInfo> segments{{"DUCT-001",{{100,-500},{100,3}},{},{}}};
+    EXPECT_EQ(connection_attachment(connection,segments,5).first,"DUCT-001");
+    segments.push_back({"DUCT-002",{{100,200},{100,700}},{},{}});
+    EXPECT_THROW(connection_attachment(connection,segments,5),std::invalid_argument);
+    segments.clear();
+    EXPECT_THROW(connection_attachment(connection,segments,5),std::invalid_argument);
 }
 struct InvalidDefinition {
     const char* name;
