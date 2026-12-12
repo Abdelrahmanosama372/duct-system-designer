@@ -266,6 +266,68 @@ public:
                 fwprintf(log, L"Multi-level sizing: terminal flow refresh, stale warning removal and Enter synchronization. Errors: %d\n", errors);
             }
 
+            {
+                using namespace dsd::application;
+                auto previous = std::move(NetworkSession::Current());
+                const auto previousProject = DuctUi::Application().project_information();
+                ProjectInformation project;
+                project.building_levels = {{"LVL-0", L"Ground", 0, "A0"},
+                                           {"LVL-1", L"First", 4000, "A1"},
+                                           {"LVL-2", L"Second", 8000, "A2"}};
+                DuctUi::Application().register_project_information(project);
+                NetworkSession::Current() = NetworkDraftSession{};
+                auto& session = NetworkSession::Current();
+                session.network = std::make_unique<DuctNetwork>();
+                session.network->root = SourcePath{"A", L"Ducts", {{0, 0}, {1000, 0}}};
+                session.network->multi_level = MultiLevelDefinition{};
+                auto& definition = *session.network->multi_level;
+                definition.levels = {{"LVL-0", {}, {L"Terminal"}, L"Damper"},
+                                     {"LVL-1", {}, {}, {}}, {"LVL-2", {}, {}, {}}};
+                definition.risers = {{"R-01", {}, {}}, {"R-02", {}, {}}};
+                registration.LoadForm(session.form);
+                const auto findCaption = [&](const CString& caption)->CWnd* {
+                    for (HWND child = ::GetWindow(registration.m_hWnd, GW_CHILD); child;
+                         child = ::GetWindow(child, GW_HWNDNEXT)) {
+                        CString text;CWnd::FromHandle(child)->GetWindowText(text);
+                        if (text == caption)return CWnd::FromHandle(child);
+                    }
+                    return nullptr;
+                };
+                // Empty level configuration must not disable the first connection.
+                auto* add = findCaption(L"+ Add Connection");
+                if (!add || !add->IsWindowEnabled()) ++errors;
+                registration.SendMessage(WM_COMMAND, MAKEWPARAM(ML_LEVELS_SELECT, BN_CLICKED), 0);
+                auto* summary = static_cast<UiButton*>(registration.GetDlgItem(ML_LEVELS_SELECT));
+                if (summary->ChoiceSummary().Find(L"0 levels") < 0 ||
+                    findCaption(L"\x25BC  Ground")) ++errors;
+                definition.risers[0].connections = {{"C-001", "LVL-0", "B0", {}}};
+                definition.risers[1].connections = {{"C-002", "LVL-1", "B1", {}}};
+                NetworkSession::Notify();
+                if (summary->ChoiceSummary().Find(L"2 levels") < 0 ||
+                    !findCaption(L"\x25BC  Ground") || !findCaption(L"\x25BC  First") ||
+                    findCaption(L"\x25BC  Second")) ++errors;
+                // A shared level stays visible until its last connection is removed.
+                definition.risers[1].connections.push_back({"C-003", "LVL-0", "B2", {}});
+                definition.risers[0].connections.clear();NetworkSession::Notify();
+                if (!findCaption(L"\x25BC  Ground")) ++errors;
+                definition.risers[1].connections.pop_back();NetworkSession::Notify();
+                if (findCaption(L"\x25BC  Ground") || summary->ChoiceSummary().Find(L"1 levels") < 0)
+                    ++errors;
+                definition.risers[0].connections = {{"C-004", "LVL-0", "B3", {}}};
+                NetworkSession::Notify();
+                if (!findCaption(L"\x25BC  Ground") ||
+                    definition.levels[0].air_terminal_block_names != std::vector<std::wstring>{L"Terminal"} ||
+                    definition.levels[0].damper_block_name != L"Damper") ++errors;
+                definition.risers.clear();NetworkSession::Notify();
+                if (summary->ChoiceSummary().Find(L"0 levels") < 0 || findCaption(L"\x25BC  Ground"))
+                    ++errors;
+                NetworkSession::Current() = std::move(previous);
+                if (previousProject)DuctUi::Application().register_project_information(*previousProject);
+                else DuctUi::Application().clear_project_information();
+                registration.LoadForm(NetworkSession::Current().form);
+                fwprintf(log, L"Connected levels: empty initial list, union of risers, last-connection removal, retained block types and available connection capacity. Errors: %d\n", errors);
+            }
+
             ResizeProbe sizingProbe;HWND measuredCombo=registration.GetDlgItem(NC_MIN)->m_hWnd;
             SetWindowSubclass(measuredCombo,ProbeScrollResize,1,reinterpret_cast<DWORD_PTR>(&sizingProbe));
             for(int i=0;i<12;++i){registration.SendMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(-WHEEL_DELTA)),0);registration.SendMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(WHEEL_DELTA)),0);}

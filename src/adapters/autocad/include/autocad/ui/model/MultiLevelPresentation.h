@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <cstddef>
 #include <vector>
 namespace DuctUi {
 // A display-only projection of the current domain draft, with disclosure state.
@@ -22,6 +23,8 @@ struct MultiLevelPresentation {
         bool terminal_selected=false,damper_selected=false;
         bool operator==(const Level&) const = default;
     };
+    // Connection capacity uses all project levels, independently of the visible list.
+    std::size_t available_level_count = 0;
     std::vector<Riser> risers;
     std::vector<Level> levels;
     bool operator==(const MultiLevelPresentation&) const = default;

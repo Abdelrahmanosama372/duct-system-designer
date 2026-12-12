@@ -1,5 +1,6 @@
 #include "autocad/ui/panels/NetworkMultiLevelUi.h"
 #include <algorithm>
+#include <set>
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
@@ -37,7 +38,13 @@ void NetworkMultiLevelUi::Synchronize() {
     DuctUi::MultiLevelPresentation data;
     const auto& project=DuctUi::Application().project_information();
     if (multi && project) {
+        data.available_level_count=project->building_levels.size();
+        std::set<std::string> connected_levels;
+        for (const auto& riser:network->multi_level->risers)
+            for (const auto& connection:riser.connections)
+                connected_levels.insert(connection.level_id);
         for (const auto& level:project->building_levels) {
+            if (!connected_levels.contains(level.id))continue;
             DuctUi::MultiLevelPresentation::Level view;
             view.id=level.id;view.name=level.name;
             const auto previous=std::find_if(m_data.levels.begin(),m_data.levels.end(),[&](const auto& l){return l.id==view.id;});
@@ -77,6 +84,6 @@ void NetworkMultiLevelUi::Synchronize() {
     const bool can_edit=!session.busy && network && network->root && !session.analysisUi.Running();
     for (const auto& [control,action]:m_actions)
         if (action.kind!=Action::ToggleRiser && action.kind!=Action::ToggleLevel)
-            m_parent->GetDlgItem(control)->EnableWindow(can_edit && (action.kind!=Action::AddConnection || m_data.risers[action.item].connections.size()<m_data.levels.size()));
+            m_parent->GetDlgItem(control)->EnableWindow(can_edit && (action.kind!=Action::AddConnection || m_data.risers[action.item].connections.size()<m_data.available_level_count));
     if (m_view==View::Risers && m_addRiser)m_addRiser->EnableWindow(can_edit);
 }

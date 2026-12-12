@@ -211,7 +211,7 @@ void NetworkMultiLevelUi::BuildDetails() {
                     card.connections.push_back(row);
                 }
                 card.add=&Button(m_detailControls,L"+ Add Connection",Bind({Action::AddConnection,i}));
-                card.add->EnableWindow(riser.connections.size()<m_data.levels.size());
+                card.add->EnableWindow(riser.connections.size()<m_data.available_level_count);
             }
             for(size_t control=firstControl;control<m_detailControls.size();++control)
                 UiStyle::SetVisualStyle(*m_detailControls[control],m_cardStyle);
