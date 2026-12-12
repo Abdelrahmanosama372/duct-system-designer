@@ -37,6 +37,13 @@ void DsdApplication::register_network(DuctNetwork network) {
     if (network.multi_level) {
         if (!project_information_)throw std::invalid_argument("Save building levels before registration");
         validate_multi_level_definition(*network.multi_level,project_information_->building_levels);
+        for (auto& level : network.multi_level->levels)
+            if (level.boundary_handle.empty()) {
+                const auto source = std::find_if(project_information_->building_levels.begin(),
+                    project_information_->building_levels.end(),
+                    [&](const auto& candidate) { return candidate.id == level.level_id; });
+                level.boundary_handle = source->boundary_handle;
+            }
     }
     const auto key = name_key(network.name);
     if (network.id.empty() || key.empty())

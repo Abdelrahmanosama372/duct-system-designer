@@ -45,6 +45,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
         if (found == boundaries.end())
             throw std::invalid_argument("Participating level boundary is missing");
         level.floor_elevation_mm = found->level.elevation_mm;
+        level.boundary_handle = found->level.boundary_handle;
         level.item_ids.clear();
         DuctNetwork local = draft;
         local.multi_level.reset();

@@ -13,6 +13,7 @@ struct LevelNetwork {
     std::vector<std::wstring> air_terminal_block_names;
     std::optional<std::wstring> damper_block_name;
     double floor_elevation_mm = 0; // Snapshot resolved from the saved project level.
+    std::string boundary_handle = {}; // Required source at the time of analysis/registration.
 };
 struct RiserConnection {
     std::string id, level_id, source_handle;
@@ -31,6 +32,9 @@ struct MultiLevelDefinition {
     std::vector<LevelNetwork> levels;
     std::vector<Riser> risers;
 };
+// Refresh only while preparing or re-analyzing a draft, never during recovery.
+void capture_level_snapshots(MultiLevelDefinition& definition,
+                             const std::vector<BuildingLevel>& project_levels);
 // Validates a completed definition's references and ownership. Mutable drafts may
 // remain incomplete; drawing geometry, attachment, flow and root checks come later.
 void validate_multi_level_definition(const MultiLevelDefinition& definition,

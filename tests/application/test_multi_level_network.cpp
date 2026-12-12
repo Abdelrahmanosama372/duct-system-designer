@@ -23,6 +23,21 @@ MultiLevelDefinition definition() {
                {"C-001", "LVL-1", "B1", {}}},
               {{"DUCT-004", "C-002", "C-001"}, {"DUCT-005", "C-001", "C-000"}}}}};
 }
+TEST(MultiLevelDefinitionTest, RefreshesSnapshotsOnlyOnExplicitCapture) {
+    auto value = definition();
+    auto levels = project_levels();
+    capture_level_snapshots(value, levels);
+    EXPECT_EQ(value.levels[1].boundary_handle, "A1");
+    EXPECT_DOUBLE_EQ(value.levels[1].floor_elevation_mm, 3000);
+    levels[1].elevation_mm = 3500;
+    levels[1].boundary_handle = "FF";
+    validate_multi_level_definition(value, levels);
+    EXPECT_DOUBLE_EQ(value.levels[1].floor_elevation_mm, 3000);
+    EXPECT_EQ(value.levels[1].boundary_handle, "A1");
+    capture_level_snapshots(value, levels);
+    EXPECT_DOUBLE_EQ(value.levels[1].floor_elevation_mm, 3500);
+    EXPECT_EQ(value.levels[1].boundary_handle, "FF");
+}
 TEST(MultiLevelDefinitionTest, AcceptsConnectionsPickedOutOfElevationOrderAndIndependentRisers) {
     auto value = definition();
     auto second = value.risers.front();

@@ -6,6 +6,16 @@
 #include <stdexcept>
 
 namespace dsd::application {
+void capture_level_snapshots(MultiLevelDefinition& definition,
+                             const std::vector<BuildingLevel>& project_levels) {
+    validate_multi_level_definition(definition, project_levels);
+    for (auto& level : definition.levels) {
+        const auto source = std::find_if(project_levels.begin(), project_levels.end(),
+            [&](const auto& candidate) { return candidate.id == level.level_id; });
+        level.floor_elevation_mm = source->elevation_mm;
+        level.boundary_handle = source->boundary_handle;
+    }
+}
 void validate_multi_level_definition(const MultiLevelDefinition& definition,
                                      const std::vector<BuildingLevel>& project_levels) {
     validate_building_levels(project_levels);

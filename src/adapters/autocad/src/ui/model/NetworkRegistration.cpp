@@ -58,6 +58,12 @@ void NetworkSession::AnalyzeCurrent() {
     // delay loops, nested message pumps, or calls into AutoCAD from worker threads.
     try {
         Notify();
+        if (session.network->multi_level) {
+            const auto& project = DuctUi::Application().project_information();
+            if (!project) throw std::invalid_argument("Save building levels before analysis");
+            dsd::application::capture_level_snapshots(*session.network->multi_level,
+                                                     project->building_levels);
+        }
         session.analysis=DuctUi::Application().analyze_network(*session.network,
             [&](dsd::application::NetworkAnalysisCheck check,dsd::application::NetworkAnalysisCheckState state) {
                 const auto index=static_cast<std::size_t>(check);
