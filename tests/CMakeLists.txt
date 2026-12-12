@@ -42,6 +42,7 @@ add_executable(application_tests
     application/test_multi_level_network.cpp
     application/test_multi_level_topology.cpp
     application/test_multi_level_processing.cpp
+    application/test_multi_level_model.cpp
     application/test_network_discovery.cpp
     application/test_network_segmentor.cpp
     application/test_visualization_rectangle_factory.cpp
