@@ -1,4 +1,5 @@
 #include "autocad/database/NetworkInteraction.h"
+#include "autocad/database/MultiLevelDrawingReader.h"
 #include "PersistenceDatabase.h"
 #include "acdocman.h"
 #include "acstring.h"
@@ -26,6 +27,8 @@
 #include <cstdint>
 #include <map>
 #include <sstream>
+#include <set>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -38,6 +41,7 @@ struct Cancelled {};
 struct Pending {
     NetworkActions::Action action;
     AcApDocument* document;
+    std::optional<NetworkActions::MultiLevelRequest> multi_level;
     std::optional<NetworkActions::GeometryRequest> geometry;
     std::optional<NetworkActions::AnnotationRequest> annotations;
     std::optional<NetworkActions::VisibilityRequest> visibility;
@@ -232,10 +236,13 @@ Snapshot snapshot(AcDbObjectId space, double scale, const DuctNetwork& draft) {
         if (layer_name(*entity) == visualizationLayer || is_visualization(*entity))
             continue;
         if (const auto* block = AcDbBlockReference::cast(entity.get())) {
-            if (draft.air_terminal_block_names.empty() && !draft.damper_block_name)
+            if (!draft.multi_level && draft.air_terminal_block_names.empty() && !draft.damper_block_name)
                 continue;
             const auto name = original_name(*block);
-            if (!matches_air_terminal(draft, name) &&
+            const bool level_match=draft.multi_level && std::any_of(draft.multi_level->levels.begin(),draft.multi_level->levels.end(),[&](const auto& l) {
+                return std::find(l.air_terminal_block_names.begin(),l.air_terminal_block_names.end(),name)!=l.air_terminal_block_names.end() || (l.damper_block_name && *l.damper_block_name==name);
+            });
+            if (!level_match && !matches_air_terminal(draft, name) &&
                 (!draft.damper_block_name || name != *draft.damper_block_name))
                 continue;
             AcDbExtents bounds;
@@ -499,6 +506,75 @@ bool request(NetworkActions::Action action, HWND window) {
     }
     return true;
 }
+bool request_multi_level(const NetworkActions::MultiLevelRequest& options,HWND window) {
+    if (!request(NetworkActions::Action::MultiLevelEdit,window))return false;
+    pending->multi_level=options;
+    return true;
+}
+std::vector<LevelBoundary> level_boundaries(AcDbDatabase& database,double scale) {
+    const auto& project=DuctUi::Application().project_information();
+    if (!project)throw std::invalid_argument("Save project building levels first");
+    return Autocad::MultiLevelDrawingReader{}.ReadLevels(database,project->building_levels,scale);
+}
+void edit_multi_level(DuctNetwork& draft,const NetworkActions::MultiLevelRequest& options,
+                      AcDbObjectId space,double scale,const std::vector<LevelBoundary>& boundaries) {
+    using Kind=NetworkActions::MultiLevelRequest::Kind;
+    if (!draft.multi_level || !draft.root)throw std::invalid_argument("Select a multi-level root first");
+    auto& definition=*draft.multi_level;
+    const auto riser=std::find_if(definition.risers.begin(),definition.risers.end(),[&](const auto& r){return r.id==options.riser_id;});
+    if (options.kind==Kind::AddRiser) {
+        std::size_t number=1;
+        while (std::any_of(definition.risers.begin(),definition.risers.end(),[&](const auto& r){return r.id==network_item_id("R",number);}))++number;
+        definition.risers.push_back({network_item_id("R",number),{}, {}});
+        return;
+    }
+    if (options.kind==Kind::PickTerminal || options.kind==Kind::PickDamper) {
+        auto selected=open<AcDbEntity>(select(L"\nSelect a block reference on this level: "));
+        const auto* block=AcDbBlockReference::cast(selected.get());
+        if (!block || selected->ownerId()!=space || is_visualization(*selected))
+            throw std::invalid_argument("Select an original block in the current drawing space");
+        const auto& level=find_level(boundaries,point(block->position(),scale),draft.options.connection_tolerance_mm);
+        if (level.level.id!=options.level_id)throw std::invalid_argument("The block belongs to another building level");
+        auto found=std::find_if(definition.levels.begin(),definition.levels.end(),[&](const auto& l){return l.level_id==options.level_id;});
+        if (found==definition.levels.end()) {
+            definition.levels.push_back({options.level_id,{},{},{},level.level.elevation_mm});
+            found=std::prev(definition.levels.end());
+        }
+        const auto name=original_name(*block);
+        if (options.kind==Kind::PickDamper)found->damper_block_name=name;
+        else if (std::find(found->air_terminal_block_names.begin(),found->air_terminal_block_names.end(),name)==found->air_terminal_block_names.end())found->air_terminal_block_names.push_back(name);
+        return;
+    }
+    if (riser==definition.risers.end())throw std::invalid_argument("Riser no longer exists");
+    if (options.kind==Kind::RemoveRiser) {definition.risers.erase(riser);return;}
+    const auto previous=std::find_if(riser->connections.begin(),riser->connections.end(),[&](const auto& c){return c.id==options.connection_id;});
+    if (options.kind==Kind::RemoveConnection) {
+        if (previous==riser->connections.end())throw std::invalid_argument("Connection no longer exists");
+        riser->connections.erase(previous);
+        return;
+    }
+    auto selected=open<AcDbEntity>(select(L"\nSelect a closed rectangular riser indicator: "));
+    if (selected->ownerId()!=space || is_visualization(*selected))throw std::invalid_argument("Select an original indicator in the current drawing space");
+    const auto path=read_path(*selected,scale);
+    if (!path)throw std::invalid_argument("Select a closed rectangular polyline");
+    auto outline=connection_rectangle(*path);
+    const auto& level=find_level(boundaries,rectangle_center(outline),draft.options.connection_tolerance_mm);
+    for (const auto& r:definition.risers)
+        for (const auto& c:r.connections) {
+            if (c.id==options.connection_id)continue;
+            if (c.source_handle==path->source_id)throw std::invalid_argument("This indicator is already assigned");
+            if (r.id==riser->id && c.level_id==level.level.id)throw std::invalid_argument("A riser supports one connection per level");
+        }
+    std::set<std::string> ids;
+    for (const auto& r:definition.risers)for (const auto& c:r.connections)ids.insert(c.id);
+    std::size_t number=1;
+    while (ids.contains(network_item_id("C",number)))++number;
+    RiserConnection connection{network_item_id("C",number),level.level.id,path->source_id,outline};
+    if (options.kind==Kind::ReplaceConnection) {
+        if (previous==riser->connections.end())throw std::invalid_argument("Connection no longer exists");
+        connection.id=previous->id;*previous=std::move(connection);
+    } else riser->connections.push_back(std::move(connection));
+}
 std::vector<std::wstring> drawing_layers() {
     auto* document = acDocManager->mdiActiveDocument();
     if (!document) return {};
@@ -601,6 +677,7 @@ void Autocad::Network::Initialize(void* app_id) {
     Autocad::VisualizationSelection::Initialize(app_id);
     acDocManager->addReactor(&documentReactor);
     NetworkActions::SetHandler(request);
+    NetworkActions::SetMultiLevelHandler(request_multi_level);
     NetworkActions::SetGeometryHandler(request_geometry);
     NetworkActions::SetGeometry3DHandler(request_3d);
     NetworkActions::SetReportExportHandler(request_reports);
@@ -615,6 +692,7 @@ void Autocad::Network::Initialize(void* app_id) {
 void Autocad::Network::Shutdown() {
     Autocad::VisualizationSelection::Shutdown();
     NetworkActions::SetHandler(nullptr);
+    NetworkActions::SetMultiLevelHandler(nullptr);
     NetworkActions::SetGeometryHandler(nullptr);
     NetworkActions::SetGeometry3DHandler(nullptr);
     NetworkActions::SetReportExportHandler(nullptr);
@@ -762,7 +840,25 @@ void Autocad::Network::ExecutePendingAction() {
             NetworkSession::Notify();
             return;
         }
-        if (session.network && session.network->document_key != key)
+        if (operation.multi_level && operation.multi_level->kind==NetworkActions::MultiLevelRequest::Kind::SetScope) {
+            const bool multi=operation.multi_level->multi;
+            if (multi)(void)level_boundaries(*database,scale);
+            if (session.network && !session.network->document_key.empty()) {
+                auto found=displayed.find(session.network->document_key+":"+session.network->id);
+                if (found!=displayed.end()) {
+                    erase(found->second.texts);erase(found->second.rectangles);displayed.erase(found);
+                }
+            }
+            NetworkSession::ResetDraft();
+            if (multi) {
+                session.network=std::make_unique<DuctNetwork>();
+                session.network->multi_level=MultiLevelDefinition{};
+            }
+            session.message=L"Select a root to define the network.";
+            NetworkSession::Notify(true);
+            return;
+        }
+        if (session.network && !session.network->document_key.empty() && session.network->document_key != key)
             throw std::runtime_error("Reset the draft before selecting geometry in "
                                      "another drawing or layout");
         if (operation.action == NetworkActions::Action::RefreshLabels ||
@@ -821,7 +917,11 @@ void Autocad::Network::ExecutePendingAction() {
         }
         draft.document_key = key;
         draft.flow_source=session.form.flowSource;
-        if (operation.action == NetworkActions::Action::PickRoot) {
+        std::vector<LevelBoundary> boundaries;
+        if (draft.multi_level)boundaries=level_boundaries(*database,scale);
+        if (operation.multi_level) {
+            edit_multi_level(draft,*operation.multi_level,space,scale,boundaries);
+        } else if (operation.action == NetworkActions::Action::PickRoot) {
             auto selected = open<AcDbEntity>(select(L"\nSelect root LINE or straight POLYLINE: "));
             if (selected->ownerId() != space || layer_name(*selected) == visualizationLayer ||
                 is_visualization(*selected))
@@ -871,9 +971,9 @@ void Autocad::Network::ExecutePendingAction() {
         draft.root = *root;
         draft.lines = drawing.paths;
         auto prepared = std::make_unique<DuctNetwork>(
-            DuctUi::Application().prepare_network(std::move(draft), drawing.blocks));
+            DuctUi::Application().prepare_network(std::move(draft), drawing.blocks, boundaries));
         render(*database, space, scale, *prepared, session.form);
-        if (!session.network)
+        if (session.form.id==0)
             session.form.id = NetworkSession::NextId()++;
         session.network = std::move(prepared);
         NetworkSession::InvalidateAnalysis();

@@ -1,6 +1,7 @@
 #include "autocad/database/MultiLevelDrawingReader.h"
 #include "PersistenceDatabase.h"
 #include "dbpl.h"
+#include <cmath>
 namespace Autocad {
 std::vector<dsd::application::LevelBoundary> MultiLevelDrawingReader::ReadLevels(
     AcDbDatabase& database,const std::vector<dsd::application::BuildingLevel>& levels,double scale) const {
