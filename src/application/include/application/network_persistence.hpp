@@ -80,6 +80,7 @@ class NetworkRecoveryService {
   public:
     RecoveryPlan plan(const NetworkRecord &record,
                       const std::function<bool(const std::string &, bool)> &source_exists,
-                      const std::function<bool(const EntityDefinition &)> &output_exists) const;
+                      const std::function<bool(const EntityDefinition &)> &output_exists,
+                      const std::vector<BuildingLevel>& project_levels = {}) const;
 };
 } // namespace dsd::application::persistence

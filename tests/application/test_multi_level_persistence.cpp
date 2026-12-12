@@ -90,5 +90,57 @@ TEST_F(MultiLevelPersistenceTest, RestoresDerivedTopologyAndReadyModelWithoutRea
     EXPECT_FALSE(app.prepare_3d_export({saved.registered.network.id}).solids.empty());
     EXPECT_EQ(app.registered_network(saved.registered.network.id).multi_level->levels[1].floor_elevation_mm, 0);
 }
+TEST_F(MultiLevelPersistenceTest, MissingSourceBlocksAllOutputRecoveryAndPreservesRegistration) {
+    const auto saved = roundtrip(sample());
+    for (const auto& missing : {"A", "B", "F", "B1", "B0", "B2", "A0", "A1", "A2"}) {
+        auto record = saved;
+        int output_checks = 0;
+        const auto plan = NetworkRecoveryService{}.plan(record,
+            [&](const auto& handle, bool block) {
+                if (handle == "F") EXPECT_TRUE(block);
+                if (handle == "B1" || handle == "A0") EXPECT_FALSE(block);
+                return handle != missing;
+            }, [&](const auto&) { ++output_checks; return false; }, project.building_levels);
+        EXPECT_FALSE(plan.consistent()) << missing;
+        EXPECT_EQ(plan.missing_sources, (std::vector<std::string>{missing}));
+        EXPECT_TRUE(plan.missing_entities.empty());
+        EXPECT_EQ(output_checks, 0);
+        record.registered.missing_source_handles = plan.missing_sources;
+        app.restore_networks({record.registered});
+        EXPECT_EQ(app.registered_networks().size(), 1);
+        EXPECT_THROW((void)app.prepare_3d_export({record.registered.network.id}), std::invalid_argument);
+        EXPECT_THROW((void)app.prepare_network_generation(record.registered.network.id, {150, 300, 1}),
+                     std::invalid_argument);
+    }
+}
+TEST_F(MultiLevelPersistenceTest, RequiresReferencedProjectLevelButKeepsElevationSnapshot) {
+    const auto record = sample();
+    const auto source_exists = [](const auto&, bool) { return true; };
+    const auto output_exists = [](const auto&) { return true; };
+    project.building_levels[0].elevation_mm = -900;
+    auto plan = NetworkRecoveryService{}.plan(record, source_exists, output_exists, project.building_levels);
+    EXPECT_TRUE(plan.consistent());
+    EXPECT_EQ(record.registered.network.multi_level->levels[1].floor_elevation_mm, 0);
+    project.building_levels.erase(project.building_levels.begin());
+    plan = NetworkRecoveryService{}.plan(record, source_exists, output_exists, project.building_levels);
+    EXPECT_EQ(plan.missing_sources, (std::vector<std::string>{"level:LVL-0"}));
+}
+TEST_F(MultiLevelPersistenceTest, RecoversOnlyMissingOutputDefinitionsAndHonorsIntentionalRemoval) {
+    auto record = sample();
+    for (const auto group : {OutputGroup::Geometry, OutputGroup::Visualization, OutputGroup::Annotation}) {
+        EntityDefinition output;
+        output.group = group;
+        output.handle = std::to_string(record.entities.size());
+        record.entities.push_back(output);
+    }
+    const auto source_exists = [](const auto&, bool) { return true; };
+    const auto output_exists = [](const auto& entity) { return entity.handle != "1"; };
+    auto plan = NetworkRecoveryService{}.plan(record, source_exists, output_exists, project.building_levels);
+    EXPECT_TRUE(plan.consistent());
+    EXPECT_EQ(plan.missing_entities, (std::vector<std::size_t>{1}));
+    record.entities.clear();
+    plan = NetworkRecoveryService{}.plan(record, source_exists, output_exists, project.building_levels);
+    EXPECT_TRUE(plan.missing_entities.empty());
+}
 } // namespace
 } // namespace dsd::application::test
