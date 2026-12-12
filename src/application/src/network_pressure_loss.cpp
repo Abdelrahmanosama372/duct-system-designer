@@ -26,14 +26,15 @@ std::map<int, std::string> network_route_endpoints(const NetworkModel &model) {
                                         ": terminal neck endpoint is missing or shared");
     }
     // Manual networks may end at a duct without a modelled air terminal.
-    for (const auto &duct : model.topology.ducts) {
+    for (std::size_t index=0;index<model.topology.ducts.size();++index) {
+        const auto& duct=model.topology.ducts[index];
         if (!duct.children.empty())
             continue;
         const bool has_terminal = std::any_of(
             model.topology.air_terminals.begin(), model.topology.air_terminals.end(),
             [&](const auto &terminal) {
                 return terminal.at_duct_end &&
-                       terminal.upstream_duct == static_cast<std::size_t>(duct.component_id);
+                       terminal.upstream_duct == index;
             });
         if (!has_terminal)
             endpoints.emplace(duct.component_id, duct.id);
