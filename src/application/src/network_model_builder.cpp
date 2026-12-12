@@ -148,7 +148,7 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     auto system =
         system_builder_.build(network.id, result.topology,
                               {material(network.material), ductsystem::PressureLevel::LowPressure,
-                               fittings, system_type(network.system_type)});
+                               fittings, system_type(network.system_type)},network.options.connection_tolerance_mm);
     const auto config = network.sizing.to_sizer_config();
     std::unique_ptr<sizing::DuctSizer> sizer;
     if (network.sizing.method == NetworkSizingMethod::EqualFriction)

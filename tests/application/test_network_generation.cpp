@@ -48,6 +48,36 @@ protected:
         return values;
     }
 };
+TEST_F(NetworkGenerationTest, RegistersOpposingBranchesWithEndpointOffsetsWithinConnectionTolerance) {
+    auto value=network({path("main",{{0,0},{4000,0}}),
+        path("left",{{4002,1},{4002,4000}}),path("right",{{3998,-1},{3998,-4000}})});
+    supply_registration_inputs(value);
+    ASSERT_NO_THROW(application.register_network(value));
+    const auto result=application.prepare_network_generation(value.id,fittings);
+    EXPECT_EQ(components<RectangularShoeTakeoff>(result).size(),2);
+    EXPECT_EQ(components<RectangularEndcap>(result).size(),1);
+}
+TEST_F(NetworkGenerationTest, RegistersStraightContinuationWithSmallEndpointOffsetsAtATee) {
+    auto value=network({path("main",{{0,0},{4000,0}}),
+        path("straight",{{4001,1},{8000,1}}),path("branch",{{3999,-1},{3999,4000}})});
+    supply_registration_inputs(value);
+    ASSERT_NO_THROW(application.register_network(value));
+    const auto result=application.prepare_network_generation(value.id,fittings);
+    EXPECT_EQ(components<RectangularShoeTakeoff>(result).size(),1);
+    EXPECT_TRUE(components<RectangularEndcap>(result).empty());
+}
+TEST_F(NetworkGenerationTest, RejectsGenuinelyObliqueBranchesAndReportsTheirIdsAndAngle) {
+    const auto value=network({path("main",{{0,0},{4000,0}}),
+        path("oblique",{{4000,0},{7000,3000}}),path("right",{{4000,0},{4000,-4000}})});
+    try {
+        (void)generate(value);
+        FAIL()<<"A 45-degree branch must not be modelled as a perpendicular takeoff";
+    } catch (const std::invalid_argument& error) {
+        const std::string message=error.what();
+        EXPECT_NE(message.find("DUCT-001 -> DUCT-002"),std::string::npos);
+        EXPECT_NE(message.find("45.000000"),std::string::npos);
+    }
+}
 TEST_F(NetworkGenerationTest, SizesAutomaticRootFromSavedVelocityAndKeepsInputAutomatic) {
     auto value = network({path("a", {{0, 0, 300}, {4000, 0, -900}})});
     value.sizing.method = NetworkSizingMethod::EqualVelocity;

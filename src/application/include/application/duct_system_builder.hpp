@@ -4,9 +4,10 @@
 
 namespace dsd::application {
 class DuctSystemBuilder {
-public:
+  public:
     [[nodiscard]] ductsystem::DuctSystem build(const std::string &name,
                                                const NetworkTopology &topology,
-                                               const ductsystem::DuctSystemConfig &config) const;
+                                               const ductsystem::DuctSystemConfig &config,
+                                               double connection_tolerance_mm = 0) const;
 };
 } // namespace dsd::application

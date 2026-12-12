@@ -18,7 +18,10 @@ double turn(const geometry::Line &a, const geometry::Line &b) {
 }
 } // namespace
 DuctSystem DuctSystemBuilder::build(const std::string &name, const NetworkTopology &topology,
-                                    const DuctSystemConfig &config) const {
+                                    const DuctSystemConfig &config,
+                                    double connection_tolerance_mm) const {
+    if (!std::isfinite(connection_tolerance_mm) || connection_tolerance_mm < 0)
+        throw std::invalid_argument("Connection tolerance must be finite and non-negative");
     if (topology.ducts.empty())
         throw std::invalid_argument("Topology has no ducts");
     std::vector<std::shared_ptr<SheetMetalNode>> nodes;
@@ -48,7 +51,13 @@ DuctSystem DuctSystemBuilder::build(const std::string &name, const NetworkTopolo
                            info.line.end.y - downstream.line.start.y) > 1e-6)
                 throw std::invalid_argument(info.id + ": child does not start at the junction");
             const auto angle = turn(info.line, downstream.line);
-            if (std::abs(angle) < 1e-8) {
+            // Clustering moves source endpoints within the connection tolerance.
+            // Allow the corresponding directional uncertainty instead of requiring
+            // a numerically exact 0/90-degree angle after that movement.
+            const double angle_tolerance =
+                1e-8 + 2 * (std::atan2(connection_tolerance_mm, info.line.length()) +
+                            std::atan2(connection_tolerance_mm, downstream.line.length()));
+            if (std::abs(angle) <= angle_tolerance) {
                 if (straight)
                     throw std::invalid_argument(info.id + ": multiple straight continuations");
                 straight = true;
@@ -59,8 +68,13 @@ DuctSystem DuctSystemBuilder::build(const std::string &name, const NetworkTopolo
                 nodes[i]->add_child(elbow);
                 elbow->add_child(nodes[child]);
             } else {
-                if (std::abs(std::abs(angle) - std::numbers::pi / 2) > 1e-8)
-                    throw std::invalid_argument(info.id + ": branches must be perpendicular");
+                if (std::abs(std::abs(angle) - std::numbers::pi / 2) > angle_tolerance)
+                    throw std::invalid_argument(
+                        info.id + " -> " + downstream.id +
+                        ": branches must be perpendicular; measured angle " +
+                        std::to_string(std::abs(angle) * 180 / std::numbers::pi) +
+                        " degrees (90 +/- " +
+                        std::to_string(angle_tolerance * 180 / std::numbers::pi) + ")");
                 bool &occupied = angle > 0 ? left : right;
                 if (occupied)
                     throw std::invalid_argument(info.id + ": duplicate branch side");
@@ -90,11 +104,12 @@ DuctSystem DuctSystemBuilder::build(const std::string &name, const NetworkTopolo
             !terminal_ends.insert(terminal.upstream_duct).second)
             throw std::invalid_argument(terminal.block.id + ": ambiguous terminal endpoint");
         auto elbow = std::make_unique<RectangularElbow>(
-                next_id++, topology.ducts[terminal.upstream_duct].flow, config.pressure_level,
-                config.material, std::numbers::pi / 2, std::nullopt, std::nullopt,
-                ElbowOrientation::Downward);
+            next_id++, topology.ducts[terminal.upstream_duct].flow, config.pressure_level,
+            config.material, std::numbers::pi / 2, std::nullopt, std::nullopt,
+            ElbowOrientation::Downward);
         elbow->purpose = ElbowPurpose::Terminal;
-        nodes[terminal.upstream_duct]->add_child(std::make_shared<SheetMetalNode>(std::move(elbow)));
+        nodes[terminal.upstream_duct]->add_child(
+            std::make_shared<SheetMetalNode>(std::move(elbow)));
     }
     return {name, DuctFittingTree{nodes.front()}, config};
 }
