@@ -2,6 +2,7 @@
 #include "dbid.h"
 #include <optional>
 #include <string>
+#include <vector>
 #include "application/network_persistence.hpp"
 class AcDbDatabase;
 
@@ -19,4 +20,6 @@ void RebindPersistentNetwork(AcDbDatabase& database,
 std::optional<VisualizationIdentity> ResolveVisualization(AcDbObjectId entity);
 // Only entities belonging to the currently owned draft may be edited.
 std::optional<VisualizationIdentity> ResolveCurrentVisualization(AcDbObjectId entity);
+std::vector<AcDbObjectId> LevelVisualizationEntities(const std::string& network_id,
+                                                    const std::string& anchor_visualization_id);
 } // namespace Autocad::Network

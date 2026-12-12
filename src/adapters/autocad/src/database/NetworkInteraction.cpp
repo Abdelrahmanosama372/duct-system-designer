@@ -1,4 +1,5 @@
 #include "autocad/database/NetworkInteraction.h"
+#include "application/network_selection.hpp"
 #include "autocad/database/MultiLevelDrawingReader.h"
 #include "PersistenceDatabase.h"
 #include "acdocman.h"
@@ -1062,6 +1063,34 @@ Autocad::Network::ResolveCurrentVisualization(AcDbObjectId id) {
             ? matches(network->air_terminals_blocks_vis_rectangles)
             : identity->type == L"damper" && matches(network->damper_blocks_vis_rectangles);
     return valid ? identity : std::nullopt;
+}
+std::vector<AcDbObjectId> Autocad::Network::LevelVisualizationEntities(
+    const std::string& network_id,const std::string& anchor_id) {
+    const auto* network=NetworkSession::Current().network.get();
+    auto* document=acDocManager->mdiActiveDocument();
+    if (!network || network->id!=network_id || !document ||
+        network->document_key!=document_key(*document->database(),document->database()->currentSpaceId()))
+        throw std::invalid_argument("Activate the selected draft's drawing and layout");
+    const auto selection=select_visualizations_on_level(*network,anchor_id);
+    const auto found=displayed.find(network->document_key+":"+network->id);
+    if (found==displayed.end())throw std::invalid_argument("The draft visualization is no longer available");
+    const std::set<std::string> wanted(selection.visualization_ids.begin(),selection.visualization_ids.end());
+    std::map<std::string,std::vector<AcDbObjectId>> groups;
+    for (const auto id:found->second.rectangles) {
+        const auto identity=ResolveCurrentVisualization(id);
+        if (!identity)continue;
+        const auto visual_id=ascii(identity->visualization_id.c_str());
+        if (!wanted.contains(visual_id))continue;
+        auto entity=open<AcDbEntity>(id);
+        if (entity->ownerId()==document->database()->currentSpaceId() && entity->visibility()==AcDb::kVisible)
+            groups[visual_id].push_back(id);
+    }
+    std::vector<AcDbObjectId> result;
+    for (const auto& visual_id:selection.visualization_ids)
+        if (const auto group=groups.find(visual_id);group!=groups.end())
+            result.insert(result.end(),group->second.begin(),group->second.end());
+    if (result.empty())throw std::invalid_argument("No selectable visualizations remain on this level");
+    return result;
 }
 void Autocad::Network::IdentifyVisualization() {
     try {

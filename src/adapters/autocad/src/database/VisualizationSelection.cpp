@@ -14,6 +14,8 @@
 namespace {
 constexpr UINT selectionChanged = WM_APP + 86;
 constexpr UINT propertyApplyCompleted = WM_APP + 87;
+constexpr UINT selectLevelRequested = WM_APP + 88;
+struct LevelSelectionTarget { std::string network_id, visualization_id; };
 struct ImpliedSelection {
     ads_name entities;
     bool acquired = false;
@@ -31,6 +33,9 @@ struct ImpliedSelection {
 class SelectionWindow final : public CWnd {
     bool queued = false, completionQueued = false;
     AcApDocument* completionDocument = nullptr;
+    std::optional<LevelSelectionTarget> levelTarget;
+    AcApDocument* levelDocument = nullptr;
+    bool levelQueued=false;
 
   public:
     void Schedule() {
@@ -41,18 +46,64 @@ class SelectionWindow final : public CWnd {
     }
     void CompleteApply() {
         completionDocument = acDocManager->mdiActiveDocument();
-        ResumeCompletion();
+        ResumeIdleActions();
     }
     void ForgetDocument(AcApDocument* document) {
         if(completionDocument==document)completionDocument=nullptr;
+        if(levelDocument==document) {levelDocument=nullptr;levelTarget.reset();}
     }
-    void ResumeCompletion() {
+    void SelectLevel(LevelSelectionTarget target,AcApDocument* document) {
+        levelTarget=std::move(target);levelDocument=document;
+        ResumeIdleActions();
+    }
+    void ResumeIdleActions() {
+        if (m_hWnd && levelTarget && !levelQueued) {
+            levelQueued=true;PostMessage(selectLevelRequested);
+        }
         if (m_hWnd && completionDocument && !completionQueued) {
             completionQueued=true;PostMessage(propertyApplyCompleted);
         }
     }
 
   protected:
+    afx_msg LRESULT OnSelectLevelRequested(WPARAM,LPARAM) {
+        levelQueued=false;
+        if (!levelTarget)return 0;
+        auto& session=NetworkSession::Current();
+        if (!levelDocument || levelDocument!=acDocManager->mdiActiveDocument() ||
+            session.busy || !session.network || session.network->id!=levelTarget->network_id) {
+            levelTarget.reset();return 0;
+        }
+        resbuf active{};
+        if (acedGetVar(L"CMDACTIVE",&active)!=RTNORM) {levelTarget.reset();return 0;}
+        if (active.resval.rint!=0)return 0; // Retry after the active command finishes.
+        const auto target=*levelTarget;
+        levelTarget.reset();levelDocument=nullptr;
+        try {
+            const auto ids=Autocad::Network::LevelVisualizationEntities(target.network_id,target.visualization_id);
+            ImpliedSelection replacement;
+            replacement.acquired=acedSSAdd(nullptr,nullptr,replacement.entities)==RTNORM;
+            if (!replacement.acquired)throw std::runtime_error("Could not create the level selection");
+            for (const auto id:ids) {
+                ads_name entity;
+                if (acdbGetAdsName(entity,id)!=Acad::eOk ||
+                    acedSSAdd(entity,replacement.entities,replacement.entities)!=RTNORM)
+                    throw std::runtime_error("Could not add a visualization to the selection");
+            }
+            session.busy=true;
+            auto* view=acedGetAcadDwgView();
+            if (view && ::IsWindow(view->GetSafeHwnd()))view->SetFocus();
+            if (acedSSSetFirst(nullptr,replacement.entities)!=RTNORM)
+                throw std::runtime_error("Could not select the level visualizations");
+        } catch (const std::exception& error) {
+            acutPrintf(L"\n%hs",error.what());
+        } catch (CException* error) {
+            error->Delete();acutPrintf(L"\nCould not select the level visualizations.");
+        }
+        session.busy=false;
+        Schedule(); // Existing selection handling opens Properties and discards pending edits.
+        return 0;
+    }
     afx_msg LRESULT OnPropertyApplyCompleted(WPARAM, LPARAM) {
         completionQueued=false;
         auto* document = completionDocument;
@@ -166,6 +217,7 @@ class SelectionWindow final : public CWnd {
 };
 BEGIN_MESSAGE_MAP(SelectionWindow, CWnd)
 ON_MESSAGE(selectionChanged, OnSelectionChanged)
+ON_MESSAGE(selectLevelRequested, OnSelectLevelRequested)
 ON_MESSAGE(propertyApplyCompleted, OnPropertyApplyCompleted)
 END_MESSAGE_MAP()
 SelectionWindow window;
@@ -234,9 +286,9 @@ BranchContextMenu branchMenu;
 bool branchMenuRegistered = false;
 class EditorReactor final : public AcEditorReactor {
     void pickfirstModified() override { window.Schedule(); }
-    void commandEnded(const ACHAR*) override { window.ResumeCompletion(); }
-    void commandCancelled(const ACHAR*) override { window.ResumeCompletion(); }
-    void commandFailed(const ACHAR*) override { window.ResumeCompletion(); }
+    void commandEnded(const ACHAR*) override { window.ResumeIdleActions(); }
+    void commandCancelled(const ACHAR*) override { window.ResumeIdleActions(); }
+    void commandFailed(const ACHAR*) override { window.ResumeIdleActions(); }
 };
 EditorReactor editorReactor;
 class DocumentReactor final : public AcApDocManagerReactor {
