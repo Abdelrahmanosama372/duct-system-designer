@@ -24,6 +24,8 @@ NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network
     return network_analyzer_.analyze(network,observer);
 }
 void DsdApplication::register_network(DuctNetwork network) {
+    if (network.multi_level)
+        throw std::invalid_argument("Multi-level registration is not implemented yet");
     const auto key = name_key(network.name);
     if (network.id.empty() || key.empty())
         throw std::invalid_argument("Network ID and name are required");

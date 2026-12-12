@@ -557,6 +557,8 @@ template <class T> T decode(std::string_view data) {
 }
 } // namespace
 std::string NetworkRecordCodec::encode_network(const NetworkRecord &record) {
+    if (record.registered.network.multi_level)
+        throw std::invalid_argument("Multi-level persistence is not implemented yet");
     return encode(record);
 }
 NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {

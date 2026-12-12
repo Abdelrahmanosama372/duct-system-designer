@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry/block.hpp"
+#include "application/multi_level_network.hpp"
 #include "application/network_sizing_configuration.hpp"
 #include <array>
 #include <algorithm>
@@ -11,7 +12,6 @@
 
 namespace dsd::application {
 
-using Metadata = std::map<std::string, std::string>;
 enum class NetworkSystemType { Supply, Return, Exhaust };
 enum class NetworkFlowSource { AirTerminals, ManualDuctFlows };
 enum class NetworkMaterial { GalvanizedSteel, StainlessSteel, Aluminum, CarbonSteel };
@@ -118,6 +118,7 @@ struct DuctNetwork {
     NetworkIdsTree network_ids_tree;
     NetworkProcessingOptions options;
     short color_index = 11;
+    std::optional<MultiLevelDefinition> multi_level = std::nullopt;
 };
 
 inline bool matches_air_terminal(const DuctNetwork& network, const std::wstring& name) {

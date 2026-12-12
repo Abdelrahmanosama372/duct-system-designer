@@ -30,6 +30,8 @@ DsdApplication::create_visualization_texts(const DuctNetwork& network,
 
 DuctNetwork DsdApplication::prepare_network(DuctNetwork draft,
                                             const std::vector<geometry::Block>& blocks) const {
+    if (draft.multi_level)
+        throw std::invalid_argument("Multi-level processing is not implemented yet");
     if (!draft.root || draft.id.empty())
         throw std::invalid_argument("Network requires an ID and root");
     auto& names = draft.air_terminal_block_names;
