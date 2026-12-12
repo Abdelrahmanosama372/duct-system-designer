@@ -1,4 +1,5 @@
 #include "network_branch_exclusion.hpp"
+#include "application/multi_level_drawing.hpp"
 #include "application/application.hpp"
 #include "network_geometry.hpp"
 #include "network_topology.hpp"
@@ -45,6 +46,18 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network,
     const std::set<std::string> terminals(branch.air_terminal_ids.begin(),
                                           branch.air_terminal_ids.end());
     const std::set<std::string> dampers(branch.damper_ids.begin(), branch.damper_ids.end());
+    if (network.multi_level) {
+        for (const auto& riser:network.multi_level->risers)
+            for (const auto& connection:riser.connections) {
+                const auto& levels=network.multi_level->levels;
+                const auto& level=*std::find_if(levels.begin(),levels.end(),[&](const auto& l){return l.level_id==connection.level_id;});
+                std::vector<LineInfo> local;
+                for (const auto& segment:network.segmented_lines_infos)
+                    if (std::find(level.item_ids.begin(),level.item_ids.end(),segment.id)!=level.item_ids.end())local.push_back(segment);
+                if (ducts.contains(connection_attachment(connection,local,network.options.connection_tolerance_mm).first))
+                    throw std::invalid_argument("Use the riser controls to remove paths containing riser connections");
+            }
+    }
     const auto edges = detail::edges(network.lines);
     for (const auto& segment : network.segmented_lines_infos)
         if (ducts.contains(segment.id)) {
@@ -89,7 +102,16 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network,
     std::erase_if(network.damper_blocks_vis_rectangles,
                   [&](const auto& item) { return dampers.contains(item.item_id); });
     detail::prune_network_sources(network);
-    network.network_ids_tree = detail::build_network_ids_tree(network);
+    if (network.multi_level) {
+        for (auto& level:network.multi_level->levels)
+            std::erase_if(level.item_ids,[&](const auto& id){return ducts.contains(id) || terminals.contains(id) || dampers.contains(id);});
+        const auto topology=TopologyAnalyzer{}.analyze(network,TopologyLoopPolicy::StopAtVisitedJunction);
+        network.network_ids_tree={topology.ducts.front().id,{}};
+        for (const auto& duct:topology.ducts)
+            network.network_ids_tree.parents[duct.id]=duct.parent?std::optional{topology.ducts[*duct.parent].id}:std::nullopt;
+        for (const auto& terminal:topology.air_terminals)network.network_ids_tree.parents[terminal.block.id]=topology.ducts[terminal.upstream_duct].id;
+        for (const auto& damper:topology.dampers)network.network_ids_tree.parents[damper.block.id]=topology.ducts[damper.upstream_duct].id;
+    } else network.network_ids_tree = detail::build_network_ids_tree(network);
     return network;
 }
 

@@ -15,12 +15,12 @@ const RiserSpan *connection_span(const Riser &riser, const std::string &id) {
 VisualizationRectangle RiserSymbolFactory::visualization(const std::string &network,
                                                          const RiserConnection &connection,
                                                          const RiserSpan &span, double width,
-                                                         double height) const {
+                                                         double height, std::optional<double> width_axis_angle) const {
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0 || height <= 0)
         throw std::invalid_argument("Riser symbols require positive dimensions");
     const auto center = rectangle_center(connection.indicator_outline);
     const auto a = connection.indicator_outline[0], b = connection.indicator_outline[1];
-    const double angle = std::atan2(b.y - a.y, b.x - a.x);
+    const double angle = width_axis_angle.value_or(std::atan2(b.y - a.y, b.x - a.x));
     geometry::Transform2D transform{center, angle};
     return {network + "-VIS-" + connection.id,
             span.id,

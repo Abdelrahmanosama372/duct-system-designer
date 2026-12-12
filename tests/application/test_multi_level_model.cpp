@@ -104,4 +104,22 @@ TEST(MultiLevelModelTest, FanFloorCanServeItsOwnTerminalsAndSeparateRisers) {
     EXPECT_NO_THROW(visitor.construct());
     EXPECT_EQ(model.topology.air_terminals.size(), 2);
 }
+TEST(MultiLevelModelTest, IgnoresUnusedLevelConfigurationAndKeepsSizedSymbolAxesConsistent) {
+    auto n=two_level_network();
+    n.multi_level->levels.push_back({"LVL-unused",{},{L"Terminal"},{},10000});
+    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
+    const auto id=model.topology.ducts[1].component_id;
+    const auto& edge=std::get<geometry::Line>(model.plan_geometry.at(id).primitives[0]);
+    const auto& frame=model.placements.at(id);
+    EXPECT_NEAR((edge.end.x-edge.start.x)*frame.width_axis.x+(edge.end.y-edge.start.y)*frame.width_axis.y,400,1e-9);
+}
+TEST(MultiLevelEditingTest, ExcludesHorizontalBranchesWithoutDiscardingRiserConnections) {
+    DsdApplication app;
+    const auto n=network_with_fan_floor_terminal();
+    const auto updated=app.exclude_network_branch(n,"DUCT-004");
+    EXPECT_EQ(updated.air_terminal_blocks_infos.size(),1);
+    EXPECT_EQ(resolve_network_flows(updated).root,500);
+    EXPECT_EQ(updated.multi_level->risers.size(),1);
+    EXPECT_THROW(app.exclude_network_branch(n,"DUCT-005"),std::invalid_argument);
+}
 } // namespace dsd::application::test

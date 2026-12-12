@@ -113,7 +113,8 @@ class RiserConnector {
             trim(parent, 0, radius);
             trim(child, radius, 0);
         }
-        if (up.width != down.width || up.height != down.height) {
+        const bool takeoff=pv && !cv && parent_info.children.size()>1;
+        if (!takeoff && (up.width != down.width || up.height != down.height)) {
             auto start = a.model.placements.at(down.id);
             auto reducer = std::make_unique<RectangularReducer>(
                 a.next_id++, down.flow, down.pressure_level, down.material, up.width, up.height,

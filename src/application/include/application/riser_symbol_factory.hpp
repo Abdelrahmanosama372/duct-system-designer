@@ -8,7 +8,7 @@ class RiserSymbolFactory {
   public:
     VisualizationRectangle visualization(const std::string &network_id,
                                          const RiserConnection &connection, const RiserSpan &span,
-                                         double width, double height) const;
+                                         double width, double height, std::optional<double> width_axis_angle = {}) const;
     geometry::GeometricRepresentation plan(int component_id,
                                            const VisualizationRectangle &rectangle) const;
 };

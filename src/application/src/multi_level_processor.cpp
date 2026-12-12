@@ -120,6 +120,15 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
                 old.push_back({span.id, {{0, 0}, {0, 0}}, {}, {}});
         auto segments = NetworkSegmentor{}.segment(local.lines, equipment.split_points,
                                                    draft.options, old, draft.excluded_spans);
+        const auto detached=[&](const auto& block) {
+            return std::none_of(segments.begin(),segments.end(),[&](const auto& segment) {
+                const auto p=block.raw_block.insertion;
+                const auto a=segment.raw_line.start,b=segment.raw_line.end;
+                return std::hypot(p.x-a.x,p.y-a.y)<=tolerance || std::hypot(p.x-b.x,p.y-b.y)<=tolerance;
+            });
+        };
+        std::erase_if(equipment.air_terminals,detached);
+        std::erase_if(equipment.dampers,detached);
         for (const auto &s : segments)
             level.item_ids.push_back(s.id);
         for (const auto &b : equipment.air_terminals)

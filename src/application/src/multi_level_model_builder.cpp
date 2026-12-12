@@ -19,8 +19,9 @@ MultiLevelNetworkModelBuilder::build(const DuctNetwork &network,
             const auto index = static_cast<std::size_t>(found - topology.ducts.begin());
             const auto &duct =
                 dynamic_cast<const ductsystem::RectangularDuct &>(a.ducts[index]->component());
+            const auto& frame=a.model.placements.at(duct.id);
             const auto rectangle = RiserSymbolFactory{}.visualization(network.id, connection, *span,
-                                                                      *duct.width, *duct.height);
+                *duct.width, *duct.height,std::atan2(frame.width_axis.y,frame.width_axis.x));
             const auto symbol = RiserSymbolFactory{}.plan(duct.id, rectangle);
             auto &plan =
                 a.model.plan_geometry

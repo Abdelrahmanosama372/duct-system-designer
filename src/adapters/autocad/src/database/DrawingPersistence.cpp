@@ -301,6 +301,9 @@ void commit_change(const std::function<void()> &change) {
     try {
         Transaction transaction(*document->database());
         change();
+        for (const auto& [id,record]:old_application.registered_networks())
+            if (record.network.multi_level && !DuctUi::Application().registered_networks().contains(id))
+                entities.EraseNetworkOutputs(*document->database(),id);
         capture(*document->database(), state);
         // Binding can fail too; keep it within the transaction so rollback remains possible.
         for (auto &[id, record] : state.records) {
@@ -310,6 +313,9 @@ void commit_change(const std::function<void()> &change) {
         for (const auto& [id, record] : old_state.records)
             if (!state.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
         transaction.commit();
+        for (const auto& [id,record]:old_application.registered_networks())
+            if (record.network.multi_level && !DuctUi::Application().registered_networks().contains(id))
+                Network::ForgetPersistentNetwork(record.network);
     } catch (...) {
         DuctUi::Application() = std::move(old_application);
         NetworkSession::Drafts() = std::move(old_forms);
@@ -407,6 +413,12 @@ void RequireConsistentSources(const std::string &id) {
     if (separator != std::string::npos)
         record.space_handle = record.registered.network.document_key.substr(separator + 1);
     classify(*doc->database(), record);
+    if (record.registered.network.multi_level) {
+        for (const auto& riser:record.registered.network.multi_level->risers)
+            for (const auto& connection:riser.connections)
+                if (resolve(*doc->database(),connection.source_handle).isNull())
+                    record.registered.missing_source_handles.push_back(connection.source_handle);
+    }
     const auto previous =
         DuctUi::Application().registered_network_record(id).missing_source_handles;
     DuctUi::Application().update_source_consistency(id, record.registered.missing_source_handles);

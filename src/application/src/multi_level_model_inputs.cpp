@@ -101,7 +101,9 @@ MultiLevelModelInputs resolve_multi_level_model_inputs(const DuctNetwork &networ
             }
         }
     }
-    if (result.levels.size() != network.multi_level->levels.size())
+    if (result.levels.size() != static_cast<std::size_t>(std::count_if(
+        network.multi_level->levels.begin(),network.multi_level->levels.end(),
+        [](const auto& level){return !level.item_ids.empty();})))
         throw std::invalid_argument("A participating level is not connected to the root level");
     for (auto &duct : topology.ducts) {
         if (const auto *axis = std::get_if<VerticalDuctAxis>(&duct.axis)) {
