@@ -114,7 +114,7 @@ void NetworkMultiLevelUi::UpdateSummaries() {
     m_risers.selector->SetChoiceSummary(RisersStatus(),summary);
     const auto configured=std::count_if(m_data.levels.begin(),m_data.levels.end(),[](const auto& l){return l.terminal_selected || l.damper_selected;});
     summary.Format(L"%zu levels · %zu configured",m_data.levels.size(),static_cast<size_t>(configured));
-    m_levels.selector->SetChoiceSummary(configured?L"Configured":L"Optional",summary);
+    m_levels.selector->SetChoiceSummary(configured?L"Configured":L"Not configured",summary);
 }
 void NetworkMultiLevelUi::ShowMain(bool show) {
     for(auto& control:m_mainControls)control->ShowWindow(show?SW_SHOW:SW_HIDE);
