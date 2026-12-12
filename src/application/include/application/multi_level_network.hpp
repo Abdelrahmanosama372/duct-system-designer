@@ -12,6 +12,7 @@ struct LevelNetwork {
     std::vector<std::string> item_ids; // References; DuctNetwork owns the actual items.
     std::vector<std::wstring> air_terminal_block_names;
     std::optional<std::wstring> damper_block_name;
+    double floor_elevation_mm = 0; // Snapshot resolved from the saved project level.
 };
 struct RiserConnection {
     std::string id, level_id, source_handle;

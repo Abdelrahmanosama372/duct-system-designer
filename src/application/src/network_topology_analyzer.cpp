@@ -1,11 +1,13 @@
 #include "application/network_topology_analyzer.hpp"
 #include "application/network_input_resolver.hpp"
+#include "application/multi_level_topology.hpp"
 #include "network_geometry.hpp"
 #include <deque>
 #include <set>
 
 namespace dsd::application {
 NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLoopPolicy loop_policy) const {
+    if (network.multi_level) return MultiLevelTopologyAnalyzer{}.analyze(network, loop_policy);
     detail::validate(network.options);
     const auto &segments = network.segmented_lines_infos;
     if (!network.root || segments.empty())

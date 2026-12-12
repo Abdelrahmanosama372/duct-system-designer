@@ -1,7 +1,14 @@
 #pragma once
 #include "application/duct_network.hpp"
+#include <variant>
 
 namespace dsd::application {
+struct HorizontalDuctAxis { std::string level_id; };
+struct VerticalDuctAxis {
+    std::string riser_id, upper_connection_id, lower_connection_id;
+    double upper_floor_mm=0, lower_floor_mm=0;
+};
+using DuctAxis = std::variant<HorizontalDuctAxis, VerticalDuctAxis>;
 struct DuctInfo {
     std::string id;
     int component_id;
@@ -10,6 +17,7 @@ struct DuctInfo {
     std::optional<double> width, height;
     std::optional<std::size_t> parent;
     std::vector<std::size_t> children;
+    DuctAxis axis = HorizontalDuctAxis{};
     std::optional<double> cod_elevation = std::nullopt; // Resolved after sizing, independent of CAD Z.
 };
 struct EquipmentInfo {
