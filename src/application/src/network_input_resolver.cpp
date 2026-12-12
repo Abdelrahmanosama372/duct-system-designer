@@ -1,4 +1,5 @@
 #include "application/network_input_resolver.hpp"
+#include "application/network_duct_metadata.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -50,12 +51,8 @@ bool NetworkInputResolver::resolve_flows(const DuctNetwork &network,
                                          NetworkTopology &topology) const {
     switch (network.flow_source) {
     case NetworkFlowSource::ManualDuctFlows: {
-        std::map<std::string, double> inputs;
-        for (const auto &segment : network.segmented_lines_infos)
-            inputs.emplace(segment.id,
-                           positive_metadata_value(segment.metadata, "flow").value_or(0));
         for (auto &duct : topology.ducts)
-            duct.flow = inputs.at(duct.id);
+            duct.flow = positive_metadata_value(duct_metadata(network,duct.id),"flow").value_or(0);
         return true;
     }
     case NetworkFlowSource::AirTerminals:
@@ -78,6 +75,12 @@ NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
                                                                          .value_or(0)}
                                              : std::nullopt);
     }
+    if (network.multi_level)
+        for (const auto& riser:network.multi_level->risers)
+            for (const auto& span:riser.spans)
+                result.ducts.emplace(span.id,network.flow_source==NetworkFlowSource::ManualDuctFlows
+                    ? std::optional<double>{positive_metadata_value(span.inputs,"flow").value_or(0)}
+                    : std::nullopt);
     if (network.flow_source == NetworkFlowSource::ManualDuctFlows) {
         if (const auto root = result.ducts.find(network.network_ids_tree.root_id);
             root != result.ducts.end())
@@ -125,6 +128,10 @@ void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source,
         auto updated = network;
         for (auto &segment : updated.segmented_lines_infos)
             segment.metadata["flow"] = network_flow_text(flows.ducts.at(segment.id));
+        if (updated.multi_level)
+            for (auto& riser:updated.multi_level->risers)
+                for (auto& span:riser.spans)
+                    span.inputs["flow"]=network_flow_text(flows.ducts.at(span.id));
         for (auto &rectangle : updated.segmented_lines_vis_rectangles)
             rectangle.metadata["flow"] = network_flow_text(flows.ducts.at(rectangle.item_id));
         updated.flow_source = source;

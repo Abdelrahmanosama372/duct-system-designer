@@ -1,5 +1,7 @@
 #include "multi_level_test_helpers.hpp"
 #include "application/multi_level_topology.hpp"
+#include "application/network_input_resolver.hpp"
+#include "application/network_properties.hpp"
 namespace dsd::application::test {
 TEST(MultiLevelTopologyTest, OrdersHorizontalAndVerticalDuctsFromFanToTerminal) {
     const auto t=TopologyAnalyzer{}.analyze(two_level_network());
@@ -20,5 +22,19 @@ TEST(MultiLevelTopologyTest, RejectsUpwardFeedsAndUnassignedDucts) {
     EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
     n=two_level_network();n.multi_level->levels[0].item_ids.clear();
     EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
+}
+TEST(MultiLevelFlowsTest, SumsTerminalsAcrossFloorsAndCopiesSpanInputsWhenChangingMode) {
+    auto n=two_level_network();
+    n.flow_source=NetworkFlowSource::AirTerminals;
+    const auto flows=resolve_network_flows(n);
+    ASSERT_TRUE(flows.complete());
+    EXPECT_EQ(flows.root,500);
+    EXPECT_EQ(flows.ducts.at("DUCT-003"),500);
+    EXPECT_EQ(read_network_item_metadata(n,NetworkItemType::Segment,"DUCT-003").at("flow"),"500");
+    EXPECT_THROW(update_network_item_metadata(n,NetworkItemType::Segment,"DUCT-003",{{"flow","700"}}),std::invalid_argument);
+    set_network_flow_source(n,NetworkFlowSource::ManualDuctFlows,true);
+    EXPECT_EQ(n.multi_level->risers[0].spans[0].inputs.at("flow"),"500");
+    update_network_item_metadata(n,NetworkItemType::Segment,"DUCT-003",{{"flow","700"}});
+    EXPECT_EQ(resolve_network_flows(n).ducts.at("DUCT-003"),700);
 }
 } // namespace dsd::application::test

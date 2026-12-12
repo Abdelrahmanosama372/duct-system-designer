@@ -1,4 +1,5 @@
 #include "application/network_properties.hpp"
+#include "application/network_duct_metadata.hpp"
 #include "application/network_input_resolver.hpp"
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,7 @@ template <class Network>
 auto& metadata(Network& network, NetworkItemType type, const std::string& id) {
     switch (type) {
     case NetworkItemType::Segment:
-        return find_item(network.segmented_lines_infos, id);
+        return duct_metadata(network, id);
     case NetworkItemType::AirTerminal:
         return find_item(network.air_terminal_blocks_infos, id);
     case NetworkItemType::Damper:
