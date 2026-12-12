@@ -21,7 +21,18 @@ bool RequestBranchExclusion(const BranchExclusionRequest& request,HWND window);
 using DrawingChangeHandler = void (*)(const std::function<void()>&);
 void SetDrawingChangeHandler(DrawingChangeHandler handler);
 void CommitDrawingChange(const std::function<void()>& change);
+struct MultiLevelRequest {
+    enum class Kind { SetScope, AddRiser, RemoveRiser, AddConnection, ReplaceConnection,
+                      RemoveConnection, PickTerminal, PickDamper };
+    Kind kind;
+    std::string riser_id, connection_id, level_id;
+    bool multi = true;
+};
+using MultiLevelHandler=bool (*)(const MultiLevelRequest&, HWND);
+void SetMultiLevelHandler(MultiLevelHandler handler);
+bool RequestMultiLevel(const MultiLevelRequest& request, HWND window);
 enum class Action {
+    MultiLevelEdit,
     PickRoot,
     PickAirTerminal,
     PickDamper,

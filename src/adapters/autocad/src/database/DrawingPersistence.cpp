@@ -213,6 +213,7 @@ void capture(AcDbDatabase &db, DrawingState &state) {
     }
     std::map<std::string, NetworkRecord> records;
     for (const auto &[id, registered] : DuctUi::Application().registered_networks()) {
+        if (registered.network.multi_level)continue; // In-memory only in this feature version.
         NetworkRecord record;
         if (auto old = state.records.find(id); old != state.records.end())
             record = old->second;

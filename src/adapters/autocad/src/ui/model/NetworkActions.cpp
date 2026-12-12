@@ -3,6 +3,7 @@
 
 namespace {
 NetworkActions::Handler handler = nullptr;
+NetworkActions::MultiLevelHandler multiLevelHandler=nullptr;
 NetworkActions::BranchExclusionHandler branchExclusionHandler=nullptr;
 NetworkActions::ReportExportHandler reportExportHandler=nullptr;
 NetworkActions::DrawingChangeHandler drawingChangeHandler = nullptr;
@@ -100,4 +101,11 @@ bool NetworkActions::RequestReportExport(const dsd::reports::ReportRequest& requ
 void NetworkActions::SetBranchExclusionHandler(BranchExclusionHandler value) {branchExclusionHandler=value;}
 bool NetworkActions::RequestBranchExclusion(const BranchExclusionRequest& request,HWND window) {
     return branchExclusionHandler && branchExclusionHandler(request,window);
+}
+
+void NetworkActions::SetMultiLevelHandler(MultiLevelHandler value) {multiLevelHandler=value;}
+bool NetworkActions::RequestMultiLevel(const MultiLevelRequest& request,HWND window) {
+    if (multiLevelHandler)return multiLevelHandler(request,window);
+    NetworkSession::Current().message=L"Multi-level drawing selection requires AutoCAD.";
+    return false;
 }
