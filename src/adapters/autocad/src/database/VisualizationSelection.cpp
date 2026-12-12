@@ -1,4 +1,6 @@
 #include "autocad/ui/platform/ObjectArx.h"
+#include "application/network_selection.hpp"
+#include <set>
 #include "autocad/database/VisualizationSelection.h"
 #include "autocad/database/NetworkInteraction.h"
 #include "autocad/ui/Designer.h"
@@ -53,6 +55,7 @@ class SelectionWindow final : public CWnd {
         if(levelDocument==document) {levelDocument=nullptr;levelTarget.reset();}
     }
     void SelectLevel(LevelSelectionTarget target,AcApDocument* document) {
+        completionDocument=nullptr; // An explicit new selection supersedes pending deselection.
         levelTarget=std::move(target);levelDocument=document;
         ResumeIdleActions();
     }
@@ -222,68 +225,120 @@ ON_MESSAGE(propertyApplyCompleted, OnPropertyApplyCompleted)
 END_MESSAGE_MAP()
 SelectionWindow window;
 bool initialized = false;
-class BranchContextMenu final : public AcEdUIContext {
-    static constexpr UINT excludeBranch = 1;
+class VisualizationContextMenu final : public AcEdUIContext {
+    static constexpr UINT excludeBranch = 1, selectLevel = 2;
     HMENU menu = nullptr;
-    AcApDocument* targetDocument = nullptr;
-    std::optional<NetworkActions::BranchExclusionRequest> target;
+    AcApDocument *targetDocument = nullptr;
+    std::optional<NetworkActions::BranchExclusionRequest> branchTarget;
+    std::optional<LevelSelectionTarget> selectionTarget;
+    static std::string narrow(const std::wstring &text) { return {text.begin(), text.end()}; }
+    void ClearTargets() {
+        branchTarget.reset();
+        selectionTarget.reset();
+        targetDocument = nullptr;
+    }
+
+    void ClearMenu() {
+        // Keep the returned HMENU handle stable while AutoCAD builds its popup.
+        while (menu && ::GetMenuItemCount(menu)>0)
+            if (!::DeleteMenu(menu,0,MF_BYPOSITION))break;
+        ClearTargets();
+    }
 
   public:
-    void* getMenuContext(const AcRxClass*, const AcDbObjectIdArray& entities) override {
-        target.reset();
-        targetDocument=acDocManager->mdiActiveDocument();
-        const auto& session = NetworkSession::Current();
+    void *getMenuContext(const AcRxClass *, const AcDbObjectIdArray &entities) override {
+        ClearMenu();
+        targetDocument = acDocManager->mdiActiveDocument();
+        const auto &session = NetworkSession::Current();
         if (session.busy || !session.network || entities.isEmpty())
             return nullptr;
         try {
+            const auto anchor = Autocad::Network::ResolveCurrentVisualization(entities[0]);
+            if (!anchor || (anchor->type != L"segment" && anchor->type != L"air_terminal"))
+                return nullptr;
+            std::set<std::string> selected_visuals, selected_items;
             for (int i = 0; i < entities.length(); ++i) {
                 const auto identity = Autocad::Network::ResolveCurrentVisualization(entities[i]);
-                if (!identity || identity->type != L"segment")
+                if (!identity || identity->network_id != anchor->network_id ||
+                    identity->type != anchor->type)
                     return nullptr;
-                NetworkActions::BranchExclusionRequest selected{
-                    std::string(identity->network_id.begin(), identity->network_id.end()),
-                    std::string(identity->item_id.begin(), identity->item_id.end())};
-                if (target && (target->network_id != selected.network_id ||
-                               target->segment_id != selected.segment_id))
-                    return nullptr;
-                target = std::move(selected);
+                selected_visuals.insert(narrow(identity->visualization_id));
+                selected_items.insert(narrow(identity->item_id));
             }
-            (void)DuctUi::Application().describe_network_branch(*session.network,
-                                                                target->segment_id);
-            if (!menu) {
-                menu = ::CreatePopupMenu();
-                if (!menu || !::AppendMenuW(menu, MF_STRING, excludeBranch, L"Exclude Branch...")) {
-                    Release();
-                    return nullptr;
+            try {
+                const auto group = dsd::application::select_visualizations_on_level(
+                    *session.network, narrow(anchor->visualization_id));
+                const std::set<std::string> members(group.visualization_ids.begin(),
+                                                    group.visualization_ids.end());
+                if (std::all_of(selected_visuals.begin(), selected_visuals.end(),
+                                [&](const auto &id) { return members.contains(id); }))
+                    selectionTarget = LevelSelectionTarget{narrow(anchor->network_id),
+                                                           narrow(anchor->visualization_id)};
+            } catch (const std::invalid_argument &) {
+                // Riser symbols and ambiguous multi-level selections have no bulk action.
+            }
+            if (anchor->type == L"segment" && selected_items.size() == 1) {
+                try {
+                    const auto &id = *selected_items.begin();
+                    (void)DuctUi::Application().describe_network_branch(*session.network, id);
+                    branchTarget =
+                        NetworkActions::BranchExclusionRequest{narrow(anchor->network_id), id};
+                } catch (const std::invalid_argument &) {
+                    // Root ducts still offer level selection, but cannot be excluded.
                 }
             }
+            if (!selectionTarget && !branchTarget)
+                return nullptr;
+            if (!menu)menu = ::CreatePopupMenu();
+            if (!menu)
+                throw std::runtime_error("Could not create the visualization shortcut menu");
+            if (selectionTarget) {
+                const auto caption = anchor->type == L"air_terminal"
+                                         ? L"Select all air terminals on this level"
+                                         : L"Select all duct segments on this level";
+                if (!::AppendMenuW(menu, MF_STRING, selectLevel, caption))
+                    throw std::runtime_error("Could not add the level selection action");
+            }
+            if (branchTarget &&
+                !::AppendMenuW(menu, MF_STRING, excludeBranch, L"Exclude Branch..."))
+                throw std::runtime_error("Could not add the branch exclusion action");
             return &menu;
-        } catch (const std::exception&) {
-            target.reset();
+        } catch (const std::exception &) {
+            ClearMenu();
             return nullptr;
-        } catch (CException* error) {
+        } catch (CException *error) {
             error->Delete();
-            target.reset();
+            ClearMenu();
             return nullptr;
         }
     }
     void onCommand(Adesk::UInt32 command) override {
-        if (command == excludeBranch && target && targetDocument==acDocManager->mdiActiveDocument()) {
-            if (!NetworkActions::RequestBranchExclusion(*target, nullptr))
-                acutPrintf(L"\nCould not start branch exclusion. Finish the current command and "
-                           L"try again.");
+        try {
+            if (targetDocument == acDocManager->mdiActiveDocument() &&
+                !NetworkSession::Current().busy) {
+                if (command == selectLevel && selectionTarget)
+                    window.SelectLevel(*selectionTarget, targetDocument);
+                else if (command == excludeBranch && branchTarget &&
+                         !NetworkActions::RequestBranchExclusion(*branchTarget, nullptr))
+                    acutPrintf(L"\nCould not start branch exclusion. Finish the current command "
+                               L"and try again.");
+            }
+        } catch (const std::exception &error) {
+            acutPrintf(L"\n%hs", error.what());
+        } catch (CException *error) {
+            error->Delete();
         }
-        target.reset();
+        ClearTargets();
     }
     void Release() {
         if (menu)
             ::DestroyMenu(menu);
         menu = nullptr;
-        target.reset();
+        ClearTargets();
     }
 };
-BranchContextMenu branchMenu;
-bool branchMenuRegistered = false;
+VisualizationContextMenu visualizationMenu;
+bool visualizationMenuRegistered = false;
 class EditorReactor final : public AcEditorReactor {
     void pickfirstModified() override { window.Schedule(); }
     void commandEnded(const ACHAR*) override { window.ResumeIdleActions(); }
@@ -309,16 +364,16 @@ void Autocad::VisualizationSelection::Initialize(void* app_id) {
     }
     acedEditor->addReactor(&editorReactor);
     acDocManager->addReactor(&documentReactor);
-    branchMenuRegistered=acedAddObjectContextMenu(AcDbEntity::desc(),&branchMenu,app_id)!=Adesk::kFalse;
-    if(!branchMenuRegistered)acutPrintf(L"\nCould not register the Exclude Branch shortcut menu.");
+    visualizationMenuRegistered=acedAddObjectContextMenu(AcDbEntity::desc(),&visualizationMenu,app_id)!=Adesk::kFalse;
+    if(!visualizationMenuRegistered)acutPrintf(L"\nCould not register the visualization shortcut menu.");
     initialized = true;
 }
 void Autocad::VisualizationSelection::Shutdown() {
     if (!initialized)
         return;
     initialized = false;
-    if(branchMenuRegistered)acedRemoveObjectContextMenu(AcDbEntity::desc(),&branchMenu);
-    branchMenuRegistered=false;branchMenu.Release();
+    if(visualizationMenuRegistered)acedRemoveObjectContextMenu(AcDbEntity::desc(),&visualizationMenu);
+    visualizationMenuRegistered=false;visualizationMenu.Release();
     acedEditor->removeReactor(&editorReactor);
     acDocManager->removeReactor(&documentReactor);
     if (::IsWindow(window.m_hWnd))

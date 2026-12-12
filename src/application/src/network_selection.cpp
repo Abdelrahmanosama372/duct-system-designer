@@ -19,16 +19,15 @@ NetworkSelectionGroup select_visualizations_on_level(const DuctNetwork &network,
     }
     if (!anchor)
         throw std::invalid_argument("Select a current duct or air-terminal visualization");
-    const auto supported_item = [&](const VisualizationRectangle &rectangle) {
-        if (rectangle.type == NetworkItemType::Segment)
-            return std::any_of(
-                network.segmented_lines_infos.begin(), network.segmented_lines_infos.end(),
-                [&](const auto &segment) { return segment.id == rectangle.item_id; });
-        if (rectangle.type == NetworkItemType::AirTerminal)
-            return std::any_of(network.air_terminal_blocks_infos.begin(),
-                               network.air_terminal_blocks_infos.end(),
-                               [&](const auto &block) { return block.id == rectangle.item_id; });
-        return false;
+    std::set<std::string> supported_ids;
+    if (anchor->type == NetworkItemType::Segment)
+        for (const auto &segment : network.segmented_lines_infos)
+            supported_ids.insert(segment.id);
+    else if (anchor->type == NetworkItemType::AirTerminal)
+        for (const auto &block : network.air_terminal_blocks_infos)
+            supported_ids.insert(block.id);
+    const auto supported_item = [&](const auto &rectangle) {
+        return rectangle.type == anchor->type && supported_ids.contains(rectangle.item_id);
     };
     if (!supported_item(*anchor))
         throw std::invalid_argument("Select a horizontal duct or air terminal");

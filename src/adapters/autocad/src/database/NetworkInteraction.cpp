@@ -1074,13 +1074,21 @@ std::vector<AcDbObjectId> Autocad::Network::LevelVisualizationEntities(
     const auto selection=select_visualizations_on_level(*network,anchor_id);
     const auto found=displayed.find(network->document_key+":"+network->id);
     if (found==displayed.end())throw std::invalid_argument("The draft visualization is no longer available");
-    const std::set<std::string> wanted(selection.visualization_ids.begin(),selection.visualization_ids.end());
+    const std::set<std::string> selected(selection.visualization_ids.begin(),selection.visualization_ids.end());
+    const auto& definitions=selection.type==NetworkItemType::Segment
+        ? network->segmented_lines_vis_rectangles : network->air_terminals_blocks_vis_rectangles;
+    std::map<std::string,std::string> wanted;
+    for (const auto& rectangle:definitions)
+        if (selected.contains(rectangle.id))wanted.emplace(rectangle.id,rectangle.item_id);
+    const auto type=selection.type==NetworkItemType::Segment?L"segment":L"air_terminal";
     std::map<std::string,std::vector<AcDbObjectId>> groups;
     for (const auto id:found->second.rectangles) {
-        const auto identity=ResolveCurrentVisualization(id);
-        if (!identity)continue;
+        if (id.isNull() || !id.isValid() || id.isErased() || id.database()!=document->database())continue;
+        const auto identity=ResolveVisualization(id);
+        if (!identity || identity->network_id!=wide(network_id) || identity->type!=type)continue;
         const auto visual_id=ascii(identity->visualization_id.c_str());
-        if (!wanted.contains(visual_id))continue;
+        const auto expected=wanted.find(visual_id);
+        if (expected==wanted.end() || identity->item_id!=wide(expected->second))continue;
         auto entity=open<AcDbEntity>(id);
         if (entity->ownerId()==document->database()->currentSpaceId() && entity->visibility()==AcDb::kVisible)
             groups[visual_id].push_back(id);
