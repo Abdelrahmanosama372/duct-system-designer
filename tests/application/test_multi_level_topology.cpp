@@ -2,6 +2,7 @@
 #include "application/multi_level_topology.hpp"
 #include "application/network_input_resolver.hpp"
 #include "application/network_properties.hpp"
+#include "application/multi_level_model_inputs.hpp"
 namespace dsd::application::test {
 TEST(MultiLevelTopologyTest, OrdersHorizontalAndVerticalDuctsFromFanToTerminal) {
     const auto t=TopologyAnalyzer{}.analyze(two_level_network());
@@ -48,5 +49,14 @@ TEST(MultiLevelAnalysisTest, ValidatesLocalElevationsAndTerminalDataAcrossLevels
     EXPECT_FALSE(NetworkAnalyzer{}.analyze(n).ok());
     n=two_level_network();n.multi_level->risers[0].connections.pop_back();
     EXPECT_FALSE(NetworkAnalyzer{}.analyze(n).ok());
+}
+TEST(MultiLevelModelInputsTest, ResolvesAbsoluteCODAndAlignsRisersWithoutChangingDrawingSources) {
+    const auto n=two_level_network();
+    const auto resolved=resolve_multi_level_model_inputs(n);
+    EXPECT_DOUBLE_EQ(*resolved.topology.ducts[0].cod_elevation,7000);
+    EXPECT_DOUBLE_EQ(*resolved.topology.ducts[2].cod_elevation,3000);
+    EXPECT_DOUBLE_EQ(resolved.levels.at("LVL-0").translation.x,-8000);
+    EXPECT_DOUBLE_EQ(resolved.topology.ducts[0].line.end.x,2100);
+    EXPECT_DOUBLE_EQ(n.segmented_lines_infos[0].raw_line.end.x,2000);
 }
 } // namespace dsd::application::test
