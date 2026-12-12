@@ -1,4 +1,6 @@
 #include "application/network_analyzer.hpp"
+#include "application/network_duct_metadata.hpp"
+#include "application/multi_level_drawing.hpp"
 #include "application/network_input_resolver.hpp"
 #include "sizing/equal_friction.hpp"
 #include "sizing/equal_velocity.hpp"
@@ -33,6 +35,17 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     const auto issue = [&](const std::string &id, const std::string &message) {
         result.issues.push_back({id, message});
     };
+    if (network.multi_level) {
+        for (const auto& riser:network.multi_level->risers)
+            if (riser.connections.size()<2 || riser.spans.size()+1!=riser.connections.size()) {
+                issue(riser.id,"Each riser requires connections on at least two levels");
+                return result;
+            }
+        if (network.multi_level->risers.empty()) {
+            issue(network.id,"Multi-level networks require at least one riser");
+            return result;
+        }
+    }
     report(Check::DuctSegments, State::Checking);
     if (network.segmented_lines_infos.empty()) {
         issue(network.id, "The network has no duct segments");
@@ -61,6 +74,8 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     for (const auto &segment : network.segmented_lines_infos)
         segments.emplace(segment.id, &segment);
     const auto length = [&](std::size_t i) {
+        if (const auto* vertical=std::get_if<VerticalDuctAxis>(&topology.ducts[i].axis))
+            return vertical->upper_floor_mm-vertical->lower_floor_mm;
         return xy_length(segments.at(topology.ducts[i].id)->raw_line);
     };
     report(Check::TerminalCoverage, State::Checking);
@@ -106,7 +121,8 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
     std::vector<std::optional<double>> cod(topology.ducts.size());
     for (std::size_t i = 0; i < topology.ducts.size(); ++i) {
         const auto &duct = topology.ducts[i];
-        const auto &values = segments.at(duct.id)->metadata;
+        if (std::holds_alternative<VerticalDuctAxis>(duct.axis)) continue;
+        const auto &values = duct_metadata(network,duct.id);
         try {
             // Validate the input even when sizing failed. BOD conversion waits for height.
             const auto value = resolver.cod_elevation(values, 0);
@@ -118,6 +134,24 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
         } catch (const std::exception &error) {
             elevations_ok = false;
             issue(duct.id, error.what());
+        }
+    }
+    if (network.multi_level) {
+        for (const auto& riser:network.multi_level->risers) {
+            for (const auto& connection:riser.connections) {
+                std::vector<LineInfo> local;
+                const auto& level=*std::find_if(network.multi_level->levels.begin(),network.multi_level->levels.end(),
+                    [&](const auto& l){return l.level_id==connection.level_id;});
+                for (const auto& segment:network.segmented_lines_infos)
+                    if (std::find(level.item_ids.begin(),level.item_ids.end(),segment.id)!=level.item_ids.end())local.push_back(segment);
+                const auto attachment=connection_attachment(connection,local,network.options.connection_tolerance_mm);
+                const auto found=std::find_if(topology.ducts.begin(),topology.ducts.end(),[&](const auto& d){return d.id==attachment.first;});
+                const auto index=static_cast<std::size_t>(found-topology.ducts.begin());
+                if (!cod[index])continue;
+                for (std::size_t i=0;i<topology.ducts.size();++i)
+                    if (const auto* axis=std::get_if<VerticalDuctAxis>(&topology.ducts[i].axis);
+                        axis && axis->upper_connection_id==connection.id)cod[i]=*cod[index]+level.floor_elevation_mm;
+            }
         }
     }
     report(Check::Elevations, elevations_ok ? State::Passed : State::Failed);
@@ -141,6 +175,8 @@ NetworkAnalysisResult NetworkAnalyzer::analyze(const DuctNetwork &network,
         if (!downstream.parent)
             continue;
         const auto parent = *downstream.parent;
+        if (std::holds_alternative<VerticalDuctAxis>(downstream.axis) ||
+            std::holds_alternative<VerticalDuctAxis>(topology.ducts[parent].axis))continue;
         if (!cod[parent] || !cod[child] || !dimensions[parent] || !dimensions[child]) {
             dependent_inputs_missing = true;
             continue;

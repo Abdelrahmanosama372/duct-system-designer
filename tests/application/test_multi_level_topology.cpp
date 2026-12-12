@@ -37,4 +37,16 @@ TEST(MultiLevelFlowsTest, SumsTerminalsAcrossFloorsAndCopiesSpanInputsWhenChangi
     update_network_item_metadata(n,NetworkItemType::Segment,"DUCT-003",{{"flow","700"}});
     EXPECT_EQ(resolve_network_flows(n).ducts.at("DUCT-003"),700);
 }
+TEST(MultiLevelAnalysisTest, ValidatesLocalElevationsAndTerminalDataAcrossLevels) {
+    auto n=two_level_network();
+    n.flow_source=NetworkFlowSource::AirTerminals;
+    EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
+    n.air_terminal_blocks_infos[0].metadata["flow"]="0";
+    EXPECT_FALSE(NetworkAnalyzer{}.analyze(n).ok());
+    n=two_level_network();
+    n.segmented_lines_infos[1].metadata["elevation"]="0";
+    EXPECT_FALSE(NetworkAnalyzer{}.analyze(n).ok());
+    n=two_level_network();n.multi_level->risers[0].connections.pop_back();
+    EXPECT_FALSE(NetworkAnalyzer{}.analyze(n).ok());
+}
 } // namespace dsd::application::test
