@@ -1,6 +1,8 @@
 # Application sources compile into the host module; there is no application library.
 function(dsd_add_application_sources target)
     target_sources(${target} PRIVATE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/multi_level_model_builder.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/riser_symbol_factory.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/multi_level_riser_fittings.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/multi_level_floor_models.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/multi_level_model_inputs.cpp"

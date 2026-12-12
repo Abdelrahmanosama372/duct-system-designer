@@ -1,4 +1,5 @@
 #include "application/network_model_builder.hpp"
+#include "application/multi_level_model_builder.hpp"
 #include "application/network_elevation_planner.hpp"
 #include "application/network_input_resolver.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
@@ -139,6 +140,7 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
 } // namespace
 NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
                                         const ductsystem::FittingSizingConfig &fittings) const {
+    if (network.multi_level) return MultiLevelNetworkModelBuilder{}.build(network,fittings);
     NetworkModel result;
     result.topology = topology_analyzer_.analyze(network);
     if(!NetworkInputResolver{}.resolve_flows(network,result.topology))
