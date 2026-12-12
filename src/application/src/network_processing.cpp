@@ -1,4 +1,5 @@
 #include "application/application.hpp"
+#include "application/multi_level_processor.hpp"
 #include "network_equipment.hpp"
 #include "network_branch_exclusion.hpp"
 #include "network_topology.hpp"
@@ -29,9 +30,10 @@ DsdApplication::create_visualization_texts(const DuctNetwork& network,
 }
 
 DuctNetwork DsdApplication::prepare_network(DuctNetwork draft,
-                                            const std::vector<geometry::Block>& blocks) const {
+                                            const std::vector<geometry::Block>& blocks,
+                                            const std::vector<LevelBoundary>& boundaries) const {
     if (draft.multi_level)
-        throw std::invalid_argument("Multi-level processing is not implemented yet");
+        return MultiLevelNetworkProcessor{}.prepare(std::move(draft), blocks, boundaries);
     if (!draft.root || draft.id.empty())
         throw std::invalid_argument("Network requires an ID and root");
     auto& names = draft.air_terminal_block_names;

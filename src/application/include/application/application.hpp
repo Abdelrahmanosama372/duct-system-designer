@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/duct_network.hpp"
+#include "application/multi_level_drawing.hpp"
 #include "application/network_3d_generator.hpp"
 #include "application/network_analyzer.hpp"
 #include "application/network_discovery.hpp"
@@ -24,7 +25,8 @@ class DsdApplication {
     discover_connected_lines(const SourcePath& root, const std::vector<SourcePath>& candidates,
                              const NetworkProcessingOptions& options = {}) const;
     [[nodiscard]] DuctNetwork prepare_network(DuctNetwork draft,
-                                              const std::vector<geometry::Block>& blocks) const;
+                                              const std::vector<geometry::Block>& blocks,
+                                              const std::vector<LevelBoundary>& boundaries = {}) const;
     [[nodiscard]] NetworkAnalysisResult analyze_network(const DuctNetwork& network,
         const NetworkAnalysisObserver& observer={}) const;
     [[nodiscard]] std::vector<VisualizationText>
