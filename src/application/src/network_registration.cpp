@@ -137,6 +137,8 @@ void DsdApplication::clear_networks() noexcept { registered_networks_.clear(); }
 AnnotationGenerationResult
 DsdApplication::prepare_network_annotations(const std::string &id,
                                             const AnnotationSettings &settings) const {
+    if (registered_network_record(id).network.multi_level)
+        throw std::invalid_argument("Multi-level annotations are not available in this version");
     if (!registered_network_record(id).consistent())
         throw std::invalid_argument("Network has missing source entities");
     const auto &generation = registered_network_record(id).generation;

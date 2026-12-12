@@ -191,6 +191,7 @@ void ReportSystemSelectionPage::UpdateSelection() {
 void ReportSystemSelectionPage::RefreshSystems() {
     if(!m_layoutReady)return;ReportSession::InitializeSystems();m_systemIds.clear();
     for(const auto& system:NetworkSession::Drafts()) {
+        if(!ReportSession::Eligible(system.id))continue;
         const UINT id=RC_NETWORK_FIRST+static_cast<UINT>(m_systemIds.size());
         if(m_systemIds.size()>=m_rows) {
             auto row=std::make_unique<ReportCheckBox>(false);
@@ -281,7 +282,7 @@ void ReportExportPage::Export() {
     dsd::reports::ReportRequest request;request.output_folder=folder.GetString();
     request.separate_workbooks=ReportSession::separateWorkbooks;
     for(const auto& system:NetworkSession::Drafts())
-        if(ReportSession::allSystems || ReportSession::selectedSystems.contains(system.id))
+        if(ReportSession::Eligible(system.id) && (ReportSession::allSystems || ReportSession::selectedSystems.contains(system.id)))
             request.network_ids.push_back(dsd::application::network_item_id("NET",system.id));
     for(int i=0;i<4;++i)if(ReportSession::systemSheets[i])
         request.reports.push_back(static_cast<dsd::application::reports::ReportType>(i));

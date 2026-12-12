@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/layout/ScrollPage.h"
 #include "autocad/ui/model/NetworkSession.h"
+#include "autocad/ui/model/ApplicationSession.h"
 #include <array>
 #include <algorithm>
 #include <set>
@@ -24,9 +25,14 @@ namespace ReportSession
     inline CString outputFolder;
     inline int SystemCount(){return static_cast<int>(std::count(systemSheets.begin(),systemSheets.begin()+4,true));}
     inline int SummaryCount(){return static_cast<int>(std::count(summarySheets.begin(),summarySheets.end(),true));}
+    inline bool Eligible(int id) {
+        const auto& records=DuctUi::Application().registered_networks();
+        const auto found=records.find(dsd::application::network_item_id("NET",id));
+        return found!=records.end() && !found->second.network.multi_level;
+    }
     inline int SelectedSystemCount() {
         return static_cast<int>(std::count_if(NetworkSession::Drafts().begin(),NetworkSession::Drafts().end(),
-            [](const auto& system){return allSystems || selectedSystems.contains(system.id);}));
+            [](const auto& system){return Eligible(system.id) && (allSystems || selectedSystems.contains(system.id));}));
     }
     inline void InitializeSystems() {
         if(selectedSystemsInitialized)return;

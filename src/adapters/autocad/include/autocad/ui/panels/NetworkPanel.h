@@ -120,7 +120,7 @@ class NetworkRegistrationPage : public ScrollPage
     }
     NetworkMultiLevelUi m_multiUi;
     NetworkAnalysisResults m_analysisResults;
-    std::uint64_t m_demoSession=0;
+    std::uint64_t m_drawingSession=0;
     CEdit* m_name = nullptr;
     CComboBox *m_system = nullptr, *m_method = nullptr, *m_material = nullptr;
     CComboBox *m_min = nullptr, *m_max = nullptr, *m_increment = nullptr;
@@ -398,7 +398,7 @@ protected:
         const UINT sections[]={NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
         for(int i=0;i<4;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
     }
-    void HandlePrototypeCommand(UINT id,UINT code)
+    void HandleMultiLevelCommand(UINT id,UINT code)
     {
         const auto previous=m_multiUi.CurrentView();
         const auto change=m_multiUi.Handle(id,code);
@@ -485,7 +485,7 @@ protected:
         static_cast<UiEdit*>(m_name)->SetPlaceholder(L"Enter network name");
         UiStyle::TextColor(*GetDlgItem(NC_NOTICE),UiStyle::GraphiteTechnicalBlueStyle.muted);
         m_multiUi.Create(*this,m_font,m_sectionFont,m_title,m_buttonFont);
-        m_demoSession=DuctUi::Session().identity;
+        m_drawingSession=DuctUi::Session().identity;
         m_contentHeight=1780;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
         NetworkSession::Attach(m_hWnd);return 0;
     }
@@ -524,7 +524,7 @@ protected:
             }
             return TRUE;
         }
-        if(id>=ML_SCOPE_LABEL){HandlePrototypeCommand(id,code);return TRUE;}
+        if(id>=ML_SCOPE_LABEL){HandleMultiLevelCommand(id,code);return TRUE;}
         if(id==NC_METHOD && code==CBN_SELCHANGE) {
             UpdateMethod();SynchronizeSizing();
         }
@@ -644,8 +644,8 @@ public:
     afx_msg LRESULT OnNetworkUpdated(WPARAM changed,LPARAM)
     {
         if(changed) {
-            if(m_demoSession!=DuctUi::Session().identity) {
-                m_demoSession=DuctUi::Session().identity;
+            if(m_drawingSession!=DuctUi::Session().identity) {
+                m_drawingSession=DuctUi::Session().identity;
                 m_multiUi.Reset();ShowRegistrationControls();m_presentationReady=false;
             }
             LoadForm(NetworkSession::Current().form);
