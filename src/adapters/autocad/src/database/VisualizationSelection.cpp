@@ -109,6 +109,7 @@ class SelectionWindow final : public CWnd {
             error->Delete();acutPrintf(L"\nCould not select the level visualizations.");
         }
         session.busy=false;
+        NetworkSession::Notify();
         Schedule(); // Existing selection handling opens Properties and discards pending edits.
         return 0;
     }
@@ -154,6 +155,9 @@ class SelectionWindow final : public CWnd {
             PrintSelectionError(error);
         }
         session.busy = false;
+        // Moving focus can commit a sizing edit and refresh the form while busy.
+        // Publish the idle state so that refresh cannot leave its buttons disabled.
+        NetworkSession::Notify();
         return 0;
     }
     afx_msg LRESULT OnSelectionChanged(WPARAM, LPARAM) {

@@ -234,14 +234,19 @@ class NetworkRegistrationPage : public ScrollPage
         m_synchronizingSizing=false;
         Relayout();
     }
+    void UpdateSizingVisibility()
+    {
+        const bool friction=Text(NC_METHOD)==L"Equal Friction";
+        GetDlgItem(NC_SIZING_WARNING)->ShowWindow(friction && !m_sizingWarning.IsEmpty()?SW_SHOW:SW_HIDE);
+        for(UINT id:{NC_HEAD_LABEL,NC_HEAD})GetDlgItem(id)->ShowWindow(friction?SW_SHOW:SW_HIDE);
+        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(SW_SHOW);
+    }
     void UpdateMethod()
     {
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
         GetDlgItem(NC_HEAD_LABEL)->SetWindowText(L"Head loss (in.WG / 100 ft)");
         GetDlgItem(NC_VELOCITY_LABEL)->SetWindowText(friction?L"Velocity (FPM)":L"Required velocity (FPM)");
-        GetDlgItem(NC_SIZING_WARNING)->ShowWindow(friction && !m_sizingWarning.IsEmpty()?SW_SHOW:SW_HIDE);
-        for(UINT id:{NC_HEAD_LABEL,NC_HEAD})GetDlgItem(id)->ShowWindow(friction?SW_SHOW:SW_HIDE);
-        for(UINT id:{NC_VELOCITY_LABEL,NC_VELOCITY})GetDlgItem(id)->ShowWindow(SW_SHOW);
+        UpdateSizingVisibility();
         Relayout();
     }
     CEdit& NumberEdit(UINT id,LPCTSTR value)
@@ -390,6 +395,9 @@ protected:
     void ShowRegistrationControls()
     {
         for(auto& control:m_controls)control->ShowWindow(SW_SHOW);
+        // Restore conditional sizing controls after the blanket form refresh.
+        // An empty warning otherwise extends beyond its collapsed card.
+        UpdateSizingVisibility();
         m_multiUi.ShowMain(true);
         for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL})
             GetDlgItem(id)->ShowWindow(!m_multiUi.Multi()?SW_SHOW:SW_HIDE);
@@ -580,7 +588,9 @@ protected:
                 UpdateSelectionState();Status(NetworkSession::Current().message);return TRUE;
             }
         }
-        if (!m_loading && ((code==EN_CHANGE && (id==NC_NAME || id==NC_ASPECT || id==NC_HEAD || id==NC_VELOCITY || id==NC_ROUGHNESS)) || code==CBN_SELCHANGE ||
+        // Commit velocity after editing, rather than invalidating and repainting on every key.
+        if (!m_loading && ((code==EN_CHANGE && (id==NC_NAME || id==NC_ASPECT || id==NC_HEAD || id==NC_ROUGHNESS)) ||
+            (code==EN_KILLFOCUS && id==NC_VELOCITY) || code==CBN_SELCHANGE ||
             code==CBN_EDITCHANGE || (code==BN_CLICKED && id>=NC_SEGMENTS && id<=NC_DIMENSIONS)))
         {
             NetworkSession::UpdateForm(Read());
@@ -597,9 +607,10 @@ public:
     BOOL PreTranslateMessage(MSG* message) override
     {
         if(message->message==WM_KEYDOWN && message->wParam==VK_RETURN &&
-           !m_loading && Text(NC_METHOD)==L"Equal Friction" &&
-           (::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd() ||
-            ::GetFocus()==GetDlgItem(NC_VELOCITY)->GetSafeHwnd())) {
+           !m_loading &&
+           (::GetFocus()==GetDlgItem(NC_VELOCITY)->GetSafeHwnd() ||
+            (Text(NC_METHOD)==L"Equal Friction" &&
+             ::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd()))) {
             static_cast<CEdit*>(GetFocus())->SetSel(-1,0);
             // Leaving the field commits through the existing EN_KILLFOCUS synchronization.
             SetFocus();
