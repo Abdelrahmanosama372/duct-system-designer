@@ -13,4 +13,14 @@ TEST(MultiLevelFloorAssemblyTest, ReusesFloorGeometryAndBuildsActualVerticalDuct
     EXPECT_FALSE(a.model.plan_geometry.contains(span.id));
     EXPECT_FALSE(a.model.plan_geometry.empty());
 }
+TEST(MultiLevelRiserAssemblyTest, ConnectsFloorsWithElbowsAndTrimsPhysicalSpanLength) {
+    auto a=detail::assemble_multi_level_floors(two_level_network(),{150,300,1});
+    detail::connect_multi_level_risers(a);
+    ductsystem::DuctSystem system{"Multi",ductsystem::DuctFittingTree{a.ducts.front()},*a.config};
+    EXPECT_EQ(system.preorder_traversal().size(),8);
+    const auto& span=dynamic_cast<const ductsystem::RectangularDuct&>(a.ducts[1]->component());
+    EXPECT_DOUBLE_EQ(*span.length,3400);
+    EXPECT_DOUBLE_EQ(span.elevation->inlet_cod_mm,6700);
+    EXPECT_DOUBLE_EQ(span.elevation->outlet_cod_mm,3300);
+}
 } // namespace dsd::application::test
