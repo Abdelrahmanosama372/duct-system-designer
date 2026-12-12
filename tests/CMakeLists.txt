@@ -62,6 +62,7 @@ add_executable(application_tests
     application/test_network_pressure_loss.cpp
     application/test_elevation_generation.cpp
     application/test_duct_annotations.cpp
+    application/test_multi_level_persistence.cpp
     application/test_network_persistence.cpp
 )
 dsd_add_application_sources(application_tests)

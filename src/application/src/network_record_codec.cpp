@@ -417,12 +417,40 @@ template <class A, class T> void fields(A &a, T &x) {
           x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos, x.excluded_spans,
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
-          x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index);
+          x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index, x.multi_level);
+    }
+    else if constexpr (std::is_same_v<U, LevelNetwork>)
+        a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name,
+          x.floor_elevation_mm, x.boundary_handle);
+    else if constexpr (std::is_same_v<U, RiserConnection>)
+        a(x.id, x.level_id, x.source_handle); // Rebind the indicator outline from its source.
+    else if constexpr (std::is_same_v<U, RiserSpan>)
+        a(x.id, x.upper_connection_id, x.lower_connection_id, x.inputs);
+    else if constexpr (std::is_same_v<U, Riser>)
+        a(x.id, x.connections, x.spans);
+    else if constexpr (std::is_same_v<U, MultiLevelDefinition>)
+        a(x.levels, x.risers);
+    else if constexpr (std::is_same_v<U, HorizontalDuctAxis>)
+        a(x.level_id);
+    else if constexpr (std::is_same_v<U, VerticalDuctAxis>)
+        a(x.riser_id, x.upper_connection_id, x.lower_connection_id,
+          x.upper_floor_mm, x.lower_floor_mm);
+    else if constexpr (std::is_same_v<U, DuctAxis>) {
+        bool vertical = std::holds_alternative<VerticalDuctAxis>(x);
+        a(vertical);
+        if constexpr (A::reading) {
+            if (vertical) x = VerticalDuctAxis{};
+            else x = HorizontalDuctAxis{};
+        }
+        std::visit([&](auto& axis) { a(axis); }, x);
     }
     else if constexpr (std::is_same_v<U, DuctInfo>)
-        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children, x.cod_elevation);
+        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children,
+          x.cod_elevation, x.axis);
     else if constexpr (std::is_same_v<U, EquipmentInfo>)
-        a(x.block, x.upstream_duct, x.at_duct_end);
+        // These placements belong to the derived model, not the original source block.
+        a(x.block, x.upstream_duct, x.at_duct_end, x.absolute_neck_elevation,
+          x.block.raw_block.insertion, x.block.raw_block.rotation);
     else if constexpr (std::is_same_v<U, NetworkTopology>)
         a(x.ducts, x.air_terminals, x.dampers);
     else if constexpr (std::is_same_v<U, AnnotationSettings>)
@@ -557,8 +585,6 @@ template <class T> T decode(std::string_view data) {
 }
 } // namespace
 std::string NetworkRecordCodec::encode_network(const NetworkRecord &record) {
-    if (record.registered.network.multi_level)
-        throw std::invalid_argument("Multi-level persistence is not implemented yet");
     return encode(record);
 }
 NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
@@ -582,6 +608,15 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         for(const auto& name:network.air_terminal_block_names)
             if(name.empty() || !names.insert(name).second)
                 throw std::invalid_argument("Invalid saved air terminal block types");
+    }
+    if (network.multi_level) {
+        // Validate saved references against saved elevations, not today's project settings.
+        std::vector<BuildingLevel> snapshots;
+        for (const auto& level : network.multi_level->levels)
+            snapshots.push_back({level.level_id,
+                std::wstring(level.level_id.begin(), level.level_id.end()),
+                level.floor_elevation_mm, level.boundary_handle});
+        validate_multi_level_definition(*network.multi_level, snapshots);
     }
     std::set<std::string> ids;
     for (const auto &segment : network.segmented_lines_infos)

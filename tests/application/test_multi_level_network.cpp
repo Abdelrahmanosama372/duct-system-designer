@@ -134,7 +134,7 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidDefinition{"EqualLevelElevations",
                           [](auto&, auto& l) { l[0].elevation_mm = l[1].elevation_mm; }}),
     [](const auto& info) { return info.param.name; });
-TEST(MultiLevelDefinitionTest, RequiresSavedLevelsAndBoundariesAndDefersPersistence) {
+TEST(MultiLevelDefinitionTest, RequiresSavedLevelsAndBoundariesBeforeProcessingAndRegistration) {
     DsdApplication app;
     auto network = app.prepare_network(draft({path("A", {{0, 0}, {2000, 0}})}), {});
     network.name = L"Multi-level";
@@ -145,10 +145,7 @@ TEST(MultiLevelDefinitionTest, RequiresSavedLevelsAndBoundariesAndDefersPersiste
     EXPECT_THROW((void)app.prepare_network(network, {}), std::invalid_argument);
     EXPECT_THROW(app.register_network(network), std::invalid_argument);
     EXPECT_TRUE(app.registered_networks().empty());
-    persistence::NetworkRecord record;
-    record.registered.network = network;
-    EXPECT_THROW((void)persistence::NetworkRecordCodec::encode_network(record),
-                 std::invalid_argument);
+
 }
 } // namespace
 } // namespace dsd::application::test
