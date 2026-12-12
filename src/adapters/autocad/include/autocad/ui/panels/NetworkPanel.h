@@ -188,7 +188,7 @@ class NetworkRegistrationPage : public ScrollPage
     }
     void SynchronizeSizing(bool fromVelocity=false)
     {
-        if(m_synchronizingSizing || m_multiUi.Multi() || Text(NC_METHOD)!=L"Equal Friction")return;
+        if(m_synchronizingSizing || Text(NC_METHOD)!=L"Equal Friction")return;
         m_synchronizingSizing=true;
         m_terminalFlowKey=TerminalFlowKey();
         const auto* network=NetworkSession::Current().network.get();
@@ -597,7 +597,7 @@ public:
     BOOL PreTranslateMessage(MSG* message) override
     {
         if(message->message==WM_KEYDOWN && message->wParam==VK_RETURN &&
-           !m_loading && !m_multiUi.Multi() && Text(NC_METHOD)==L"Equal Friction" &&
+           !m_loading && Text(NC_METHOD)==L"Equal Friction" &&
            (::GetFocus()==GetDlgItem(NC_HEAD)->GetSafeHwnd() ||
             ::GetFocus()==GetDlgItem(NC_VELOCITY)->GetSafeHwnd())) {
             static_cast<CEdit*>(GetFocus())->SetSel(-1,0);

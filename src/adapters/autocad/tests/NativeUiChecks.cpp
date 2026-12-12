@@ -220,6 +220,52 @@ public:
             registered.MoveWindow(0,0,540,700);registered.ShowWindow(SW_HIDE);
             Pump();
 
+            {
+                // Flow edits on any level must clear an earlier sizing warning.
+                using namespace dsd::application;
+                auto previous = std::move(NetworkSession::Current());
+                NetworkSession::Current() = NetworkDraftSession{};
+                auto& session = NetworkSession::Current();
+                session.network = std::make_unique<DuctNetwork>();
+                auto& network = *session.network;
+                network.multi_level = MultiLevelDefinition{};
+                network.multi_level->levels = {{"LVL-0", {"AT-001"}}, {"LVL-1", {"AT-002"}}};
+                for (const auto& id : {"AT-001", "AT-002"}) {
+                    BlockInfo terminal{};
+                    terminal.id = id;
+                    terminal.metadata["flow"] = "0";
+                    network.air_terminal_blocks_infos.push_back(std::move(terminal));
+                }
+                registration.LoadForm(session.form);
+                CString warning, velocity;
+                registration.GetDlgItemText(NC_SIZING_WARNING, warning);
+                if (warning.IsEmpty()) ++errors;
+                network.air_terminal_blocks_infos[0].metadata["flow"] = "500";
+                network.air_terminal_blocks_infos[1].metadata["flow"] = "700";
+                NetworkSession::Notify();
+                registration.GetDlgItemText(NC_SIZING_WARNING, warning);
+                registration.GetDlgItemText(NC_VELOCITY, velocity);
+                const auto expected = FrictionVelocityService{}.convert(
+                    network, {}, FrictionVelocityInput::HeadLoss, 0.1);
+                if (!warning.IsEmpty() || !expected.velocity_fpm ||
+                    std::abs(std::wcstod(velocity.GetString(), nullptr) - *expected.velocity_fpm) > 1e-5)
+                    ++errors;
+                // Enter commits the linked velocity field in multi-level mode too.
+                registration.SetDlgItemText(NC_VELOCITY, L"1250");
+                registration.GetDlgItem(NC_VELOCITY)->SetFocus();
+                MSG enter{};enter.message = WM_KEYDOWN;enter.wParam = VK_RETURN;
+                if (!registration.PreTranslateMessage(&enter)) ++errors;
+                registration.GetDlgItemText(NC_HEAD, warning);
+                const auto reverse = FrictionVelocityService{}.convert(
+                    network, {}, FrictionVelocityInput::Velocity, 1250);
+                if (!reverse.head_loss_in_wg_per_100ft ||
+                    std::abs(std::wcstod(warning.GetString(), nullptr) - *reverse.head_loss_in_wg_per_100ft) > 1e-8)
+                    ++errors;
+                NetworkSession::Current() = std::move(previous);
+                registration.LoadForm(NetworkSession::Current().form);
+                fwprintf(log, L"Multi-level sizing: terminal flow refresh, stale warning removal and Enter synchronization. Errors: %d\n", errors);
+            }
+
             ResizeProbe sizingProbe;HWND measuredCombo=registration.GetDlgItem(NC_MIN)->m_hWnd;
             SetWindowSubclass(measuredCombo,ProbeScrollResize,1,reinterpret_cast<DWORD_PTR>(&sizingProbe));
             for(int i=0;i<12;++i){registration.SendMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(-WHEEL_DELTA)),0);registration.SendMessage(WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(WHEEL_DELTA)),0);}
