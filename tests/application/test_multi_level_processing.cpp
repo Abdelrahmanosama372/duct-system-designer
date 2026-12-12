@@ -24,4 +24,14 @@ TEST(MultiLevelProcessingTest, DiscoversEachLevelAndPreservesIdsAndUserMetadataO
     EXPECT_EQ(refreshed.air_terminal_blocks_infos[0].id, "AT-001");
     EXPECT_EQ(refreshed.network_ids_tree.parents.at("DUCT-002"), "DUCT-003");
 }
+TEST(MultiLevelProcessingTest, DoesNotClipConnectedPathsAtTheLevelBoundary) {
+    auto n=draft({path("A",{{0,0},{1000,0}}),path("B",{{3000,0},{1000,0}})});
+    n.multi_level=MultiLevelDefinition{};
+    const std::vector<LevelBoundary> levels{
+        {{"LVL-0",L"Ground",0,"A0"},{{{-500,-500},{1500,-500},{1500,500},{-500,500}}}}};
+    const auto prepared=DsdApplication{}.prepare_network(n,{},levels);
+    EXPECT_EQ(prepared.lines.size(),2);
+    ASSERT_EQ(prepared.segmented_lines_infos.size(),1);
+    EXPECT_DOUBLE_EQ(prepared.segmented_lines_infos[0].raw_line.length(),3000);
+}
 } // namespace dsd::application::test

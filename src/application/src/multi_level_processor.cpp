@@ -37,6 +37,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
     for (const auto &riser : definition.risers)
         for (const auto &connection : riser.connections)
             add_level(connection.level_id);
+    std::map<std::string,std::string> source_levels;
     for (auto &level : definition.levels) {
         const auto found = std::find_if(boundaries.begin(), boundaries.end(), [&](const auto &b) {
             return b.level.id == level.level_id;
@@ -56,8 +57,7 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
             throw std::invalid_argument("Terminal and damper block names must differ");
         std::vector<SourcePath> paths, seeds;
         for (const auto &path : candidates) {
-            if (path.vertices.empty() || !contains_xy(*found, path.vertices.front(), tolerance))
-                continue;
+            if (path.vertices.empty())continue;
             bool indicator = false;
             for (const auto &riser : definition.risers)
                 for (const auto &connection : riser.connections)
@@ -95,14 +95,16 @@ MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::vector<geometr
         std::set<std::string> included;
         for (const auto &seed : seeds)
             for (const auto &line : NetworkDiscovery{}.discover(seed, paths, draft.options))
-                if (included.insert(line.source_id).second)
+                if (included.insert(line.source_id).second) {
+                    const auto [owner,inserted]=source_levels.emplace(line.source_id,level.level_id);
+                    if (!inserted && owner->second!=level.level_id)
+                        throw std::invalid_argument("One source path is connected to different floor networks");
                     local.lines.push_back(line);
+                }
         if (local.lines.empty())
             continue;
-        std::vector<geometry::Block> local_blocks;
-        for (const auto &block : blocks)
-            if (contains_xy(*found, block.insertion, tolerance))
-                local_blocks.push_back(block);
+        // A boundary identifies a floor's seeds, without clipping their connected network.
+        const auto& local_blocks=blocks;
         local.air_terminal_blocks_infos = previous.air_terminal_blocks_infos;
         local.air_terminal_blocks_infos.insert(local.air_terminal_blocks_infos.end(),
                                                draft.air_terminal_blocks_infos.begin(),
