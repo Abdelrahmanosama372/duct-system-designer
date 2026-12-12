@@ -48,9 +48,14 @@ std::optional<PropertiesSession::Snapshot> PropertiesSession::Read() {
             if (i == 0)
                 first_values = std::move(values);
         }
+        bool derived_elevation=false;
+        if (selected->type==dsd::application::NetworkItemType::Segment && network->multi_level)
+            for (const auto& riser:network->multi_level->risers)
+                for (const auto& span:riser.spans)
+                    derived_elevation|=std::find(selected->item_ids.begin(),selected->item_ids.end(),span.id)!=selected->item_ids.end();
         return Snapshot{*selected, network->name, std::move(first_values),
             selected->type==dsd::application::NetworkItemType::Segment &&
-            network->flow_source==dsd::application::NetworkFlowSource::AirTerminals};
+            network->flow_source==dsd::application::NetworkFlowSource::AirTerminals,derived_elevation};
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -63,8 +68,11 @@ void PropertiesSession::Apply(const Selection& expected,
         selected->network_id != target.network_id || selected->item_ids != target.item_ids ||
         selected->type != target.type || session.network->id != target.network_id)
         throw std::invalid_argument("The selection changed. Select a current visualization again");
-    dsd::application::update_network_items_metadata(*session.network, target.type, target.item_ids,
-                                                    changes);
+    auto inputs=changes;
+    if (const auto snapshot=Read();snapshot && snapshot->derived_elevation) {
+        inputs.erase("elevation");inputs.erase("elevation_reference");
+    }
+    dsd::application::update_network_items_metadata(*session.network, target.type, target.item_ids, inputs);
     NetworkSession::InvalidateAnalysis();
     Clear();
     NetworkActions::FinishPropertyApply();

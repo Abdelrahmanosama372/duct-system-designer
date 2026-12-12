@@ -185,12 +185,17 @@ void SegmentPropertiesPage::LoadSelection() {
     SetDlgItemText(PC_FLOW_LABEL,active && snapshot->calculated_flow?L"Flow (CFM) · Calculated":L"Flow (CFM)");
     set_combo(*this, PC_WIDTH, active ? wide(snapshot->metadata.at("width")) : CString());
     set_combo(*this, PC_HEIGHT, active ? wide(snapshot->metadata.at("height")) : CString());
-    SetDlgItemText(PC_ELEVATION, active ? metadata_text(snapshot->metadata,"elevation",L"0") : CString());
+    SetDlgItemText(PC_ELEVATION, active ? (snapshot->derived_elevation?CString(L"From connected levels"):metadata_text(snapshot->metadata,"elevation",L"0")) : CString());
     const auto reference=active?metadata_text(snapshot->metadata,"elevation_reference",
         snapshot->metadata.contains("elevation")?L"COD":L"BOD"):CString();
     static_cast<CComboBox*>(GetDlgItem(PC_REFERENCE))->SetCurSel(reference==L"COD"?1:0);
     for (UINT id : {PC_FLOW, PC_WIDTH, PC_HEIGHT, PC_ELEVATION, PC_REFERENCE, PC_APPLY})
         GetDlgItem(id)->EnableWindow(active);
+    if (active && snapshot->derived_elevation) {
+        GetDlgItem(PC_ELEVATION)->EnableWindow(FALSE);
+        GetDlgItem(PC_REFERENCE)->EnableWindow(FALSE);
+        SetDlgItemText(PC_ELEVATION_ERROR,L"");
+    }
     if (!active) {
         SetDlgItemText(PC_ELEVATION_ERROR, L"");
         GetDlgItem(PC_ELEVATION_ERROR)->ShowWindow(SW_HIDE);
@@ -208,7 +213,8 @@ BOOL SegmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
     if (LOWORD(wp) == PC_APPLY && HIWORD(wp) == BN_CLICKED) {
         if (!m_selection)
             return TRUE;
-        if(!validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR,true)) {
+        const auto selected=PropertiesSession::Read();
+        if(!(selected && selected->derived_elevation) && !validate_elevation(*this,PC_ELEVATION,PC_ELEVATION_ERROR,true)) {
             Relayout();
             GetDlgItem(PC_ELEVATION)->SetFocus();EnsureVisible(GetDlgItem(PC_ELEVATION));return TRUE;
         }

@@ -148,6 +148,8 @@ class NetworkRegistrationPage : public ScrollPage
     void Status(LPCTSTR value) { SetDlgItemText(NC_STATUS,value); }
     void UpdateSelectionState()
     {
+        m_multiUi.Synchronize();
+        ShowRegistrationControls();
         const auto& session=NetworkSession::Current();
         const auto* network=session.network.get();
         const bool root=network && network->root.has_value();
@@ -166,15 +168,12 @@ class NetworkRegistrationPage : public ScrollPage
         action->SetRole(passed?UiStyle::ButtonRole::Generation:UiStyle::ButtonRole::Primary);
         action->SetLoading(view.Running());
         if(passed)action->EnableWindow(NetworkSession::CanRegister());
-        if(m_multiUi.Multi())for(UINT id:{NC_ANALYZE,NC_REFRESH})GetDlgItem(id)->EnableWindow(FALSE);
-        m_analysisResults.ShowWindow(view.Visible() && !m_multiUi.Multi()?SW_SHOW:SW_HIDE);
+        m_analysisResults.ShowWindow(view.Visible()?SW_SHOW:SW_HIDE);
         m_analysisResults.Refresh();
         UpdateTerminalSummary();
         Relayout();
         for(UINT id:{ML_SINGLE,ML_MULTI})if(auto* control=GetDlgItem(id))control->EnableWindow(!session.busy);
-        SetDlgItemText(NC_NOTICE,m_multiUi.Multi()?
-            L"Multi-Level is a UI prototype. Riser and level data are mock; analysis, registration and drawing updates are unavailable.":
-            L"Analyze the network after edits, then register when analysis passes.");
+        SetDlgItemText(NC_NOTICE,L"Analyze the network after edits, then register when analysis passes.");
         m_name->SetReadOnly(session.editing_network_id.has_value());
     }
     std::string TerminalFlowKey() const
@@ -379,7 +378,7 @@ protected:
         Place(NC_REFRESH,margin,visualization+210,full,36);
         const int actionTop=visualization+270;
         Place(NC_ANALYZE,margin,actionTop,full,36);
-        const bool results=NetworkSession::Current().analysisUi.Visible() && !multi;
+        const bool results=NetworkSession::Current().analysisUi.Visible();
         const int resultsTop=actionTop+36+12;
         const int resultsHeight=results?m_analysisResults.Height(full):0;
         if(results)Place(m_analysisResults,margin,resultsTop,full,resultsHeight);
@@ -533,15 +532,6 @@ protected:
             SynchronizeSizing(id==NC_VELOCITY);
         if((code==CBN_SELCHANGE || code==CBN_EDITCHANGE) &&
            (id==NC_MIN || id==NC_MAX || id==NC_INCREMENT))SynchronizeSizing();
-        if(m_multiUi.Multi() && id!=NC_NEW) {
-            if(code==BN_CLICKED && id==NC_ROOT) {
-                NetworkActions::Request(NetworkActions::Action::PickRoot,m_hWnd);
-                UpdateSelectionState();Status(NetworkSession::Current().message);
-            } else if(code==BN_CLICKED && (id==NC_ANALYZE || id==NC_REFRESH))
-                Status(L"Multi-Level is a UI prototype. Switch to Single-Level for analysis and registration.");
-            // Shared form controls retain edits, but prototype edits never reach the domain or DWG.
-            return TRUE;
-        }
         if (code==BN_CLICKED)
         {
             if (id==NC_NEW) { NewDraft(); return TRUE; }

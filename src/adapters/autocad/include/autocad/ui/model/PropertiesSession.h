@@ -14,6 +14,7 @@ struct Snapshot {
     std::wstring network_name;
     dsd::application::Metadata metadata;
     bool calculated_flow=false;
+    bool derived_elevation=false;
 };
 void Attach(HWND window);
 void Detach(HWND window);
