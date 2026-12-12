@@ -69,4 +69,14 @@ TEST(MultiLevelFlowsTest, ConnectionSummariesIncludeLocalDemandAndAllDownstreamL
     EXPECT_EQ(fan.at("C-001"),800);
     EXPECT_EQ(fan.at("C-002"),500);
 }
+TEST(MultiLevelTopologyTest, RejectsIncompleteRootsUnknownSpanReferencesAndUnassignedEquipment) {
+    auto n=two_level_network();n.root->vertices.clear();
+    EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
+    n=two_level_network();n.multi_level->risers[0].spans[0].upper_connection_id="missing";
+    EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
+    n=two_level_network();std::erase(n.multi_level->levels[1].item_ids,"AT-001");
+    EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
+    n=two_level_network();n.air_terminal_blocks_infos.push_back(n.air_terminal_blocks_infos[0]);
+    EXPECT_THROW(TopologyAnalyzer{}.analyze(n),std::invalid_argument);
+}
 } // namespace dsd::application::test

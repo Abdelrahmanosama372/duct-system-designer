@@ -8,7 +8,7 @@
 namespace dsd::application {
 NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
                                                     TopologyLoopPolicy policy) const {
-    if (!network.multi_level || !network.root)
+    if (!network.multi_level || !network.root || network.root->vertices.size()<2)
         throw std::invalid_argument("Multi-level root is missing");
     detail::validate(network.options);
     const auto tolerance = network.options.connection_tolerance_mm;
@@ -86,6 +86,12 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
                 throw std::invalid_argument("Duplicate riser connection ID");
         }
         for (const auto &span : riser.spans) {
+            const auto belongs=[&](const std::string& id) {
+                return std::any_of(riser.connections.begin(),riser.connections.end(),
+                    [&](const auto& connection){return connection.id==id;});
+            };
+            if (span.id.empty() || !belongs(span.upper_connection_id) || !belongs(span.lower_connection_id))
+                throw std::invalid_argument("A span must reference two connections of its own riser");
             const auto &upper = attachments.at(span.upper_connection_id);
             const auto &lower = attachments.at(span.lower_connection_id);
             const double from = levels.at(upper.connection->level_id)->floor_elevation_mm;
@@ -118,6 +124,14 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
         incident[edges[i].a].push_back(i);
         incident[edges[i].b].push_back(i);
     }
+    std::set<std::string> equipment_ids;
+    const auto validate_equipment=[&](const auto& blocks) {
+        for (const auto& block:blocks)
+            if (block.id.empty() || by_id.contains(block.id) || !membership.contains(block.id) || !equipment_ids.insert(block.id).second)
+                throw std::invalid_argument("Equipment requires unique IDs and level membership");
+    };
+    validate_equipment(network.air_terminal_blocks_infos);
+    validate_equipment(network.damper_blocks_infos);
     std::optional<std::size_t> inlet;
     for (const auto &segment : network.segmented_lines_infos) {
         if (std::none_of(segment.sources.begin(), segment.sources.end(),
