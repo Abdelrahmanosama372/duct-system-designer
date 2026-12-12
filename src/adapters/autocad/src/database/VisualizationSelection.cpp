@@ -18,6 +18,10 @@ constexpr UINT selectionChanged = WM_APP + 86;
 constexpr UINT propertyApplyCompleted = WM_APP + 87;
 constexpr UINT selectLevelRequested = WM_APP + 88;
 struct LevelSelectionTarget { std::string network_id, visualization_id; };
+void PrintSelectionError(const std::exception& error) {
+    const CString message(error.what());
+    acutPrintf(L"\n%ls", message.GetString());
+}
 struct ImpliedSelection {
     ads_name entities;
     bool acquired = false;
@@ -96,10 +100,11 @@ class SelectionWindow final : public CWnd {
             session.busy=true;
             auto* view=acedGetAcadDwgView();
             if (view && ::IsWindow(view->GetSafeHwnd()))view->SetFocus();
-            if (acedSSSetFirst(nullptr,replacement.entities)!=RTNORM)
+            // The first argument is the pickfirst set; the second is unused.
+            if (acedSSSetFirst(replacement.entities,nullptr)!=RTNORM)
                 throw std::runtime_error("Could not select the level visualizations");
         } catch (const std::exception& error) {
-            acutPrintf(L"\n%hs",error.what());
+            PrintSelectionError(error);
         } catch (CException* error) {
             error->Delete();acutPrintf(L"\nCould not select the level visualizations.");
         }
@@ -146,7 +151,7 @@ class SelectionWindow final : public CWnd {
         } catch (CException* error) {
             error->Delete();
         } catch (const std::exception& error) {
-            acutPrintf(L"\n%hs", error.what());
+            PrintSelectionError(error);
         }
         session.busy = false;
         return 0;
@@ -324,7 +329,7 @@ class VisualizationContextMenu final : public AcEdUIContext {
                                L"and try again.");
             }
         } catch (const std::exception &error) {
-            acutPrintf(L"\n%hs", error.what());
+            PrintSelectionError(error);
         } catch (CException *error) {
             error->Delete();
         }
