@@ -20,12 +20,16 @@ PressureLossReport2Generator::generate(const NetworkModel &model,
                                route.pressure_loss_pa,
                                {}};
         std::string section;
-        for (const auto index : route.node_indices) {
+        for (std::size_t position = 0; position < route.node_indices.size(); ++position) {
+            const auto index = route.node_indices[position];
             const auto &loss = calculation.tree.nodes().at(index).loss;
             const auto &c = calculation.tree.component(loss.component_id);
             const auto &rectangle =
                 dynamic_cast<const ductsystem::RectangularSheetMetalComponent &>(c);
-            if (auto id = detail::source_id(model, c.id); !id.empty())
+            // A takeoff's straight loss stays on the common path even when the
+            // fitting is owned by a floor branch in a multi-level model.
+            if (auto id = detail::source_id(model, c.id);
+                !id.empty() && loss.flow_path != pressureloss::FlowPath::Straight)
                 section = std::move(id);
             double width = detail::dimension(rectangle.width),
                    height = detail::dimension(rectangle.height), length = 0, friction = 0;
@@ -36,6 +40,24 @@ PressureLossReport2Generator::generate(const NetworkModel &model,
                            dynamic_cast<const ductsystem::RectangularReducer *>(&c)) {
                 width = detail::dimension(reducer->outlet_width);
                 height = detail::dimension(reducer->outlet_height);
+            }
+            if (loss.flow_path == pressureloss::FlowPath::Straight) {
+                // The coefficient and velocity refer to the continuing duct,
+                // whose section can differ from the takeoff branch.
+                const ductsystem::RectangularDuct *continuation = nullptr;
+                for (auto next = position + 1; next < route.node_indices.size(); ++next) {
+                    const auto id =
+                        calculation.tree.nodes().at(route.node_indices[next]).loss.component_id;
+                    continuation = dynamic_cast<const ductsystem::RectangularDuct *>(
+                        &calculation.tree.component(id));
+                    if (continuation)
+                        break;
+                }
+                if (!continuation)
+                    throw std::invalid_argument(
+                        "Straight takeoff loss has no continuing report duct");
+                width = detail::dimension(continuation->width);
+                height = detail::dimension(continuation->height);
             }
             auto element = detail::name(c);
             if (loss.flow_path == pressureloss::FlowPath::Branch)
