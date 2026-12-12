@@ -28,7 +28,7 @@ namespace ReportSession
     inline bool Eligible(int id) {
         const auto& records=DuctUi::Application().registered_networks();
         const auto found=records.find(dsd::application::network_item_id("NET",id));
-        return found!=records.end() && !found->second.network.multi_level;
+        return found!=records.end();
     }
     inline int SelectedSystemCount() {
         return static_cast<int>(std::count_if(NetworkSession::Drafts().begin(),NetworkSession::Drafts().end(),

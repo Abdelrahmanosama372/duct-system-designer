@@ -1,4 +1,5 @@
 #include "../application/network_test_helpers.hpp"
+#include "../application/multi_level_test_helpers.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -376,6 +377,148 @@ TEST_F(ExcelReports, ManualNetworkWithoutTerminalsExportsAllFourSheetsWithoutGri
     EXPECT_NE(
         std::string(cell(pressure2, "A21").child("is").child("t").text().get()).find("DUCT-002"),
         std::string::npos);
+}
+
+DuctNetwork register_multi_level(DsdApplication &app, DuctNetwork value) {
+    value.id = network_item_id("NET", app.registered_networks().size() + 1);
+    value.name += L" " + std::wstring(value.id.begin(), value.id.end());
+    ProjectInformation project;
+    for (const auto &level : value.multi_level->levels)
+        project.building_levels.push_back(
+            {level.level_id, std::wstring(level.level_id.begin(), level.level_id.end()),
+             level.floor_elevation_mm, "A0"});
+    app.register_project_information(project);
+    app.register_network(value);
+    return value;
+}
+TEST_F(ExcelReports, MultiLevelWorkbookContainsAllPhysicalComponentsAndEveryTerminalRoute) {
+    const auto value = register_multi_level(app, three_level_network());
+    const auto &snapshot = *app.registered_network_record(value.id).model;
+    auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
+                              ReportType::PressureLoss1, ReportType::PressureLoss2});
+    selection.network_ids = {value.id};
+    const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    ASSERT_EQ(result.files.size(), 1);
+    EXPECT_EQ(result.files[0].extension(), ".xlsm");
+    OpenXLSX::XLZipArchive output;
+    output.open(result.files[0].string());
+    const ReportHeader info{{}, value.id, value.name, value.system_type, "2026-12-12"};
+    pugi::xml_document ducts, fittings, pressure1, pressure2;
+    load(ducts, output.getEntry(sheet_path(output, value.id + " Ducts 1")));
+    load(fittings, output.getEntry(sheet_path(output, value.id + " Fittings 1")));
+    load(pressure1, output.getEntry(sheet_path(output, value.id + " Pressure 1")));
+    load(pressure2, output.getEntry(sheet_path(output, value.id + " Pressure 2")));
+    const auto duct_data = DuctWeightReportGenerator{}.generate(snapshot, info);
+    for (std::size_t i = 0; i < duct_data.rows.size(); ++i) {
+        const auto address = "D" + std::to_string(21 + i);
+        EXPECT_DOUBLE_EQ(cell(ducts, address.c_str()).child("v").text().as_double(),
+                         duct_data.rows[i].length_m);
+    }
+    const auto fitting_data = DuctFittingWeightReportGenerator{}.generate(snapshot, info);
+    for (std::size_t i = 0; i < fitting_data.rows.size(); ++i) {
+        const auto address = "D" + std::to_string(21 + i);
+        EXPECT_NEAR(cell(fittings, address.c_str()).child("v").text().as_double(),
+                    fitting_data.rows[i].area_m2, 1e-12);
+    }
+    EXPECT_DOUBLE_EQ(cell(pressure1, "C15").child("v").text().as_double(), 800);
+    EXPECT_EQ(cell(pressure1, "F48").child("v").text().as_int(), 1);
+    dsd::pressureloss::PressureLossTablesManager tables{source / "data/pressure_loss/config.yaml"};
+    const auto loss = app.calculate_network_pressure_loss(value.id, tables);
+    const auto data = PressureLossReport2Generator{}.generate(snapshot, loss, info);
+    ASSERT_EQ(data.routes.size(), 2);
+    std::size_t routes = 0;
+    for (auto row : pressure2.document_element().child("sheetData").children("row")) {
+        const auto number = std::string(row.attribute("r").value());
+        if (std::string(
+                cell(pressure2, ("B" + number).c_str()).child("is").child("t").text().get()) !=
+            "Route total")
+            continue;
+        ASSERT_LT(routes, data.routes.size());
+        EXPECT_NEAR(cell(pressure2, ("J" + number).c_str()).child("v").text().as_double(),
+                    data.routes[routes++].total_loss_pa, 1e-10);
+    }
+    EXPECT_EQ(routes, data.routes.size());
+    EXPECT_FALSE(
+        app.registered_network_record(value.id).generation); // Reports need no drawing entities.
+    EXPECT_TRUE(output.hasEntry("xl/vbaProject.bin"));
+}
+TEST_F(ExcelReports, MixedSingleAndMultiLevelSelectionSupportsCombinedAndSeparateWorkbooks) {
+    const auto value = register_multi_level(app, two_riser_network());
+    auto selection = request({ReportType::DuctWeight});
+    selection.network_ids.push_back(value.id);
+    const auto combined =
+        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    ASSERT_EQ(combined.files.size(), 1);
+    OpenXLSX::XLZipArchive output;
+    output.open(combined.files[0].string());
+    EXPECT_NO_THROW(sheet_path(output, "NET-001 Ducts 1"));
+    EXPECT_NO_THROW(sheet_path(output, value.id + " Ducts 1"));
+    selection.separate_workbooks = true;
+    const auto separate =
+        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    ASSERT_EQ(separate.files.size(), 2);
+    EXPECT_EQ(separate.files[1].filename(), value.id + "_Reports.xlsm");
+}
+TEST_F(ExcelReports, MultiLevelReturnAndExhaustOmitOnlyTheSupplyPressureReport) {
+    for (auto type : {NetworkSystemType::Return, NetworkSystemType::Exhaust}) {
+        auto network = two_level_network();
+        network.system_type = type;
+        const auto value = register_multi_level(app, network);
+        auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
+                                  ReportType::PressureLoss1, ReportType::PressureLoss2});
+        selection.network_ids = {value.id};
+        selection.separate_workbooks = true;
+        const auto result =
+            dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+        ASSERT_EQ(result.files.size(), 1);
+        EXPECT_EQ(result.notes.size(), 1);
+        OpenXLSX::XLZipArchive output;
+        output.open(result.files[0].string());
+        EXPECT_NO_THROW(sheet_path(output, value.id + " Ducts 1"));
+        EXPECT_NO_THROW(sheet_path(output, value.id + " Fittings 1"));
+        EXPECT_THROW(sheet_path(output, value.id + " Pressure 2"), std::runtime_error);
+        pugi::xml_document pressure;
+        load(pressure, output.getEntry(sheet_path(output, value.id + " Pressure 1")));
+        EXPECT_EQ(cell(pressure, "F48").child("v").text().as_int(), 0);
+        EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 1);
+    }
+}
+TEST_F(ExcelReports, MultiLevelManualDimensionOnlyNetworksExportZeroLossesWithoutGrilles) {
+    auto network = two_level_network();
+    network.air_terminal_blocks_infos.clear();
+    for (auto &level : network.multi_level->levels)
+        std::erase(level.item_ids, "AT-001");
+    for (auto &segment : network.segmented_lines_infos)
+        segment.metadata["flow"] = "0";
+    for (auto &riser : network.multi_level->risers)
+        for (auto &span : riser.spans)
+            span.inputs["flow"] = "0";
+    const auto value = register_multi_level(app, network);
+    auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
+                              ReportType::PressureLoss1, ReportType::PressureLoss2});
+    selection.network_ids = {value.id};
+    const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    ASSERT_EQ(result.files.size(), 1);
+    OpenXLSX::XLZipArchive output;
+    output.open(result.files[0].string());
+    pugi::xml_document pressure;
+    load(pressure, output.getEntry(sheet_path(output, value.id + " Pressure 1")));
+    EXPECT_EQ(cell(pressure, "F48").child("v").text().as_int(), 0);
+    EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 0);
+    load(pressure, output.getEntry(sheet_path(output, value.id + " Pressure 2")));
+    EXPECT_NE(
+        std::string(cell(pressure, "A21").child("is").child("t").text().get()).find("DUCT-002"),
+        std::string::npos);
+}
+
+TEST_F(ExcelReports, InconsistentMultiLevelNetworkDoesNotPublishPartOfAMixedBatch) {
+    const auto value = register_multi_level(app, two_level_network());
+    app.update_source_consistency(value.id, {"missing-riser-indicator"});
+    auto selection = request({ReportType::DuctWeight, ReportType::PressureLoss2});
+    selection.network_ids.push_back(value.id);
+    EXPECT_THROW(dsd::reports::ReportManager{source / "data"}.export_reports(app, selection),
+                 std::invalid_argument);
+    EXPECT_TRUE(std::filesystem::is_empty(directory));
 }
 
 } // namespace

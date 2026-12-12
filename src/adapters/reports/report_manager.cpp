@@ -35,8 +35,6 @@ ReportExportResult ReportManager::export_reports(const application::DsdApplicati
         if (!seen.insert(id).second)
             throw std::invalid_argument("Duplicate requested network");
         const auto &record = application.registered_network_record(id);
-        if (record.network.multi_level)
-            throw std::invalid_argument("Multi-level reports are not available in this version");
         if (!record.consistent() || !record.model)
             throw std::invalid_argument(id + ": register a consistent network before reporting");
         ReportHeader header{

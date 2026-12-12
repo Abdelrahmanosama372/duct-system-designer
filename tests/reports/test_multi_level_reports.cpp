@@ -159,5 +159,30 @@ TEST(MultiLevelReports, StraightTakeoffLossUsesTheContinuingShaftDimensionsAndCo
             }
     EXPECT_TRUE(found);
 }
+TEST(MultiLevelReports, FanFloorTerminalsAndIndependentRisersKeepDistinctPressureLossRoutes) {
+    for (const auto &network : {network_with_fan_floor_terminal(), two_riser_network()}) {
+        DsdApplication app;
+        save_levels(app, network);
+        app.register_network(network);
+        pressureloss::PressureLossTablesManager tables{
+            std::filesystem::path{DSD_REPORT_SOURCE_DIR} / "data/pressure_loss/config.yaml"};
+        const auto loss = app.calculate_network_pressure_loss(network.id, tables);
+        const auto &model = *app.registered_network_record(network.id).model;
+        const auto report =
+            PressureLossReport2Generator{}.generate(model, loss, report_header(network));
+        ASSERT_EQ(report.routes.size(), 2);
+        EXPECT_TRUE(report.routes.front().maximum_loss);
+        for (const auto &route : report.routes) {
+            bool first_riser = false, second_riser = false;
+            for (const auto &row : route.rows) {
+                first_riser |= row.section_id == "DUCT-003";
+                second_riser |= row.section_id == "DUCT-007";
+            }
+            EXPECT_EQ(first_riser, route.terminal_id == "AT-001");
+            EXPECT_EQ(second_riser,
+                      network.multi_level->risers.size() == 2 && route.terminal_id == "AT-002");
+        }
+    }
+}
 } // namespace
 } // namespace dsd::application::test
