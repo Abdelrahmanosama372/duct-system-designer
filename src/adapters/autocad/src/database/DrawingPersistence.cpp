@@ -103,6 +103,11 @@ NetworkDraft form(const NetworkRecord &record) {
     out.status = !r.consistent() ? L"Inconsistent" : r.generation ? L"Generated" : L"Registered";
     return out;
 }
+const std::vector<BuildingLevel>& project_levels() {
+    const auto& project = DuctUi::Application().project_information();
+    static const std::vector<BuildingLevel> empty;
+    return project ? project->building_levels : empty;
+}
 void classify(AcDbDatabase &db, NetworkRecord &record) {
     const auto space = resolve(db, record.space_handle);
     const auto plan = recovery.plan(
@@ -112,7 +117,7 @@ void classify(AcDbDatabase &db, NetworkRecord &record) {
         },
         [&](const auto &definition) {
             return !space.isNull() && entities.OutputExists(db, space, definition);
-        });
+        }, project_levels());
     record.registered.missing_source_handles = plan.missing_sources;
     if (space.isNull())
         record.registered.missing_source_handles.push_back("space:" + record.space_handle);
@@ -120,14 +125,6 @@ void classify(AcDbDatabase &db, NetworkRecord &record) {
 void publish(AcDbDatabase &db, DrawingState &state, bool reload_project) {
     std::vector<RegisteredNetwork> registered;
     std::vector<NetworkDraft> forms;
-    // Session-only networks survive document activation and persistent-source refresh.
-    for (const auto& [id,record]:DuctUi::Application().registered_networks()) {
-        if (!record.network.multi_level)continue;
-        registered.push_back(record);
-        const auto saved=std::find_if(NetworkSession::Drafts().begin(),NetworkSession::Drafts().end(),
-            [&](const auto& f){return network_item_id("NET",f.id)==id;});
-        if (saved!=NetworkSession::Drafts().end())forms.push_back(*saved);
-    }
     for (auto &[id, record] : state.records) {
         (void)id;
         Network::RebindPersistentNetwork(db, record);
@@ -155,7 +152,7 @@ void queue_recovery(AcApDocument *document, DrawingState &state) {
             [&](const auto &h, bool b) {
                 return entities.SourceExists(*document->database(), space, h, b);
             },
-            [&](const auto &d) { return entities.OutputExists(*document->database(), space, d); });
+            [&](const auto &d) { return entities.OutputExists(*document->database(), space, d); }, project_levels());
         if (!plan.missing_entities.empty() ||
             entities.SymbolsMissing(*document->database(), record)) {
             if (acDocManager->sendStringToExecute(document, L"_DSD_RECOVER_NETWORKS ", true, false,
@@ -221,7 +218,6 @@ void capture(AcDbDatabase &db, DrawingState &state) {
     }
     std::map<std::string, NetworkRecord> records;
     for (const auto &[id, registered] : DuctUi::Application().registered_networks()) {
-        if (registered.network.multi_level)continue; // In-memory only in this feature version.
         NetworkRecord record;
         if (auto old = state.records.find(id); old != state.records.end())
             record = old->second;
@@ -301,9 +297,6 @@ void commit_change(const std::function<void()> &change) {
     try {
         Transaction transaction(*document->database());
         change();
-        for (const auto& [id,record]:old_application.registered_networks())
-            if (record.network.multi_level && !DuctUi::Application().registered_networks().contains(id))
-                entities.EraseNetworkOutputs(*document->database(),id);
         capture(*document->database(), state);
         // Binding can fail too; keep it within the transaction so rollback remains possible.
         for (auto &[id, record] : state.records) {
@@ -313,9 +306,6 @@ void commit_change(const std::function<void()> &change) {
         for (const auto& [id, record] : old_state.records)
             if (!state.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
         transaction.commit();
-        for (const auto& [id,record]:old_application.registered_networks())
-            if (record.network.multi_level && !DuctUi::Application().registered_networks().contains(id))
-                Network::ForgetPersistentNetwork(record.network);
     } catch (...) {
         DuctUi::Application() = std::move(old_application);
         NetworkSession::Drafts() = std::move(old_forms);
@@ -413,12 +403,6 @@ void RequireConsistentSources(const std::string &id) {
     if (separator != std::string::npos)
         record.space_handle = record.registered.network.document_key.substr(separator + 1);
     classify(*doc->database(), record);
-    if (record.registered.network.multi_level) {
-        for (const auto& riser:record.registered.network.multi_level->risers)
-            for (const auto& connection:riser.connections)
-                if (resolve(*doc->database(),connection.source_handle).isNull())
-                    record.registered.missing_source_handles.push_back(connection.source_handle);
-    }
     const auto previous =
         DuctUi::Application().registered_network_record(id).missing_source_handles;
     DuctUi::Application().update_source_consistency(id, record.registered.missing_source_handles);
@@ -471,7 +455,7 @@ void RecoverCurrentDrawing() try {
                 [&](const auto &h, bool b) {
                     return entities.SourceExists(*doc->database(), space, h, b);
                 },
-                [&](const auto &d) { return entities.OutputExists(*doc->database(), space, d); });
+                [&](const auto &d) { return entities.OutputExists(*doc->database(), space, d); }, project_levels());
             if (plan.missing_entities.empty() && !entities.SymbolsMissing(*doc->database(), record))
                 continue;
             Transaction transaction(*doc->database());

@@ -119,7 +119,8 @@ void write_level_refs(AcDbDatabase& db,AcDbObjectId root,const DrawingHeader& he
         auto* raw=acutNewRb(1);if(!raw)throw std::bad_alloc{};raw->resval.rstring=nullptr;std::unique_ptr<resbuf,Release> chain(raw);
         check(acutNewString(key.c_str(),raw->resval.rstring),"Could not store level identifier");
         const auto boundary=resolve(db,level.boundary_handle);
-        if(!level.boundary_handle.empty() && boundary.isNull())throw std::runtime_error("Level area boundary is missing");
+        // Deleted sources remain represented by their saved handles; the network
+        // is retained as inconsistent instead of preventing all NOD writes.
         if(!boundary.isNull()) {
             auto* reference=acutNewRb(330);if(!reference)throw std::bad_alloc{};raw->rbnext=reference;
             check(acdbGetAdsName(reference->resval.rlname,boundary),"Could not reference level area boundary");

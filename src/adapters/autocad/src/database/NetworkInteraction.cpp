@@ -1146,6 +1146,14 @@ void Autocad::Network::RebindPersistentNetwork(
             restore_path(*network.root);
         for (auto &path : network.lines)
             restore_path(path);
+        if (network.multi_level)
+            for (auto& riser : network.multi_level->risers)
+                for (auto& connection : riser.connections) {
+                    SourcePath source;
+                    source.source_id = connection.source_handle;
+                    restore_path(source);
+                    connection.indicator_outline = connection_rectangle(source);
+                }
     }
     const auto restore_blocks = [&](auto &blocks) {
         for (auto &info : blocks) {
