@@ -66,22 +66,6 @@ void dimensions(CComboBox& box, LPCTSTR automatic) {
         box.AddString(value);
     }
 }
-void sizes(CComboBox& box) {
-    for (auto value : {L"none", L"150 x 150", L"200 x 200", L"250 x 250", L"300 x 300",
-                       L"400 x 400", L"600 x 600"})
-        box.AddString(value);
-}
-std::pair<std::string, std::string> neck(const CString& value) {
-    if (value == L"none")
-        return {"none", "none"};
-    const int separator = value.Find(L'x');
-    if (separator < 0)
-        throw std::invalid_argument("Neck size must be none or width x height in millimetres");
-    auto width = value.Left(separator), height = value.Mid(separator + 1);
-    width.Trim();
-    height.Trim();
-    return {narrow(width), narrow(height)};
-}
 constexpr const wchar_t* segmentElevationHint=L"Elevation above the building level.";
 constexpr const wchar_t* terminalElevationHint=L"Neck elevation above the building level.";
 constexpr const wchar_t* damperElevationHint=L"Center elevation above the building level.";
@@ -250,10 +234,17 @@ void EquipmentPropertiesPage::LayoutContent() {
     Place(EP_DATA_SECTION, margin, 378, full, 28);
     const UINT labels[] = {EP_FIRST_LABEL, EP_SECOND_LABEL, EP_THIRD_LABEL, EP_FOURTH_LABEL};
     const UINT fields[] = {EP_FIRST, EP_SECOND, EP_THIRD, EP_FOURTH};
-    for (int i = 0; i < (m_damper ? 4 : 3); ++i) {
+    for (int i = 0; i < (m_damper ? 4 : 2); ++i) {
         Place(labels[i], margin, 422 + i * 88, full, 24);
         Place(fields[i], margin, 454 + i * 88, full,
               ((m_damper && i < 2) || (!m_damper && i > 0)) ? 240 : 36);
+    }
+    if (!m_damper) {
+        const int column=(full-12)/2;
+        Place(EP_THIRD_LABEL,margin,598,column,24);
+        Place(EP_FOURTH_LABEL,margin+column+12,598,full-column-12,24);
+        Place(EP_THIRD,margin,630,column,36);
+        Place(EP_FOURTH,margin+column+12,630,full-column-12,36);
     }
     const int elevationY=m_damper?774:686;
     Place(EP_ELEVATION_LABEL,margin,elevationY,full,24);
@@ -302,10 +293,13 @@ int EquipmentPropertiesPage::OnCreate(LPCREATESTRUCT cs) {
     } else {
         Label(L"Flow (CFM):", EP_FIRST_LABEL);
         Control<CEdit>(L"", ES_AUTOHSCROLL, EP_FIRST).SetLimitText(16);
-        Label(L"Neck size (mm):", EP_SECOND_LABEL);
-        sizes(Control<CComboBox>(L"", CBS_DROPDOWN | WS_VSCROLL | CBS_AUTOHSCROLL, EP_SECOND));
-        Label(L"Face size (mm):", EP_THIRD_LABEL);
-        sizes(Control<CComboBox>(L"", CBS_DROPDOWN | WS_VSCROLL | CBS_AUTOHSCROLL, EP_THIRD));
+        Label(L"Terminal shape", EP_SECOND_LABEL);
+        auto& shape=Control<CComboBox>(L"", CBS_DROPDOWNLIST | WS_VSCROLL, EP_SECOND);
+        shape.AddString(L"Square");shape.SetCurSel(0);
+        Label(L"Neck width (mm)", EP_THIRD_LABEL);
+        Control<CEdit>(L"", ES_AUTOHSCROLL, EP_THIRD).SetLimitText(8);
+        Label(L"Neck height (mm)", EP_FOURTH_LABEL);
+        Control<CEdit>(L"", ES_READONLY | ES_AUTOHSCROLL, EP_FOURTH).SetLimitText(8);
     }
     Label(L"Elevation (mm)",EP_ELEVATION_LABEL);
     auto& elevation=static_cast<UiEdit&>(Control<CEdit>(L"",ES_AUTOHSCROLL,EP_ELEVATION));
@@ -340,21 +334,16 @@ void EquipmentPropertiesPage::LoadSelection() {
         SetDlgItemText(EP_FOURTH, active ? wide(snapshot->metadata.at("height")) : CString());
     } else {
         SetDlgItemText(EP_FIRST, active ? wide(snapshot->metadata.at("flow")) : CString());
-        CString neckValue;
-        if (active) {
-            const auto& values = snapshot->metadata;
-            neckValue = values.at("width") == "none" && values.at("height") == "none"
-                            ? CString(L"none")
-                            : wide(values.at("width") + " x " + values.at("height"));
-        }
-        set_combo(*this, EP_SECOND, neckValue);
-        set_combo(*this, EP_THIRD, active ? wide(snapshot->metadata.at("face_size")) : CString());
+        static_cast<CComboBox*>(GetDlgItem(EP_SECOND))->SetCurSel(0);
+        const CString neckWidth=active && snapshot->metadata.at("width")!="none"
+            ? wide(snapshot->metadata.at("width")) : CString();
+        SetDlgItemText(EP_THIRD,neckWidth);
+        SetDlgItemText(EP_FOURTH,neckWidth);
     }
     SetDlgItemText(EP_ELEVATION, active ? metadata_text(snapshot->metadata,"elevation") : CString());
     for (UINT id : {EP_FIRST, EP_SECOND, EP_THIRD, EP_ELEVATION, EP_APPLY})
         GetDlgItem(id)->EnableWindow(active);
-    if (m_damper)
-        GetDlgItem(EP_FOURTH)->EnableWindow(active);
+    GetDlgItem(EP_FOURTH)->EnableWindow(m_damper && active);
     if (!active) {
         SetDlgItemText(EP_ELEVATION_ERROR, L"");
         GetDlgItem(EP_ELEVATION_ERROR)->ShowWindow(SW_HIDE);
@@ -366,6 +355,10 @@ void EquipmentPropertiesPage::LoadSelection() {
 }
 BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
     if(m_loading)return ScrollPage::OnCommand(wp,lp);
+    if (!m_damper && LOWORD(wp)==EP_THIRD && HIWORD(wp)==EN_CHANGE) {
+        CString width;GetDlgItemText(EP_THIRD,width);
+        SetDlgItemText(EP_FOURTH,width);
+    }
     if(LOWORD(wp)==EP_ELEVATION && HIWORD(wp)==EN_CHANGE && GetDlgItem(EP_ELEVATION_ERROR)) {
         validate_elevation(*this,EP_ELEVATION,EP_ELEVATION_ERROR,!m_damper);Relayout();
     }
@@ -384,11 +377,20 @@ BOOL EquipmentPropertiesPage::OnCommand(WPARAM wp, LPARAM lp) {
                            {"width", narrow(text(*this, EP_THIRD))},
                            {"height", narrow(text(*this, EP_FOURTH))}};
             } else {
-                const auto [width, height] = neck(text(*this, EP_SECOND));
+                const CString widthText=text(*this,EP_THIRD);
+                wchar_t* end=nullptr;
+                const double width=std::wcstod(widthText.GetString(),&end);
+                if (end==widthText.GetString() || *end || !std::isfinite(width) ||
+                    width<=0 || std::floor(width)!=width)
+                    throw std::invalid_argument("Enter a neck width in positive whole millimetres");
+                // Square terminals use the existing metadata fields; the face adds
+                // the specified 150 mm allowance to each neck dimension.
+                CString faceSize;faceSize.Format(L"%.0f x %.0f",width+150.,width+150.);
+                const auto neckWidth=narrow(widthText);
                 changes = {{"flow", narrow(text(*this, EP_FIRST))},
-                           {"width", width},
-                           {"height", height},
-                           {"face_size", narrow(text(*this, EP_THIRD))}};
+                           {"width", neckWidth},
+                           {"height", neckWidth},
+                           {"face_size", narrow(faceSize)}};
             }
             changes["elevation"] = narrow(text(*this, EP_ELEVATION));
             PropertiesSession::Apply(*m_selection, changes);
