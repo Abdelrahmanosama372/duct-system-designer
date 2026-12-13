@@ -169,7 +169,7 @@ protected:
             Label(L"Reducer length (mm)",DG_REDUCER_LABEL);Edit(DG_REDUCER,L"300");
             Label(L"Takeoff length (mm)",DG_TAKEOFF_LABEL);Edit(DG_TAKEOFF,L"150");
             Label(L"Elbow inside-radius ratio",DG_ELBOW_LABEL);Combo(DG_ELBOW,{L"1",L"1.5",L"2"});
-            static_cast<CComboBox*>(GetDlgItem(DG_ELBOW))->SetCurSel(1);
+            static_cast<CComboBox*>(GetDlgItem(DG_ELBOW))->SetCurSel(0);
             Label(L"Duct geometry layer",DG_DUCT_LAYER_LABEL);CreateDrawingChoice(DG_DUCT_LAYER);
             Label(L"Duct centerline layer",DG_CENTERLINE_LAYER_LABEL);CreateDrawingChoice(DG_CENTERLINE_LAYER);
             UpdateCenterlineControls();

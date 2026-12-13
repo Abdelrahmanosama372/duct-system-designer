@@ -1130,7 +1130,7 @@ public:
                     geometry->GetDlgItemText(DG_STATUS,value);if(value.Find(L"positive value")<0)++errors;
                     geometry->SetDlgItemText(DG_REDUCER,L"350");geometry->SendDlgItemMessage(DG_GENERATE,BM_CLICK);Pump();
                     if(!geometryRequest || geometryRequest->remove || geometryRequest->reducer_length_mm!=350 ||
-                        geometryRequest->elbow_inside_radius_ratio!=1.5 || geometryRequest->network_id!="NET-002" ||
+                        geometryRequest->elbow_inside_radius_ratio!=1.0 || geometryRequest->network_id!="NET-002" ||
                         geometryRequest->representation!=NetworkActions::GeometryRepresentation::Outline)++errors;
                     const auto chooseRepresentation=[&](int index) {
                         representation->SetCurSel(index);

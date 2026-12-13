@@ -10,7 +10,7 @@ namespace dsd::application {
 struct GeometryOutputSettings {
     bool centerlines = false;
     std::wstring duct_layer, centerline_layer;
-    double takeoff_length_mm = 150, reducer_length_mm = 300, elbow_inside_radius_ratio = 1.5;
+    double takeoff_length_mm = 150, reducer_length_mm = 300, elbow_inside_radius_ratio = 1.0;
     void validate() const;
 };
 struct NetworkGenerationResult {

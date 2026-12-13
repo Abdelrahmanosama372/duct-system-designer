@@ -70,7 +70,7 @@ struct GeometryRequest {
     GeometryRepresentation representation = GeometryRepresentation::Outline;
     double reducer_length_mm = 300;
     double takeoff_length_mm = 150;
-    double elbow_inside_radius_ratio = 1.5;
+    double elbow_inside_radius_ratio = 1.0;
     std::wstring duct_layer = L"M-HVAC-DUCT", centerline_layer = L"M-HVAC-CENTERLINE";
     bool remove = false;
 };
