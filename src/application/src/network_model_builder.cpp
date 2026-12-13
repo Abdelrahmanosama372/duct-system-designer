@@ -159,12 +159,15 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     system_sizer_.insert_reducers(system);
     system_sizer_.size_fittings(system);
     std::map<int, geometry::Line> sources;
+    std::map<int, std::string> source_labels;
     for (const auto &info : result.topology.ducts) {
         sources.emplace(info.component_id, info.line);
+        source_labels.emplace(info.component_id, info.id);
         result.item_components[info.id].push_back(info.component_id);
     }
     geometry::PlacementContextManager flat_placement{system.dftree(),
-                                                     geometry::SourceGeometryRepository{sources}};
+                                                     geometry::SourceGeometryRepository{sources},
+                                                     {}, source_labels};
     geometry::RectangularGeometricRepresentationBuilder builder{fittings,
                                                                 system.config().system_type};
     ductsystem::GeometryConstructorVisitor flat_visitor{flat_placement, builder};
@@ -207,7 +210,7 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     const auto plan_contexts = elevation_plan.contexts;
     geometry::PlacementContextManager placement{
         system.dftree(), geometry::SourceGeometryRepository{std::move(sources)},
-        std::move(elevation_plan.contexts)};
+        std::move(elevation_plan.contexts), std::move(source_labels)};
     ductsystem::GeometryConstructorVisitor visitor{placement, builder};
     visitor.construct();
     result.plan_geometry = visitor.representations();

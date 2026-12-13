@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <string>
 
 namespace dsd::geometry {
@@ -32,8 +35,10 @@ double width_of(const ductsystem::RectangularSheetMetalComponent& c) {
 
 PlacementContextManager::PlacementContextManager(ductsystem::DuctFittingTree& tree,
                                                  SourceGeometryRepository source,
-                                                 std::map<int, PlacementContext> overrides)
-    : tree_(tree), source_(std::move(source)), overrides_(std::move(overrides)) {}
+                                                 std::map<int, PlacementContext> overrides,
+                                                 std::map<int, std::string> source_labels)
+    : tree_(tree), source_(std::move(source)), overrides_(std::move(overrides)),
+      source_labels_(std::move(source_labels)) {}
 void PlacementContextManager::set_fitting_layouts(const GeometryRepresentations& layouts) {
     layouts_ = layouts;
 }
@@ -152,8 +157,18 @@ PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMe
         }
     }
     if (!std::isfinite(end - start) || end - start <= PLACEMENT_EPS_MM) {
-        throw PlacementError("Fittings leave no positive length for duct " +
-                             std::to_string(node.component().id));
+        const auto label = source_labels_.find(node.component().id);
+        std::ostringstream message;
+        message.imbue(std::locale::classic());
+        message << (label != source_labels_.end() ? label->second
+                     : "Duct component " + std::to_string(node.component().id))
+                << ": fittings leave no positive straight duct length"
+                << std::fixed << std::setprecision(1)
+                << " (source length: " << direction.length
+                << " mm; inlet setback: " << start
+                << " mm; outlet setback: " << direction.length - end
+                << " mm; remaining: " << end - start << " mm)";
+        throw PlacementError(message.str());
     }
     return {Transform2D{along(line, start), std::atan2(direction.y, direction.x)},
             ViewType::Plan, 0, end - start};

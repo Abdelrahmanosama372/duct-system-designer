@@ -140,8 +140,16 @@ TEST_F(NetworkGenerationTest, RejectsReducerThatLeavesNoDownstreamLength) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {3700, 0}})});
     value.segmented_lines_infos[1].metadata["width"] = "300";
     restore_network_fixture(application, value);
-    EXPECT_THROW((void)application.prepare_network_generation(value.id, fittings),
-                 geometry::PlacementError);
+    try {
+        (void)application.prepare_network_generation(value.id, fittings);
+        FAIL() << "The downstream duct must reject overlapping fitting allowances";
+    } catch (const geometry::PlacementError& error) {
+        const std::string message=error.what();
+        EXPECT_EQ(message.find("DUCT-002:"),0u);
+        EXPECT_NE(message.find("source length: 700.0 mm"),std::string::npos);
+        EXPECT_NE(message.find("inlet setback: 900.0 mm"),std::string::npos);
+        EXPECT_NE(message.find("remaining: -200.0 mm"),std::string::npos);
+    }
 }
 TEST_F(NetworkGenerationTest, BuildsPlanElbowAndValidatesEqualDimensions) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {3000, 3000}})});
