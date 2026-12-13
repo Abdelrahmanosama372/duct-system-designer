@@ -136,7 +136,7 @@ TEST_F(NetworkGenerationTest, InsertsReducerAtFixedOffsetAndTrimsAdjacentDucts) 
     ASSERT_EQ(root->children().size(), 1);
     EXPECT_NE(dynamic_cast<const RectangularReducer *>(&root->children()[0]->component()), nullptr);
 }
-TEST_F(NetworkGenerationTest, ReducesOffsetInTenthsUsingTheBranchBeforeTheReducer) {
+TEST_F(NetworkGenerationTest, InlineReducerWithoutSideBranchUsesInletWidthForFallback) {
     for (int step=15; step>=10; --step) {
         SCOPED_TRACE(step);
         const double offset=400.0*step/10.0;
@@ -152,6 +152,48 @@ TEST_F(NetworkGenerationTest, ReducesOffsetInTenthsUsingTheBranchBeforeTheReduce
         expect_xy(skeleton.end,3300+offset,0);
         EXPECT_EQ(reducers[0]->length,300);
         EXPECT_NEAR(*components<RectangularDuct>(result)[1]->length,20,1e-9);
+    }
+}
+TEST_F(NetworkGenerationTest, ReducerOffsetUsesTheSideBranchWidthAndTriesEveryFactor) {
+    for (int step=15; step>=10; --step) {
+        SCOPED_TRACE(step);
+        const double offset=300.0*step/10.0;
+        const double length=offset+300+10;
+        auto value=network({path("main",{{0,0},{3000,0}}),
+                            path("continuation",{{3000,0},{3000+length,0}}),
+                            path("branch",{{3000,0},{3000,3000}})});
+        value.segmented_lines_infos[0].metadata["width"]="1050";
+        value.segmented_lines_infos[0].metadata["flow"]="8535";
+        value.segmented_lines_infos[1].metadata["width"]="1025";
+        value.segmented_lines_infos[1].metadata["flow"]="8035";
+        value.segmented_lines_infos[2].metadata["width"]="300";
+        value.segmented_lines_infos[2].metadata["flow"]="500";
+        const auto result=generate(value);
+        const auto reducers=components<RectangularReducer>(result);
+        ASSERT_EQ(reducers.size(),1);
+        const auto& skeleton=result.geometry.at(reducers[0]->id).layout_skeleton.front();
+        expect_xy(skeleton.start,3000+offset,0);
+        expect_xy(skeleton.end,3300+offset,0);
+        EXPECT_NEAR(*components<RectangularDuct>(result)[1]->length,10,1e-9);
+    }
+}
+TEST_F(NetworkGenerationTest, ReducerOffsetUsesTheLargerOfTwoSideBranches) {
+    for (bool swap : {false,true}) {
+        SCOPED_TRACE(swap);
+        auto value=network({path("main",{{0,0},{3000,0}}),
+                            path("continuation",{{3000,0},{7000,0}}),
+                            path("left",{{3000,0},{3000,3000}}),
+                            path("right",{{3000,0},{3000,-3000}})});
+        value.segmented_lines_infos[0].metadata["width"]="1050";
+        value.segmented_lines_infos[1].metadata["width"]="1025";
+        value.segmented_lines_infos[2].metadata["width"]=swap?"350":"250";
+        value.segmented_lines_infos[3].metadata["width"]=swap?"250":"350";
+        const auto result=generate(value);
+        const auto reducers=components<RectangularReducer>(result);
+        ASSERT_EQ(reducers.size(),1);
+        const auto& skeleton=result.geometry.at(reducers[0]->id).layout_skeleton.front();
+        expect_xy(skeleton.start,3525,0); // 1.5 * 350, not 1.5 * 1050.
+        expect_xy(skeleton.end,3825,0);
     }
 }
 TEST_F(NetworkGenerationTest, ReducerFallbackIncludesDownstreamElbowSetback) {

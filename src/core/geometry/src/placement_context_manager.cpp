@@ -92,9 +92,19 @@ PlacementContext PlacementContextManager::find_context(
     if (dynamic_cast<const ductsystem::RectangularElbow*>(&component)) {
         origin = along(line, direction.length);
     } else if (const auto* reducer = dynamic_cast<const ductsystem::RectangularReducer*>(&component)) {
-        // Use the branch immediately before this reducer, not a more distant main duct.
-        const auto& branch = dynamic_cast<const ductsystem::RectangularDuct&>(parent->component());
-        const double branch_width = width_of(branch);
+        // At a takeoff junction, base the clearance on the side branch, not
+        // the main duct feeding the reducer. Takeoff width is sized from its branch.
+        double branch_width = 0;
+        for (const auto& sibling : parent->children()) {
+            const auto* takeoff = dynamic_cast<const ductsystem::RectangularShoeTakeoff*>(
+                &sibling->component());
+            if (takeoff && takeoff->orientation == ductsystem::TakeoffOrientation::Horizontal &&
+                takeoff->branch_duct_id)
+                branch_width = std::max(branch_width, width_of(*takeoff));
+        }
+        // A reducer between inline ducts has no side branch; preserve its inlet-width rule.
+        if (branch_width == 0)
+            branch_width = width_of(dynamic_cast<const ductsystem::RectangularDuct&>(parent->component()));
         double factor = 1.5;
         if (layouts_.contains(component.id)) {
             if (node.children().size() != 1 ||

@@ -56,13 +56,13 @@ TEST_P(GeometryPipelineTest, FitsAllDuctsToPlacedFittingSkeletonsAndUpdatesFinal
     visitor.construct();
 
     const std::map<int, std::vector<Line>> expected{
-        {0, {Line{{0, 0}, {3600, 0}}}},
-        {1, {Line{{3900, 0}, {6000, 0}}}},
+        {0, {Line{{0, 0}, {3300, 0}}}},
+        {1, {Line{{3600, 0}, {6000, 0}}}},
         {2, {Line{{3000, 350}, {3000, 2600}}}},
         {3, {Line{{3400, 3000}, {5000, 3000}}}},
         {4, {Line{{3000, 200}, {3000, 350}}}},
         {5, {Line{{3000, 2600}, {3000, 3000}}, Line{{3000, 3000}, {3400, 3000}}}},
-        {6, {Line{{3600, 0}, {3900, 0}}}}};
+        {6, {Line{{3300, 0}, {3600, 0}}}}};
     const auto first = visitor.representations();
     ASSERT_EQ(first.size(), expected.size());
     for (const auto& [id, lines] : expected) {
@@ -75,7 +75,7 @@ TEST_P(GeometryPipelineTest, FitsAllDuctsToPlacedFittingSkeletonsAndUpdatesFinal
                         transform.apply(lines[i].start), transform.apply(lines[i].end));
         }
     }
-    const std::map<int, double> expected_lengths{{0, 3600}, {1, 2100}, {2, 2250}, {3, 1600}};
+    const std::map<int, double> expected_lengths{{0, 3300}, {1, 2400}, {2, 2250}, {3, 1600}};
     for (auto* item : tree.preorder_traversal()) {
         if (auto* duct = dynamic_cast<RectangularDuct*>(&item->component())) {
             ASSERT_TRUE(duct->length);
@@ -135,7 +135,7 @@ TEST(GeometryPipelineTest, ValidatesAllConnectionsBeforeChangingAnyDuctLengths) 
 
     EXPECT_THROW(visitor.construct(), PlacementError);
 
-    // The valid root would become 3600 mm if it had been changed prematurely.
+    // The valid root would become 3300 mm if it had been changed prematurely.
     EXPECT_EQ(dynamic_cast<RectangularDuct&>(tree.root().component()).length, 3000);
 }
 
