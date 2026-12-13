@@ -91,9 +91,34 @@ PlacementContext PlacementContextManager::find_context(
     Point origin;
     if (dynamic_cast<const ductsystem::RectangularElbow*>(&component)) {
         origin = along(line, direction.length);
-    } else if (dynamic_cast<const ductsystem::RectangularReducer*>(&component)) {
-        const auto& duct = dynamic_cast<const ductsystem::RectangularDuct&>(parent->component());
-        origin = along(line, direction.length + 1.5 * width_of(duct));
+    } else if (const auto* reducer = dynamic_cast<const ductsystem::RectangularReducer*>(&component)) {
+        // Use the branch immediately before this reducer, not a more distant main duct.
+        const auto& branch = dynamic_cast<const ductsystem::RectangularDuct&>(parent->component());
+        const double branch_width = width_of(branch);
+        double factor = 1.5;
+        if (layouts_.contains(component.id)) {
+            if (node.children().size() != 1 ||
+                !dynamic_cast<const ductsystem::RectangularDuct*>(&node.children().front()->component()))
+                throw PlacementError("Reducer requires its sole downstream duct child");
+            if (!reducer->length || !std::isfinite(*reducer->length) || *reducer->length <= 0)
+                throw PlacementError("Reducer requires a positive finite length");
+            const auto& downstream = *node.children().front();
+            const auto& downstream_line = source(downstream);
+            const auto downstream_axis = axis(downstream_line);
+            const double end = duct_end(downstream, downstream_line);
+            // Fitting geometry is available on the second pass. Include outlet
+            // setbacks and try each factor in order, without changing reducer length.
+            for (int step = 15; step >= 10; --step) {
+                factor = step / 10.0;
+                const auto inlet = along(line, direction.length + factor * branch_width);
+                const Point outlet{inlet.x + *reducer->length * direction.x,
+                                   inlet.y + *reducer->length * direction.y};
+                const double start = (outlet.x - downstream_line.start.x) * downstream_axis.x +
+                                     (outlet.y - downstream_line.start.y) * downstream_axis.y;
+                if (end - start > PLACEMENT_EPS_MM) break;
+            }
+        }
+        origin = along(line, direction.length + factor * branch_width);
     } else if (const auto* shoe = dynamic_cast<const ductsystem::RectangularShoeTakeoff*>(&component)) {
         if (node.children().size() != 1 || !shoe->branch_duct_id ||
             node.children().front()->component().id != *shoe->branch_duct_id) {
@@ -141,14 +166,8 @@ std::pair<double, double> PlacementContextManager::skeleton_interval(
     return {low, high};
 }
 
-PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMetalNode& node) const {
-    const auto& line = source(node);
-    const auto direction = axis(line);
-    double start = 0, end = direction.length + extension(node);
-    if (const auto parent = node.parent().lock();
-        parent && !dynamic_cast<const ductsystem::RectangularDuct*>(&parent->component())) {
-        start = skeleton_interval(*parent, line).second;
-    }
+double PlacementContextManager::duct_end(const ductsystem::SheetMetalNode& node, const Line& line) const {
+    double end = axis(line).length + extension(node);
     for (const auto& child : node.children()) {
         if (dynamic_cast<const ductsystem::RectangularElbow*>(&child->component())) {
             end = std::min(end, skeleton_interval(*child, line).first);
@@ -156,6 +175,18 @@ PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMe
             end = skeleton_interval(*child, line).first;
         }
     }
+    return end;
+}
+
+PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMetalNode& node) const {
+    const auto& line = source(node);
+    const auto direction = axis(line);
+    double start = 0;
+    if (const auto parent = node.parent().lock();
+        parent && !dynamic_cast<const ductsystem::RectangularDuct*>(&parent->component())) {
+        start = skeleton_interval(*parent, line).second;
+    }
+    const double end = duct_end(node, line);
     if (!std::isfinite(end - start) || end - start <= PLACEMENT_EPS_MM) {
         const auto label = source_labels_.find(node.component().id);
         std::ostringstream message;

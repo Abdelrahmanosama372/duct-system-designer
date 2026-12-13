@@ -10,6 +10,7 @@ GeometryConstructorVisitor::GeometryConstructorVisitor(
 void GeometryConstructorVisitor::construct() {
     const auto nodes = context_manager_.tree().preorder_traversal();
     representations_.clear();
+    context_manager_.set_fitting_layouts({});
     for (auto* node : nodes) {
         const auto* rectangular = dynamic_cast<const RectangularSheetMetalComponent*>(&node->component());
         if (rectangular && !rectangular->plan_visible) {
@@ -17,6 +18,15 @@ void GeometryConstructorVisitor::construct() {
             continue;
         }
         if (!dynamic_cast<RectangularDuct*>(&node->component())) node->component().accept(*this);
+    }
+    // Reposition reducers after all outlet fitting footprints are known. Work
+    // downstream first so consecutive reducers use the final downstream layout.
+    for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+        if (auto* reducer = dynamic_cast<RectangularReducer*>(&(*it)->component())) {
+            if (!reducer->plan_visible) continue;
+            context_manager_.set_fitting_layouts(representations_);
+            visit_rectangular_reducer(*reducer);
+        }
     }
     context_manager_.set_fitting_layouts(representations_);
     std::map<int, geometry::PlacementContext> contexts;

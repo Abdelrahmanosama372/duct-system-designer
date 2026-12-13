@@ -136,6 +136,39 @@ TEST_F(NetworkGenerationTest, InsertsReducerAtFixedOffsetAndTrimsAdjacentDucts) 
     ASSERT_EQ(root->children().size(), 1);
     EXPECT_NE(dynamic_cast<const RectangularReducer *>(&root->children()[0]->component()), nullptr);
 }
+TEST_F(NetworkGenerationTest, ReducesOffsetInTenthsUsingTheBranchBeforeTheReducer) {
+    for (int step=15; step>=10; --step) {
+        SCOPED_TRACE(step);
+        const double offset=400.0*step/10.0;
+        const double length=offset+300+20;
+        auto value=network({path("a",{{0,0},{3000,0}}),
+                            path("b",{{3000,0},{3000+length,0}})});
+        value.segmented_lines_infos[1].metadata["width"]="300";
+        const auto result=generate(value);
+        const auto reducers=components<RectangularReducer>(result);
+        ASSERT_EQ(reducers.size(),1);
+        const auto& skeleton=result.geometry.at(reducers[0]->id).layout_skeleton.front();
+        expect_xy(skeleton.start,3000+offset,0);
+        expect_xy(skeleton.end,3300+offset,0);
+        EXPECT_EQ(reducers[0]->length,300);
+        EXPECT_NEAR(*components<RectangularDuct>(result)[1]->length,20,1e-9);
+    }
+}
+TEST_F(NetworkGenerationTest, ReducerFallbackIncludesDownstreamElbowSetback) {
+    auto value=network({path("a",{{0,0},{3000,0}}),
+                        path("b",{{3000,0},{4440,0}}),
+                        path("c",{{4440,0},{4440,3000}})});
+    value.segmented_lines_infos[1].metadata["width"]="300";
+    value.segmented_lines_infos[2].metadata["width"]="300";
+    const auto result=generate(value);
+    const auto reducers=components<RectangularReducer>(result);
+    ASSERT_EQ(reducers.size(),1);
+    // The 300 mm-wide outlet elbow takes 600 mm. A 1.3 offset is the first fit.
+    const auto& skeleton=result.geometry.at(reducers[0]->id).layout_skeleton.front();
+    expect_xy(skeleton.start,3520,0);
+    expect_xy(skeleton.end,3820,0);
+    EXPECT_NEAR(*components<RectangularDuct>(result)[1]->length,20,1e-9);
+}
 TEST_F(NetworkGenerationTest, RejectsReducerThatLeavesNoDownstreamLength) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {3700, 0}})});
     value.segmented_lines_infos[1].metadata["width"] = "300";
@@ -147,8 +180,8 @@ TEST_F(NetworkGenerationTest, RejectsReducerThatLeavesNoDownstreamLength) {
         const std::string message=error.what();
         EXPECT_EQ(message.find("DUCT-002:"),0u);
         EXPECT_NE(message.find("source length: 700.0 mm"),std::string::npos);
-        EXPECT_NE(message.find("inlet setback: 900.0 mm"),std::string::npos);
-        EXPECT_NE(message.find("remaining: -200.0 mm"),std::string::npos);
+        EXPECT_NE(message.find("inlet setback: 700.0 mm"),std::string::npos);
+        EXPECT_NE(message.find("remaining: 0.0 mm"),std::string::npos);
     }
 }
 TEST_F(NetworkGenerationTest, BuildsPlanElbowAndValidatesEqualDimensions) {

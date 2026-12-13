@@ -38,6 +38,7 @@ private:
     double extension(const ductsystem::SheetMetalNode& node) const;
     std::pair<double, double> skeleton_interval(
         const ductsystem::SheetMetalNode& fitting, const Line& source) const;
+    double duct_end(const ductsystem::SheetMetalNode& node, const Line& line) const;
     PlacementContext duct_context(const ductsystem::SheetMetalNode& node) const;
 };
 
