@@ -62,7 +62,7 @@ TEST(Network3D, RegistrationBuildsSharedModelWithoutMarking2DAsGenerated) {
     ASSERT_TRUE(record.model);
     ASSERT_FALSE(record.generation);
     EXPECT_EQ(record.model->placements.size(), record.model->system->preorder_traversal().size());
-    const auto projection = app.prepare_network_generation("NET-001", {150, 300, 1.5});
+    const auto projection = app.prepare_network_generation("NET-001", record.model->system->config().fittings);
     EXPECT_EQ(projection.system, record.model->system);
     EXPECT_EQ(projection.model, record.model);
     EXPECT_THROW((void)app.prepare_network_annotations("NET-001", {}), std::invalid_argument);
@@ -87,7 +87,7 @@ TEST(Network3D, EndElbowOutletAndVerticalDropConnectAtTerminalInsertionAndNeck) 
         const auto &shape = std::get<RevolvedSolid>(it->definition);
         const auto outlet =
             rotated(center(shape.profile), shape.axis_origin, shape.axis_direction, shape.angle);
-        near(outlet, {8000, 0, 4600});
+        near(outlet, {8000, 0, 4700});
         const auto &duct = model.placements.at(1);
         const auto *source =
             dynamic_cast<const RectangularDuct *>(&node->parent().lock()->component());
@@ -232,6 +232,8 @@ TEST(Network3D, HorizontalElbowsConnectAtTheirTrueTangentPointsForEitherTurnDire
 TEST(Network3D, FailedModelConstructionDuringRegistrationPreservesTheExistingSnapshot) {
     DsdApplication app;
     app.register_network(network3d());
+    // This clearance case explicitly exercises the larger 1.5-radius elbows.
+    app.set_geometry_output_settings("NET-001", {false, L"Ducts", L"Axes", 150, 300, 1.5});
     const auto previous = app.registered_network_record("NET-001").model;
     auto invalid = network3d(400);
     for (auto &segment : invalid.segmented_lines_infos)
@@ -246,7 +248,7 @@ TEST(Network3D, InlineTakeoffAndDropAreIncludedAndAssignedToTheirTerminal) {
     auto n = network3d();
     n.air_terminal_blocks_infos.push_back({"AT-002",
                                            block("INLINE", L"Different terminal", {4000, 0}),
-                                           {{"flow", "0"},
+                                           {{"flow", "250"},
                                             {"width", "250"},
                                             {"height", "100"},
                                             {"face_size", "500x500"},

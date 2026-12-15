@@ -5,6 +5,8 @@
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
 #include "ductsystem/visitors/area_calculator.hpp"
 #include "geometry/placement_context_manager.hpp"
+#include "sizing/equal_friction.hpp"
+#include "sizing/equal_velocity.hpp"
 #include "network_test_helpers.hpp"
 #include <numbers>
 #include <tuple>
@@ -263,7 +265,7 @@ TEST(TerminalConnectionGeneration,
     n.air_terminal_blocks_infos.push_back(
         {"AT-002",
          block("INLINE", L"Terminal", {4100, 200}),
-         {{"flow", "0"}, {"elevation", "1500"}, {"width", "200"}, {"height", "100"}}});
+         {{"flow", "250"}, {"elevation", "1500"}, {"width", "200"}, {"height", "100"}}});
     const auto result = generate(n);
     const auto shoes = components<RectangularShoeTakeoff>(result);
     ASSERT_EQ(shoes.size(), 1);
@@ -275,6 +277,83 @@ TEST(TerminalConnectionGeneration,
         const auto &c = dynamic_cast<const RectangularSheetMetalComponent &>(node->component());
         if (c.id != 0 && std::find(ids.begin(), ids.end(), c.id) != ids.end()) {
             EXPECT_FALSE(c.plan_visible);
+        }
+    }
+}
+TEST(TerminalConnectionGeneration, InlineBranchUsesOwnFlowAndNetworkSizingWithoutMainOrNeckWidth) {
+    for (auto method : {NetworkSizingMethod::EqualFriction, NetworkSizingMethod::EqualVelocity}) {
+        for (int neck : {200,600}) {
+            SCOPED_TRACE(neck);
+            auto n=elevated_network(0);
+            n.sizing.method=method;
+            n.sizing.minimum_mm=150;n.sizing.maximum_mm=1000;
+            n.sizing.increment_mm=50;n.sizing.aspect_ratio=1.5;n.sizing.velocity_fpm=900;
+            for (auto& segment : n.segmented_lines_infos) {
+                segment.metadata["width"]="1000";segment.metadata["height"]="500";
+            }
+            n.air_terminal_blocks_infos.push_back({"AT-002",
+                block("INLINE",L"Terminal",{4100,200}),
+                {{"flow","500"},{"elevation","1500"},
+                 {"width",std::to_string(neck)},{"height",std::to_string(neck)}}});
+            const auto config=n.sizing.to_sizer_config();
+            const auto expected=method==NetworkSizingMethod::EqualFriction
+                ? sizing::EqualFrictionDuctSizer{config}.size_duct(sizing::SizingContext{500})
+                : sizing::EqualVelocityDuctSizer{config}.size_duct(sizing::SizingContext{500});
+            const auto result=generate(n);
+            const auto shoes=components<RectangularShoeTakeoff>(result);
+            ASSERT_EQ(shoes.size(),1);
+            EXPECT_EQ(shoes[0]->width,expected.width);EXPECT_EQ(shoes[0]->height,expected.height);
+            EXPECT_NE(shoes[0]->width,1000);EXPECT_DOUBLE_EQ(shoes[0]->flow,500);
+            const SheetMetalNode* takeoff=nullptr;
+            for (const auto* entry : result.system->preorder_traversal())
+                if (entry->component().id==shoes[0]->id)takeoff=entry;
+            ASSERT_NE(takeoff,nullptr);ASSERT_EQ(takeoff->children().size(),1);
+            const auto& drop=dynamic_cast<const RectangularDuct&>(takeoff->children()[0]->component());
+            EXPECT_EQ(drop.width,expected.width);EXPECT_EQ(drop.height,expected.height);
+            EXPECT_DOUBLE_EQ(drop.flow,500);EXPECT_DOUBLE_EQ(*drop.length,2800);
+            EXPECT_DOUBLE_EQ(drop.elevation->inlet_cod_mm,4600);
+            EXPECT_DOUBLE_EQ(drop.elevation->outlet_cod_mm,1800);
+            ASSERT_EQ(takeoff->children()[0]->children().size(),1);
+            const auto& reducer=dynamic_cast<const RectangularReducer&>(
+                takeoff->children()[0]->children()[0]->component());
+            EXPECT_EQ(reducer.inlet_width,expected.width);EXPECT_EQ(reducer.inlet_height,expected.height);
+            EXPECT_EQ(reducer.outlet_width,neck);EXPECT_EQ(reducer.outlet_height,neck);
+            EXPECT_FALSE(shoes[0]->plan_visible);EXPECT_FALSE(drop.plan_visible);
+            EXPECT_FALSE(reducer.plan_visible);
+        }
+    }
+}
+TEST(TerminalConnectionGeneration, InlineBranchOmitsReducerWhenSizedSectionMatchesAlignedNeck) {
+    auto n=elevated_network(0);
+    const auto expected=sizing::EqualFrictionDuctSizer{n.sizing.to_sizer_config()}
+        .size_duct(sizing::SizingContext{500});
+    auto terminal=block("INLINE",L"Terminal",{4100,200});
+    terminal.rotation=std::numbers::pi/2;
+    n.air_terminal_blocks_infos.push_back({"AT-002",terminal,
+        {{"flow","500"},{"elevation","1500"},
+         {"width",std::to_string(expected.width)},{"height",std::to_string(expected.height)}}});
+    const auto result=generate(n);
+    EXPECT_TRUE(components<RectangularReducer>(result).empty());
+    const auto shoes=components<RectangularShoeTakeoff>(result);
+    ASSERT_EQ(shoes.size(),1);
+    for (const auto* entry : result.system->preorder_traversal()) {
+        if (entry->component().id!=shoes[0]->id)continue;
+        ASSERT_EQ(entry->children().size(),1);
+        EXPECT_TRUE(entry->children()[0]->children().empty());
+        const auto& drop=dynamic_cast<const RectangularDuct&>(entry->children()[0]->component());
+        EXPECT_DOUBLE_EQ(*drop.length,3250);
+    }
+}
+TEST(TerminalConnectionGeneration, InlineBranchRequiresPositiveTerminalFlow) {
+    for (const auto* flow : {"0","-1","nan","invalid"}) {
+        auto n=elevated_network(0);
+        n.air_terminal_blocks_infos.push_back({"AT-002",block("INLINE",L"Terminal",{4100,200}),
+            {{"flow",flow},{"elevation","1500"},{"width","200"},{"height","200"}}});
+        try {
+            (void)generate(n);
+            FAIL()<<"Inline branches must not inherit main dimensions when flow is invalid";
+        } catch (const geometry::PlacementError& error) {
+            EXPECT_NE(std::string(error.what()).find("AT-002: positive terminal flow"),std::string::npos);
         }
     }
 }
@@ -321,7 +400,7 @@ TEST(ElevationPersistence, PreservesTheHiddenInlineTakeoffOrientationAndOwnershi
     n.air_terminal_blocks_infos.push_back(
         {"AT-002",
          block("INLINE", L"Terminal", {4100, 200}),
-         {{"flow", "0"}, {"elevation", "1500"}, {"width", "200"}, {"height", "100"}}});
+         {{"flow", "250"}, {"elevation", "1500"}, {"width", "200"}, {"height", "100"}}});
     persistence::NetworkRecord record;
     record.registered.network = n;
     record.registered.generation = generate(n);

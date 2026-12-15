@@ -322,7 +322,7 @@ INSTANTIATE_TEST_SUITE_P(BranchDirectionsAndRadii, TerminalElbowPlacementTest,
                       std::tuple{-std::atan2(4., 3.), 2., 300., true}));
 TEST_F(NetworkGenerationTest, InlineEquipmentIsRetainedWithoutCreatingTerminalElbow) {
     auto value = network({path("a", {{0, 0}, {3000, 0}}), path("b", {{3000, 0}, {7000, 0}})});
-    value.air_terminal_blocks_infos.push_back({"AT-001", block("t", L"Terminal", {3000, 0}), {}});
+    value.air_terminal_blocks_infos.push_back({"AT-001", block("t", L"Terminal", {3000, 0}), {{"flow", "250"}}});
     value.damper_blocks_infos.push_back({"VCD-001", block("d", L"Damper", {3000, 0}), {}});
     const auto result = generate(value);
     EXPECT_TRUE(components<RectangularElbow>(result).empty());

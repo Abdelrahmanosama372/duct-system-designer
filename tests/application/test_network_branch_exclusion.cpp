@@ -146,6 +146,8 @@ TEST_F(NetworkBranchExclusionTest, PreservesExclusionOfPolylineSpansWithSmallAng
 }
 TEST_F(NetworkBranchExclusionTest, EditingChangesACopyUntilTheNetworkIsRegisteredAgain) {
     auto value = network();
+    for (auto& terminal : value.air_terminal_blocks_infos)
+        terminal.metadata["flow"]="250";
     app.register_network(value);
     auto edited = app.exclude_network_branch(app.registered_network(value.id), branch_id(value));
     EXPECT_EQ(app.registered_network(value.id).segmented_lines_infos.size(), 5);

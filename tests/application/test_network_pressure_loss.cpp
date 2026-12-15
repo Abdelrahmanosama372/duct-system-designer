@@ -88,6 +88,8 @@ TEST_F(NetworkPressureLossTest, KeepsTheAnalyzedSnapshotAliveAfterTheNetworkIsDe
 }
 TEST_F(NetworkPressureLossTest, DimensionOnlyRegistrationGivesZeroLossesWhenTheRootHasNoFlow) {
     auto network = pressure_network();
+    // Zero-flow inline branches cannot be automatically sized; keep the end terminal.
+    network.air_terminal_blocks_infos.resize(1);
     network.flow_source=NetworkFlowSource::ManualDuctFlows;
     for (auto &segment : network.segmented_lines_infos)
         segment.metadata["flow"] = "0";

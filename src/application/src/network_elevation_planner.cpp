@@ -6,6 +6,8 @@
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
 #include "geometry/placement_context_manager.hpp"
+#include "sizing/equal_friction.hpp"
+#include "sizing/equal_velocity.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -174,6 +176,7 @@ class PlanBuilder {
     }
     void terminal_connections() {
         const auto &fittings = system_.config().fittings;
+        std::unique_ptr<sizing::DuctSizer> branch_sizer;
         for (const auto &terminal : topology_.air_terminals) {
             const auto i = terminal.upstream_duct;
             const auto &parent = duct(i);
@@ -182,10 +185,34 @@ class PlanBuilder {
                 positive_metadata_value(terminal.block.metadata, "elevation");
             if (!neck_elevation)
                 throw geometry::PlacementError(owner + ": terminal neck elevation is required");
+            const double flow = positive_metadata_value(terminal.block.metadata, "flow")
+                                    .value_or(terminal.at_duct_end ? parent.flow : 0);
+            double branch_width = *parent.width, branch_height = *parent.height;
+            if (!terminal.at_duct_end) {
+                if (flow <= 0)
+                    throw geometry::PlacementError(owner +
+                        ": positive terminal flow is required to size the inline branch");
+                try {
+                    if (!branch_sizer) {
+                        const auto config = network_.sizing.to_sizer_config();
+                        if (network_.sizing.method == NetworkSizingMethod::EqualFriction)
+                            branch_sizer = std::make_unique<sizing::EqualFrictionDuctSizer>(config);
+                        else
+                            branch_sizer = std::make_unique<sizing::EqualVelocityDuctSizer>(config);
+                    }
+                    // No preferred width: the main duct and terminal neck do not
+                    // constrain automatic sizing of this individual terminal branch.
+                    const auto size = branch_sizer->size_duct(sizing::SizingContext{flow});
+                    branch_width = size.width;
+                    branch_height = size.height;
+                } catch (const std::exception& error) {
+                    throw geometry::PlacementError(owner + ": inline branch sizing failed: " + error.what());
+                }
+            }
             const auto neck_w = positive_metadata_value(terminal.block.metadata, "width");
             const auto neck_h = positive_metadata_value(terminal.block.metadata, "height");
-            const double width = neck_w && neck_h ? *neck_w : *parent.width;
-            const double height = neck_w && neck_h ? *neck_h : *parent.height;
+            const double width = neck_w && neck_h ? *neck_w : branch_width;
+            const double height = neck_w && neck_h ? *neck_h : branch_height;
             const double symmetry = std::abs(width - height) <= assumptions_.distance_tolerance_mm
                                         ? std::numbers::pi / 2
                                         : std::numbers::pi;
@@ -196,8 +223,8 @@ class PlanBuilder {
                                  : 0;
             const bool reduce =
                 std::abs(rotation) > 1e-8 ||
-                std::abs(width - *parent.width) > assumptions_.distance_tolerance_mm ||
-                std::abs(height - *parent.height) > assumptions_.distance_tolerance_mm;
+                std::abs(width - branch_width) > assumptions_.distance_tolerance_mm ||
+                std::abs(height - branch_height) > assumptions_.distance_tolerance_mm;
             double from;
             std::shared_ptr<SheetMetalNode> fitting;
             const double cod = parent.elevation->outlet_cod_mm;
@@ -224,9 +251,8 @@ class PlanBuilder {
                 const double bod = cod - *parent.height / 2;
                 from = bod - fittings.takeoff_length;
                 auto shoe = std::make_unique<RectangularShoeTakeoff>(
-                    id(), positive_metadata_value(terminal.block.metadata, "flow").value_or(0),
-                    parent.pressure_level, parent.material, TakeoffSide::Left, parent.width,
-                    parent.height, std::nullopt, fittings.takeoff_length);
+                    id(), flow, parent.pressure_level, parent.material, TakeoffSide::Left,
+                    branch_width, branch_height, std::nullopt, fittings.takeoff_length);
                 shoe->orientation = TakeoffOrientation::Downward;
                 shoe->elevation =
                     ElevationProfile{bod, from, -std::numbers::pi / 2, -std::numbers::pi / 2};
@@ -239,11 +265,9 @@ class PlanBuilder {
                 assumptions_.minimum_offset_straight_length_mm)
                 throw geometry::PlacementError(
                     owner + ": insufficient vertical space for the terminal duct and reducer");
-            const double flow = positive_metadata_value(terminal.block.metadata, "flow")
-                                    .value_or(terminal.at_duct_end ? parent.flow : 0);
             auto vertical = std::make_unique<RectangularDuct>(id(), flow, parent.pressure_level,
-                                                              parent.material, parent.width,
-                                                              parent.height, length);
+                                                              parent.material, branch_width,
+                                                              branch_height, length);
             vertical->elevation = ElevationProfile{from, *neck_elevation + reducer_length,
                                                    -std::numbers::pi / 2, -std::numbers::pi / 2};
             if (auto *shoe = dynamic_cast<RectangularShoeTakeoff *>(&fitting->component()))
@@ -252,8 +276,8 @@ class PlanBuilder {
             fitting->add_child(vertical_node);
             if (reduce) {
                 auto reducer = std::make_unique<RectangularReducer>(
-                    id(), flow, parent.pressure_level, parent.material, parent.width, parent.height,
-                    parent.width, parent.height, width, height, reducer_length);
+                    id(), flow, parent.pressure_level, parent.material, branch_width, branch_height,
+                    branch_width, branch_height, width, height, reducer_length);
                 reducer->outlet_rotation = rotation;
                 reducer->elevation =
                     ElevationProfile{*neck_elevation + reducer_length, *neck_elevation,
