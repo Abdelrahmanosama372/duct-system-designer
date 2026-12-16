@@ -148,7 +148,9 @@ PlacementContext PlacementContextManager::find_context(
 }
 
 std::pair<double, double> PlacementContextManager::skeleton_interval(
-    const ductsystem::SheetMetalNode& fitting, const Line& line) const {
+    const ductsystem::SheetMetalNode& fitting, const ductsystem::SheetMetalNode& duct,
+    const char* connection) const {
+    const auto& line = source(duct);
     const auto found = layouts_.find(fitting.component().id);
     if (found == layouts_.end()) {
         throw PlacementError("Construct fitting geometry before connecting ducts");
@@ -171,7 +173,54 @@ std::pair<double, double> PlacementContextManager::skeleton_interval(
         }
     }
     if (!std::isfinite(low) || !std::isfinite(high)) {
-        throw PlacementError("Fitting has no skeleton along source duct");
+        const auto label = source_labels_.find(duct.component().id);
+        const auto& component = fitting.component();
+        const char* kind = dynamic_cast<const ductsystem::RectangularElbow*>(&component) ? "elbow"
+            : dynamic_cast<const ductsystem::RectangularReducer*>(&component) ? "reducer"
+            : dynamic_cast<const ductsystem::RectangularShoeTakeoff*>(&component) ? "shoe takeoff"
+            : dynamic_cast<const ductsystem::RectangularEndcap*>(&component) ? "endcap" : "fitting";
+        std::ostringstream message;
+        message.imbue(std::locale::classic());
+        message << (label != source_labels_.end() ? label->second
+                      : "Duct component " + std::to_string(duct.component().id))
+                << ": Fitting has no skeleton along source duct"
+                << " (" << connection << " connection; " << kind << " component " << component.id
+                << std::fixed << std::setprecision(3)
+                << "; source XY: (" << line.start.x << ", " << line.start.y << ") -> ("
+                << line.end.x << ", " << line.end.y << ") mm"
+                << "; source length: " << direction.length << " mm"
+                << "; alignment tolerance: " << PLACEMENT_EPS_MM << " mm"
+                << "; skeleton segments: " << found->second.layout_skeleton.size();
+        // Diagnostics only: choose the segment closest to passing the existing
+        // both-endpoints-on-axis check. Do not change placement or its tolerance.
+        const Line* closest = nullptr;
+        double closest_start = 0, closest_end = 0;
+        double closest_deviation = std::numeric_limits<double>::infinity();
+        for (const auto& segment : found->second.layout_skeleton) {
+            const auto offset = [&](const Point& p) {
+                return std::abs((p.x - line.start.x) * direction.y -
+                                (p.y - line.start.y) * direction.x);
+            };
+            const double start_offset = offset(segment.start), end_offset = offset(segment.end);
+            if (!std::isfinite(start_offset) || !std::isfinite(end_offset)) continue;
+            const double deviation = std::max(start_offset, end_offset);
+            if (deviation < closest_deviation) {
+                closest = &segment;
+                closest_start = start_offset; closest_end = end_offset;
+                closest_deviation = deviation;
+            }
+        }
+        if (closest) {
+            message << "; closest skeleton XY: (" << closest->start.x << ", " << closest->start.y
+                    << ") -> (" << closest->end.x << ", " << closest->end.y << ") mm"
+                    << "; perpendicular endpoint offsets: " << closest_start << ", " << closest_end
+                    << " mm (both must be <= " << PLACEMENT_EPS_MM << " mm)";
+        } else {
+            message << (found->second.layout_skeleton.empty()
+                ? "; fitting skeleton is empty" : "; no skeleton segment has finite endpoint offsets");
+        }
+        message << ")";
+        throw PlacementError(message.str());
     }
     return {low, high};
 }
@@ -180,9 +229,9 @@ double PlacementContextManager::duct_end(const ductsystem::SheetMetalNode& node,
     double end = axis(line).length + extension(node);
     for (const auto& child : node.children()) {
         if (dynamic_cast<const ductsystem::RectangularElbow*>(&child->component())) {
-            end = std::min(end, skeleton_interval(*child, line).first);
+            end = std::min(end, skeleton_interval(*child, node, "outlet").first);
         } else if (dynamic_cast<const ductsystem::RectangularReducer*>(&child->component())) {
-            end = skeleton_interval(*child, line).first;
+            end = skeleton_interval(*child, node, "outlet").first;
         }
     }
     return end;
@@ -194,7 +243,7 @@ PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMe
     double start = 0;
     if (const auto parent = node.parent().lock();
         parent && !dynamic_cast<const ductsystem::RectangularDuct*>(&parent->component())) {
-        start = skeleton_interval(*parent, line).second;
+        start = skeleton_interval(*parent, node, "inlet").second;
     }
     const double end = duct_end(node, line);
     if (!std::isfinite(end - start) || end - start <= PLACEMENT_EPS_MM) {
