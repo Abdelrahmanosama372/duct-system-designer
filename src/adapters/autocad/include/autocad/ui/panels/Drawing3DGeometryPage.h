@@ -14,7 +14,7 @@ enum Drawing3DControl : UINT {
     D3_DUCTS,
     D3_FITTINGS,
     D3_TERMINALS,
-    D3_DAMPERS,
+    D3_DAMPERS, // Reserved ID; no damper control is created.
     D3_GENERATE,
     D3_STATUS,
     D3_STATUS_DETAIL

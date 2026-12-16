@@ -90,7 +90,7 @@ void NetworkMultiLevelUi::Create(CWnd& parent,CFont& body,CFont& heading,CFont& 
     m_headingLabel=headingLabel.get();m_mainControls.push_back(std::move(headingLabel));
     CreateSummary(m_risers,L"Risers",L"Define risers and their floor connections.",
                   ML_RISERS_SELECT);
-    CreateSummary(m_levels,L"Level Configuration",L"Assign air terminal and damper blocks to each level.",
+    CreateSummary(m_levels,L"Level Configuration",L"Assign air terminal blocks to each level.",
                   ML_LEVELS_SELECT);
     UpdateSummaries();UpdateVisibility();
 }
@@ -112,7 +112,7 @@ void NetworkMultiLevelUi::UpdateSummaries() {
     for(const auto& riser:m_data.risers)connections+=riser.connections.size();
     CString summary;summary.Format(L"%zu risers · %zu connections",m_data.risers.size(),connections);
     m_risers.selector->SetChoiceSummary(RisersStatus(),summary);
-    const auto configured=std::count_if(m_data.levels.begin(),m_data.levels.end(),[](const auto& l){return l.terminal_selected || l.damper_selected;});
+    const auto configured=std::count_if(m_data.levels.begin(),m_data.levels.end(),[](const auto& l){return l.terminal_selected;});
     summary.Format(L"%zu levels · %zu configured",m_data.levels.size(),static_cast<size_t>(configured));
     m_levels.selector->SetChoiceSummary(configured?L"Configured":L"Not configured",summary);
 }
@@ -150,7 +150,7 @@ void NetworkMultiLevelUi::BuildDetails() {
     m_detailTitle->SetFont(m_titleFont);
     m_detailSubtitle=&Label(m_detailControls,m_view==View::Risers?
         L"Connect each riser to indicators on different building levels.":
-        L"Select the original air terminal and damper block types on each level.",ML_DETAIL_SUBTITLE);
+        L"Select the original air terminal block types on each level.",ML_DETAIL_SUBTITLE);
     m_notice=&Label(m_detailControls,L"",ML_DETAIL_NOTICE);
     if(m_view==View::Risers) {
         m_addRiser=&Button(m_detailControls,L"+ Add Riser",ML_ADD_RISER);
@@ -228,17 +228,13 @@ void NetworkMultiLevelUi::BuildDetails() {
                                Bind({Action::ToggleLevel,i}));
             static_cast<UiButton*>(card.title)->SetDisclosure();card.title->ModifyStyle(0,BS_LEFT);
             static_cast<UiButton*>(card.title)->SetDisclosureStatus(L"Configured");
-            CString summary;summary.Format(L"%d air terminals / %d dampers",level.terminals,level.dampers);
+            CString summary;summary.Format(L"%d air terminals",level.terminals);
             card.summary=&Label(m_detailControls,summary);
             if(level.expanded) {
                 card.terminalLabel=&Label(m_detailControls,L"Air terminal blocks");
                 summary.Format(L"%d selected",level.terminals);card.terminalCount=&Label(m_detailControls,summary);
                 card.terminals=&Button(m_detailControls,L"Pick air terminal type",Bind({Action::PickTerminal,i}));
                 static_cast<UiButton*>(card.terminals)->SetSelectionComplete(level.terminal_selected);
-                card.damperLabel=&Label(m_detailControls,L"Damper blocks");
-                summary.Format(L"%d selected",level.dampers);card.damperCount=&Label(m_detailControls,summary);
-                card.dampers=&Button(m_detailControls,L"Pick damper type",Bind({Action::PickDamper,i}));
-                static_cast<UiButton*>(card.dampers)->SetSelectionComplete(level.damper_selected);
             }
             for(size_t control=firstControl;control<m_detailControls.size();++control)
                 UiStyle::SetVisualStyle(*m_detailControls[control],m_cardStyle);
@@ -275,7 +271,7 @@ NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id,UINT code) {
     case Action::ToggleRiser:m_data.risers[action.item].expanded=!m_data.risers[action.item].expanded;break;
     case Action::ToggleLevel:m_data.levels[action.item].expanded=!m_data.levels[action.item].expanded;break;
     case Action::RemoveRiser:case Action::AddConnection:case Action::RemoveConnection:
-    case Action::EditConnection:case Action::PickTerminal:case Action::PickDamper:
+    case Action::EditConnection:case Action::PickTerminal:
         Request(action);return Change::None;
     default:return Change::None;
     }
@@ -303,7 +299,7 @@ std::vector<std::pair<int,int>> NetworkMultiLevelUi::DetailSections() const {
         }
     } else if(m_view==View::Levels) {
         for(const auto& level:m_data.levels) {
-            const int height=level.expanded?286:112;
+            const int height=level.expanded?206:112;
             ranges.emplace_back(y,y+height);y+=height+12;
         }
     }
@@ -355,9 +351,6 @@ void NetworkMultiLevelUi::LayoutDetails(const Place& place,int width) {
             place(*card.terminalLabel,left,y+122,full-110,24);
             place(*card.terminalCount,left+full-100,y+122,100,24);
             place(*card.terminals,left,y+154,full,34);
-            place(*card.damperLabel,left,y+202,full-110,24);
-            place(*card.damperCount,left+full-100,y+202,100,24);
-            place(*card.dampers,left,y+234,full,34);
         }
     }
     place(*m_notice,28,DetailHeight()-68,headerFull,56);

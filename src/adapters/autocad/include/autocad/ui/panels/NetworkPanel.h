@@ -19,7 +19,8 @@ enum NetworkControl : UINT
 {
     NC_TITLE = 2100, NC_CONFIG, NC_NAME_LABEL, NC_NAME, NC_SYSTEM_LABEL, NC_SYSTEM,
     NC_DEFINITION, NC_ROOT_LABEL, NC_ROOT, NC_TERMINAL_LABEL, NC_TERMINAL,
-    NC_DAMPER_LABEL, NC_DAMPER, NC_SIZING, NC_MIN_LABEL, NC_MIN,
+    NC_DAMPER_LABEL, NC_DAMPER, // Reserved IDs; no damper controls are created.
+    NC_SIZING, NC_MIN_LABEL, NC_MIN,
     NC_MAX_LABEL, NC_MAX, NC_INCREMENT_LABEL, NC_INCREMENT, NC_ASPECT_LABEL, NC_ASPECT,
     NC_LINE1, NC_ANALYZE, NC_REGISTER, NC_NEW, NC_LINE2, NC_VISUALIZATION,
     NC_SEGMENTS, NC_FLOW, NC_BOD, NC_DIMENSIONS, NC_REFRESH, NC_STATUS, NC_NOTICE,
@@ -158,9 +159,8 @@ class NetworkRegistrationPage : public ScrollPage
         GetDlgItem(NC_FLOW_SOURCE)->EnableWindow(!session.busy && !view.Running());
         static_cast<UiButton*>(GetDlgItem(NC_ROOT))->SetSelectionComplete(root);
         static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && !network->air_terminal_blocks_infos.empty());
-        static_cast<UiButton*>(GetDlgItem(NC_DAMPER))->SetSelectionComplete(root && network->damper_block_name.has_value());
         GetDlgItem(NC_ROOT)->EnableWindow(!session.busy);
-        for(UINT id:{NC_TERMINAL,NC_DAMPER,NC_REFRESH,NC_ANALYZE})GetDlgItem(id)->EnableWindow(root && !session.busy);
+        for(UINT id:{NC_TERMINAL,NC_REFRESH,NC_ANALYZE})GetDlgItem(id)->EnableWindow(root && !session.busy);
         GetDlgItem(NC_NEW)->EnableWindow(!session.busy);
         const bool passed=view.phase==NetworkAnalysisPresentation::Phase::Passed && session.analysis && session.analysis->ok();
         auto* action=static_cast<UiButton*>(GetDlgItem(NC_ANALYZE));
@@ -401,8 +401,6 @@ protected:
         m_multiUi.ShowMain(true);
         for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL})
             GetDlgItem(id)->ShowWindow(!m_multiUi.Multi()?SW_SHOW:SW_HIDE);
-        // Keep the damper controls available to existing handlers while their UI is hidden.
-        for(UINT id:{NC_DAMPER_LABEL,NC_DAMPER})GetDlgItem(id)->ShowWindow(SW_HIDE);
         const UINT sections[]={NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
         for(int i=0;i<4;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
     }
@@ -455,7 +453,6 @@ protected:
         Label(L"No air terminal blocks selected.",NC_TERMINAL_EMPTY);
         for(UINT id:{NC_TERMINAL_COUNT,NC_TERMINAL_EMPTY})UiStyle::TextColor(*GetDlgItem(id),UiStyle::Colors(m_hWnd).muted);
         Control<CButton>(L"Clear All",BS_PUSHBUTTON,NC_TERMINAL_CLEAR);
-        Label(L"Damper Block:",NC_DAMPER_LABEL); Control<CButton>(L"Pick Block",BS_PUSHBUTTON,NC_DAMPER);
         Label(L"Sizing configuration",NC_SIZING,true);
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
@@ -577,13 +574,13 @@ protected:
                 }
                 UpdateSelectionState();return TRUE;
             }
-            if(id==NC_ROOT || id==NC_TERMINAL || id==NC_TERMINAL_CLEAR || id==NC_DAMPER || id==NC_REFRESH)
+            if(id==NC_ROOT || id==NC_TERMINAL || id==NC_TERMINAL_CLEAR || id==NC_REFRESH)
             {
                 NetworkSession::UpdateForm(Read());
                 const auto action=id==NC_ROOT?NetworkActions::Action::PickRoot:
                     id==NC_TERMINAL?NetworkActions::Action::PickAirTerminal:
                     id==NC_TERMINAL_CLEAR?NetworkActions::Action::ClearAirTerminals:
-                    id==NC_DAMPER?NetworkActions::Action::PickDamper:NetworkActions::Action::Refresh;
+                    NetworkActions::Action::Refresh;
                 NetworkActions::Request(action,m_hWnd);
                 UpdateSelectionState();Status(NetworkSession::Current().message);return TRUE;
             }

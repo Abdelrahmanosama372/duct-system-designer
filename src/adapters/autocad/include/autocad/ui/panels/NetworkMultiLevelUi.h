@@ -35,7 +35,7 @@ public:
     int SummaryHeight() const {return 268;}
 private:
     struct Action {
-        enum Kind { ToggleRiser,RemoveRiser,AddConnection,RemoveConnection,EditConnection,ToggleLevel,PickTerminal,PickDamper } kind;
+        enum Kind { ToggleRiser,RemoveRiser,AddConnection,RemoveConnection,EditConnection,ToggleLevel,PickTerminal } kind;
         size_t item=0,connection=0;
     };
     struct Summary {
@@ -46,7 +46,6 @@ private:
         CWnd *frame=nullptr,*title=nullptr,*status=nullptr,*summary=nullptr,*remove=nullptr,*add=nullptr;
         CWnd *tableHeader=nullptr,*headerRule=nullptr;
         CWnd *terminalLabel=nullptr,*terminalCount=nullptr,*terminals=nullptr;
-        CWnd *damperLabel=nullptr,*damperCount=nullptr,*dampers=nullptr;
         std::vector<ConnectionControls> connections;
     };
     UiStyle::VisualStyle m_cardStyle=UiStyle::GraphiteTechnicalBlueStyle;

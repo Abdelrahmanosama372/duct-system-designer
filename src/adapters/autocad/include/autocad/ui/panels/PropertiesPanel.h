@@ -68,7 +68,6 @@ enum EquipmentPropertyControl : UINT {
     EP_ELEVATION_ERROR
 };
 class EquipmentPropertiesPage : public ScrollPage {
-    bool m_damper;
     std::optional<PropertiesSession::Selection> m_selection;
     bool m_loading=false;
 
@@ -79,14 +78,13 @@ class EquipmentPropertiesPage : public ScrollPage {
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
 
   public:
-    explicit EquipmentPropertiesPage(bool damper) : m_damper(damper) {}
     void LoadSelection();
     DECLARE_MESSAGE_MAP()
 };
 
 class PropertiesContent : public TabbedContent {
     SegmentPropertiesPage m_segments;
-    EquipmentPropertiesPage m_terminals{false}, m_dampers{true};
+    EquipmentPropertiesPage m_terminals;
 
   protected:
     afx_msg int OnCreate(LPCREATESTRUCT cs);

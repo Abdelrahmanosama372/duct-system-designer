@@ -193,7 +193,7 @@ class SelectionWindow final : public CWnd {
                 return 0;
             }
             const auto identity = Autocad::Network::ResolveCurrentVisualization(ids.front());
-            if (!identity) {
+            if (!identity || (identity->type != L"segment" && identity->type != L"air_terminal")) {
                 PropertiesSession::Clear();
                 return 0;
             }
@@ -210,9 +210,8 @@ class SelectionWindow final : public CWnd {
                 item_ids.emplace_back(other->item_id.begin(), other->item_id.end());
             }
             using dsd::application::NetworkItemType;
-            const auto type = identity->type == L"segment"        ? NetworkItemType::Segment
-                              : identity->type == L"air_terminal" ? NetworkItemType::AirTerminal
-                                                                  : NetworkItemType::Damper;
+            const auto type = identity->type == L"segment" ? NetworkItemType::Segment
+                                                           : NetworkItemType::AirTerminal;
             PropertiesSession::Select(
                 {std::string(identity->network_id.begin(), identity->network_id.end()),
                  std::move(item_ids), type});

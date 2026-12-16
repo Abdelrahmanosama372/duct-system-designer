@@ -338,7 +338,7 @@ public:
             CString value;registration.GetDlgItemText(NC_NAME,value);
             if(!value.IsEmpty())++errors;
             if(registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
-               registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled() ||
+               registration.GetDlgItem(NC_DAMPER) ||
                NetworkSession::CanRegister())++errors;
             if(!NetworkSession::Drafts().empty())++errors;
             if(registration.GetDlgItem(NC_REGISTER) || (registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle()&WS_VISIBLE))++errors;
@@ -435,7 +435,7 @@ public:
                 if(byText(L"Configure") || byText(L"Close configuration"))++errors;
                 click(registration.GetDlgItem(ML_MULTI));
                 if(!static_cast<UiButton*>(registration.GetDlgItem(ML_MULTI))->Selected() ||
-                    visible(NC_TERMINAL) || visible(NC_DAMPER) || !visible(NC_ROOT) ||
+                    visible(NC_TERMINAL) || registration.GetDlgItem(NC_DAMPER) || !visible(NC_ROOT) ||
                     !visible(ML_RISERS_SELECT) || !visible(NC_METHOD))++errors;
                 value=static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->ChoiceSummary();if(value.Find(L"2 risers")<0 || value.Find(L"5 connections")<0)++errors;
                 if(!static_cast<UiButton*>(registration.GetDlgItem(ML_RISERS_SELECT))->Selected() ||
@@ -532,7 +532,8 @@ public:
                 click(registration.GetDlgItem(ML_LEVELS_SELECT));
                 if(!byText(L"\x25BC  Ground Floor") || !byText(L"12 selected") ||
                     !byText(L"18 selected") || !byText(L"15 selected"))++errors;
-                click(byText(L"Select air terminals (demo)"));click(byText(L"Select dampers (demo)"));
+                click(byText(L"Select air terminals (demo)"));
+                if(byText(L"Pick damper type") || byText(L"Damper blocks"))++errors;
                 registration.GetDlgItemText(ML_DETAIL_NOTICE,value);if(value.Find(L"no drawing selection")<0)++errors;
                 {CRect rect;registration.GetDlgItem(ML_DETAIL_TITLE)->GetWindowRect(&rect);registration.ScreenToClient(&rect);
                  registration.SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,registration.ScrollPosition()+rect.top-24));Pump();
@@ -551,7 +552,7 @@ public:
                     NetworkSession::Current().form.name!=formBefore.name)++errors;
                 click(registration.GetDlgItem(ML_LEVELS_SELECT));
                 click(registration.GetDlgItem(ML_SINGLE));
-                if(!visible(NC_TERMINAL) || !visible(NC_DAMPER) || visible(ML_RISERS_SELECT))++errors;
+                if(!visible(NC_TERMINAL) || registration.GetDlgItem(NC_DAMPER) || visible(ML_RISERS_SELECT))++errors;
                 registration.GetDlgItemText(NC_INCREMENT,value);if(value!=formBefore.increment)++errors;
                 registration.GetDlgItemText(NC_MATERIAL,value);if(value!=formBefore.material)++errors;
                 click(registration.GetDlgItem(ML_MULTI));click(registration.GetDlgItem(ML_RISERS_SELECT));
@@ -669,13 +670,13 @@ public:
                 registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
                 if(!static_cast<UiButton*>(registration.GetDlgItem(NC_ROOT))->SelectionComplete())++errors;
                 if(!registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
-                   !registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled())++errors;
+                   registration.GetDlgItem(NC_DAMPER))++errors;
                 NetworkSession::Current().network->air_terminal_block_names={L"Terminal"};
                 NetworkSession::Current().network->damper_block_name=L"Damper";
                 registration.SendMessage(WM_DSD_NETWORK_UPDATED);Pump();
                 // The picker summary describes selected instances, not a template name.
                 if(static_cast<UiButton*>(registration.GetDlgItem(NC_TERMINAL))->SelectionComplete() ||
-                   !static_cast<UiButton*>(registration.GetDlgItem(NC_DAMPER))->SelectionComplete())++errors;
+                   registration.GetDlgItem(NC_DAMPER))++errors;
                 registration.GetDlgItemText(NC_TERMINAL_COUNT,value);if(value!=L"0 types")++errors;
                 if(registration.GetDlgItem(NC_TERMINAL_CLEAR)->IsWindowEnabled())++errors;
                 auto& terminalInfos=NetworkSession::Current().network->air_terminal_blocks_infos;
@@ -830,7 +831,7 @@ public:
                 if(registration.GetDlgItem(NC_NAME)->GetStyle()&ES_READONLY)++errors;
                 registration.NewDraft();
                 if(NetworkSession::Current().network || registration.GetDlgItem(NC_TERMINAL)->IsWindowEnabled() ||
-                   registration.GetDlgItem(NC_DAMPER)->IsWindowEnabled() || NetworkSession::CanRegister())++errors;
+                   registration.GetDlgItem(NC_DAMPER) || NetworkSession::CanRegister())++errors;
                 if(static_cast<UiButton*>(registration.GetDlgItem(NC_ROOT))->SelectionComplete())++errors;
                 registration.SetDlgItemText(NC_NAME,L"New network");
                 registration.SendMessage(WM_VSCROLL,SB_TOP);Pump();
@@ -894,7 +895,7 @@ public:
                     auto* tabs=static_cast<CTabCtrl*>(content.GetDlgItem(3701));
                     CWnd* segment=content.GetDlgItem(3801);
                     CWnd* terminal=content.GetDlgItem(3802);
-                    CWnd* damper=content.GetDlgItem(3803);
+                    if(content.GetDlgItem(3803) || tabs->GetItemCount()!=2)++errors;
                     if(segment->GetDlgItem(PC_APPLY)->IsWindowEnabled())++errors;
                     PropertiesSession::Select({"NET-QA",{"DUCT-001"},NetworkItemType::Segment});Pump();
                     if(tabs->GetCurSel()!=0)++errors;
@@ -927,15 +928,10 @@ public:
                     if(PropertiesSession::Read() || terminal->GetDlgItem(EP_APPLY)->IsWindowEnabled() || tabs->GetCurSel()!=1)++errors;
                     Capture(content,L"properties-air-terminals.png");
                     PropertiesSession::Select({"NET-QA",{"VCD-001"},NetworkItemType::Damper});Pump();
-                    if(tabs->GetCurSel()!=2)++errors;
-                    damper->GetDlgItemText(EP_THIRD,value);if(value!=L"AC")++errors;
-                    auto* types=static_cast<CComboBox*>(damper->GetDlgItem(EP_FIRST));types->SetCurSel(types->FindStringExact(-1,L"Fire Damper"));
-                    damper->SetDlgItemText(EP_THIRD,L"500");damper->SendDlgItemMessage(EP_APPLY,BM_CLICK);Pump();
-                    const auto& damperValues=NetworkSession::Current().network->damper_blocks_infos.front().metadata;
-                    if(damperValues.at("width")!="500" || damperValues.at("damper_type")!="Fire Damper")++errors;
-                    if(PropertiesSession::Read() || damper->GetDlgItem(EP_APPLY)->IsWindowEnabled() || tabs->GetCurSel()!=2)++errors;
-                    if(propertyFinishRequests!=3 || labelRefreshRequests!=0)++errors;
-                    Capture(content,L"properties-dampers.png");
+                    if(tabs->GetCurSel()!=1 || terminal->GetDlgItem(EP_APPLY)->IsWindowEnabled())++errors;
+                    const auto retained=read_network_item_metadata(*NetworkSession::Current().network,NetworkItemType::Damper,"VCD-001");
+                    if(retained.at("width")!="AC")++errors;
+                    PropertiesSession::Clear();
                     PropertiesSession::Select({"NET-QA",{"DUCT-001"},NetworkItemType::Segment});Pump();
                     segment->GetDlgItemText(PC_FLOW,value);if(value!=L"350.5")++errors;
                     Capture(content,L"properties-preview.png");
@@ -960,7 +956,7 @@ public:
                         const auto values=read_network_item_metadata(batch,NetworkItemType::Segment,id);
                         if(values.at("flow")!="600" || values.at("width")!="300" || values.at("height")!="200" || values.at("elevation")!="3200" || values.at("elevation_reference")!="BOD")++errors;
                     }
-                    if(PropertiesSession::Read() || propertyFinishRequests!=4 || tabs->GetCurSel()!=0)++errors;
+                    if(PropertiesSession::Read() || propertyFinishRequests!=3 || tabs->GetCurSel()!=0)++errors;
                     update_network_item_metadata(batch,NetworkItemType::AirTerminal,"AT-002",{{"flow","150"},{"width","225"},{"height","175"},{"face_size","400 x 400"}});
                     PropertiesSession::Select({"NET-QA",{"AT-002","AT-001","AT-001"},NetworkItemType::AirTerminal});Pump();
                     terminal->GetDlgItemText(EP_SELECTED,value);if(value!=L"AT-002 - AT-001")++errors;
@@ -971,19 +967,10 @@ public:
                         const auto values=read_network_item_metadata(batch,NetworkItemType::AirTerminal,id);
                         if(values.at("flow")!="300" || values.at("width")!="225" || values.at("height")!="175" || values.at("face_size")!="400 x 400")++errors;
                     }
-                    if(PropertiesSession::Read() || propertyFinishRequests!=5 || tabs->GetCurSel()!=1)++errors;
-                    update_network_item_metadata(batch,NetworkItemType::Damper,"VCD-002",{{"damper_type","Smoke Damper"},{"blade_arrangement","Opposed Blade"},{"width","600"},{"height","350"}});
-                    PropertiesSession::Select({"NET-QA",{"VCD-002","VCD-001"},NetworkItemType::Damper});Pump();
-                    damper->GetDlgItemText(EP_SELECTED,value);if(value!=L"VCD-002 - VCD-001")++errors;
-                    damper->SetDlgItemText(EP_THIRD,L"750");damper->SendDlgItemMessage(EP_APPLY,BM_CLICK);Pump();
-                    for(const auto id:{"VCD-001","VCD-002"}) {
-                        const auto values=read_network_item_metadata(batch,NetworkItemType::Damper,id);
-                        if(values.at("damper_type")!="Smoke Damper" || values.at("blade_arrangement")!="Opposed Blade" || values.at("width")!="750" || values.at("height")!="350")++errors;
-                    }
-                    if(PropertiesSession::Read() || propertyFinishRequests!=6 || labelRefreshRequests!=0 || tabs->GetCurSel()!=2)++errors;
+                    if(PropertiesSession::Read() || propertyFinishRequests!=4 || tabs->GetCurSel()!=1)++errors;
                     PropertiesSession::Select({"NET-QA",{"AT-001","AT-002"},NetworkItemType::AirTerminal});Pump();
                     terminal->SetDlgItemText(EP_FIRST,L"-1");terminal->SendDlgItemMessage(EP_APPLY,BM_CLICK);Pump();
-                    if(!PropertiesSession::Read() || PropertiesSession::Read()->selection.item_ids.size()!=2 || propertyFinishRequests!=6)++errors;
+                    if(!PropertiesSession::Read() || PropertiesSession::Read()->selection.item_ids.size()!=2 || propertyFinishRequests!=4)++errors;
                     if(batch.air_terminal_blocks_infos[0].metadata.at("flow")!="300" || batch.air_terminal_blocks_infos[1].metadata.at("flow")!="300")++errors;
                     PropertiesSession::Select({"NET-QA",{"DUCT-001","DUCT-002"},NetworkItemType::Segment});
                     const auto previous=*PropertiesSession::Read();
@@ -1038,7 +1025,7 @@ public:
                         if(model->IsDlgButtonChecked(D3_ALL_SYSTEMS)!=BST_CHECKED || shown(D3_NETWORK) || shown(D3_NETWORK_LABEL))++errors;
                         const UINT parts[]={D3_DUCTS,D3_FITTINGS,D3_TERMINALS};
                         for(UINT id:parts)if(model->IsDlgButtonChecked(id)!=BST_CHECKED)++errors;
-                        if(model->GetDlgItem(D3_DAMPERS)->IsWindowEnabled() || model->IsDlgButtonChecked(D3_DAMPERS)==BST_CHECKED)++errors;
+                        if(model->GetDlgItem(D3_DAMPERS))++errors;
                         auto* actualNetworks=static_cast<CComboBox*>(model->GetDlgItem(D3_NETWORK));
                         std::vector<std::string> eligible;
                         for(const auto& [id,record]:DuctUi::Application().registered_networks())if(record.consistent())eligible.push_back(id);

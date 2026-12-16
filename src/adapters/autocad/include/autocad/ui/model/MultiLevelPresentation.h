@@ -17,10 +17,10 @@ struct MultiLevelPresentation {
     };
     struct Level {
         std::wstring name;
-        int terminals=0,dampers=0;
+        int terminals=0;
         bool expanded=true;
         std::string id;
-        bool terminal_selected=false,damper_selected=false;
+        bool terminal_selected=false;
         bool operator==(const Level&) const = default;
     };
     // Connection capacity uses all project levels, independently of the visible list.

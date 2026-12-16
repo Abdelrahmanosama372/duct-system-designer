@@ -885,9 +885,9 @@ void Autocad::Network::ExecutePendingAction() {
                 application.describe_network_branch(*session.network, target.segment_id);
             CString prompt;
             prompt.Format(L"Exclude %hs and its downstream branch?\n\nDucts: %zu\nAir terminals: "
-                          L"%zu\nDampers: %zu\n\nOriginal drawing lines and blocks will be kept.",
+                          L"%zu\n\nOriginal drawing lines and blocks will be kept.",
                           target.segment_id.c_str(), branch.duct_ids.size(),
-                          branch.air_terminal_ids.size(), branch.damper_ids.size());
+                          branch.air_terminal_ids.size());
             if (::MessageBoxW(acedGetAcadFrame()->GetSafeHwnd(), prompt, L"Exclude Branch",
                               MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
                 session.busy = false;
@@ -983,12 +983,11 @@ void Autocad::Network::ExecutePendingAction() {
         session.form.segmentCount.Format(L"%zu", session.network->segmented_lines_infos.size());
 
         session.form.status = L"Draft";
-        session.message.Format(L"Draft %hs: %zu ducts, %zu air terminals, %zu "
-                               L"dampers. Analyze the network before registering.",
+        session.message.Format(L"Draft %hs: %zu ducts, %zu air terminals. "
+                               L"Analyze the network before registering.",
                                session.network->id.c_str(),
                                session.network->segmented_lines_infos.size(),
-                               session.network->air_terminal_blocks_infos.size(),
-                               session.network->damper_blocks_infos.size());
+                               session.network->air_terminal_blocks_infos.size());
     } catch (const Cancelled&) {
         session.message = L"Selection cancelled. Previous draft retained.";
     } catch (const std::exception& error) {

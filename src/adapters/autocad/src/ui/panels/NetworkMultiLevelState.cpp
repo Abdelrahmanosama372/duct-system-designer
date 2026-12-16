@@ -13,8 +13,8 @@ std::string id(const std::wstring& text) {return {text.begin(),text.end()};}
 void NetworkMultiLevelUi::Request(const Action& action) {
     using Kind=NetworkActions::MultiLevelRequest::Kind;
     NetworkActions::MultiLevelRequest request{Kind::AddRiser};
-    if (action.kind==Action::PickTerminal || action.kind==Action::PickDamper) {
-        request.kind=action.kind==Action::PickTerminal?Kind::PickTerminal:Kind::PickDamper;
+    if (action.kind==Action::PickTerminal) {
+        request.kind=Kind::PickTerminal;
         request.level_id=m_data.levels.at(action.item).id;
     } else {
         const auto& riser=m_data.risers.at(action.item);
@@ -53,9 +53,7 @@ void NetworkMultiLevelUi::Synchronize() {
                 if (group.level_id!=level.id)continue;
                 const auto belongs=[&](const auto& b){return std::find(group.item_ids.begin(),group.item_ids.end(),b.id)!=group.item_ids.end();};
                 view.terminals=static_cast<int>(std::count_if(network->air_terminal_blocks_infos.begin(),network->air_terminal_blocks_infos.end(),belongs));
-                view.dampers=static_cast<int>(std::count_if(network->damper_blocks_infos.begin(),network->damper_blocks_infos.end(),belongs));
                 view.terminal_selected=!group.air_terminal_block_names.empty();
-                view.damper_selected=group.damper_block_name.has_value();
             }
             data.levels.push_back(view);
         }

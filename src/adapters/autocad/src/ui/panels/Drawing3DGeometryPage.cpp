@@ -115,7 +115,7 @@ LRESULT Drawing3DGeometryPage::OnExportCompleted(WPARAM, LPARAM parameter) {
 }
 void Drawing3DGeometryPage::LayoutContent() {
     const int full = PageWidth() - 56, scopeEnd = Individual() ? 350 : 260;
-    const int contentTop = scopeEnd + 12, contentEnd = contentTop + 230;
+    const int contentTop = scopeEnd + 12, contentEnd = contentTop + 190;
     const int action = contentEnd + 32, status = action + 62;
     Sections({{120, scopeEnd}, {contentTop, contentEnd}, {status, status + 112}});
     Place(D3_TITLE, 28, 20, full, 44);
@@ -128,8 +128,8 @@ void Drawing3DGeometryPage::LayoutContent() {
         Place(D3_NETWORK, 28, 292, full, 240);
     }
     Place(D3_CONTENT_SECTION, 28, contentTop + 12, full, 28);
-    const UINT options[] = {D3_DUCTS, D3_FITTINGS, D3_TERMINALS, D3_DAMPERS};
-    for (int i = 0; i < 4; ++i)
+    const UINT options[] = {D3_DUCTS, D3_FITTINGS, D3_TERMINALS};
+    for (int i = 0; i < 3; ++i)
         Place(options[i], 28, contentTop + 56 + i * 40, full, 28);
     const int buttonWidth = min(full, 280);
     Place(D3_GENERATE, 28 + (full - buttonWidth) / 2, action, buttonWidth, 38);
@@ -154,13 +154,11 @@ int Drawing3DGeometryPage::OnCreate(LPCREATESTRUCT cs) {
     (void)networks;
     Label(L"Model content", D3_CONTENT_SECTION, true);
     static_cast<UiHeading *>(GetDlgItem(D3_CONTENT_SECTION))->SetNumber(2);
-    const UINT options[] = {D3_DUCTS, D3_FITTINGS, D3_TERMINALS, D3_DAMPERS};
-    const wchar_t *names[] = {L"Ducts", L"Fittings", L"Air Terminals",
-                              L"Dampers (not yet supported)"};
-    for (std::size_t i = 0; i < 4; ++i)
+    const UINT options[] = {D3_DUCTS, D3_FITTINGS, D3_TERMINALS};
+    const wchar_t *names[] = {L"Ducts", L"Fittings", L"Air Terminals"};
+    for (std::size_t i = 0; i < 3; ++i)
         Control<CButton>(names[i], BS_AUTOCHECKBOX | (i == 0 ? WS_GROUP : 0), options[i])
-            .SetCheck(i < 3 ? BST_CHECKED : BST_UNCHECKED);
-    GetDlgItem(D3_DAMPERS)->EnableWindow(FALSE);
+            .SetCheck(BST_CHECKED);
     auto &generate = Control<CButton>(L"Generate 3D Model", BS_PUSHBUTTON, D3_GENERATE);
     static_cast<UiButton &>(generate).SetRole(UiStyle::ButtonRole::Generation);
     Label(L"", D3_STATUS);
@@ -188,7 +186,7 @@ BOOL Drawing3DGeometryPage::OnCommand(WPARAM wp, LPARAM lp) {
         Ready();
         return TRUE;
     }
-    if (code == BN_CLICKED && id >= D3_DUCTS && id <= D3_DAMPERS) {
+    if (code == BN_CLICKED && id >= D3_DUCTS && id <= D3_TERMINALS) {
         Ready();
         return TRUE;
     }
