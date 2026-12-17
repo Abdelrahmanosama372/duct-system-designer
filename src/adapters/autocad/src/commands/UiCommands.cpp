@@ -22,53 +22,53 @@ void Autocad::Commands::RegisterUiCommands(void* app_id)
         Autocad::Network::Initialize(app_id);
         Autocad::LevelAreas::Initialize();
         acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DSD_PICK_LEVEL_AREA",L"DSD_PICK_LEVEL_AREA",ACRX_CMD_MODAL|ACRX_CMD_REDRAW,Autocad::LevelAreas::ExecutePendingPick);
-        acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DSD_RECOVER_NETWORKS"),
-            _T("DSD_RECOVER_NETWORKS"),ACRX_CMD_MODAL | ACRX_CMD_REDRAW,Autocad::Persistence::RecoverCurrentDrawing);
-        acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DSD_NETWORK_ACTION"),
-            _T("DSD_NETWORK_ACTION"),ACRX_CMD_MODAL | ACRX_CMD_REDRAW,Autocad::Network::ExecutePendingAction);
-        acedRegCmds->addCommand(_T("DUCT_SYSTEM"),_T("DUCT_VIS_INFO"),
-            _T("DUCT_VIS_INFO"),ACRX_CMD_MODAL,Autocad::Network::IdentifyVisualization);
+        acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DSD_RECOVER_NETWORKS",
+            L"DSD_RECOVER_NETWORKS",ACRX_CMD_MODAL | ACRX_CMD_REDRAW,Autocad::Persistence::RecoverCurrentDrawing);
+        acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DSD_NETWORK_ACTION",
+            L"DSD_NETWORK_ACTION",ACRX_CMD_MODAL | ACRX_CMD_REDRAW,Autocad::Network::ExecutePendingAction);
+        acedRegCmds->addCommand(L"DUCT_SYSTEM",L"DUCT_VIS_INFO",
+            L"DUCT_VIS_INFO",ACRX_CMD_MODAL,Autocad::Network::IdentifyVisualization);
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"),
-            _T("DUCT_PANEL"),
-            _T("DUCT_PANEL"),
+            L"DUCT_SYSTEM",
+            L"DUCT_PANEL",
+            L"DUCT_PANEL",
             ACRX_CMD_MODAL,
             ShowDesignerPalette
         );
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"),
-            _T("DUCT_PANEL_CLOSE"),
-            _T("DUCT_PANEL_CLOSE"),
+            L"DUCT_SYSTEM",
+            L"DUCT_PANEL_CLOSE",
+            L"DUCT_PANEL_CLOSE",
             ACRX_CMD_MODAL,
             HideDesignerPalette
         );
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("NETWORK_PANEL"), _T("NETWORK_PANEL"),
+            L"DUCT_SYSTEM", L"NETWORK_PANEL", L"NETWORK_PANEL",
             ACRX_CMD_MODAL, ShowNetworkPalette);
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("NETWORK_PANEL_CLOSE"), _T("NETWORK_PANEL_CLOSE"),
+            L"DUCT_SYSTEM", L"NETWORK_PANEL_CLOSE", L"NETWORK_PANEL_CLOSE",
             ACRX_CMD_MODAL, HideNetworkPalette);
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("PROPERTIES_PANEL"), _T("PROPERTIES_PANEL"),
+            L"DUCT_SYSTEM", L"PROPERTIES_PANEL", L"PROPERTIES_PANEL",
             ACRX_CMD_MODAL, ShowPropertiesPalette);
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("REPORTS_PANEL"), _T("REPORTS_PANEL"),
+            L"DUCT_SYSTEM", L"REPORTS_PANEL", L"REPORTS_PANEL",
             ACRX_CMD_MODAL, ShowReportsPalette);
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("BOQ_PANEL"), _T("BOQ_PANEL"),
+            L"DUCT_SYSTEM", L"BOQ_PANEL", L"BOQ_PANEL",
             ACRX_CMD_MODAL, ShowReportsPalette);
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("PROJECT_INFO_PANEL"), _T("PROJECT_INFO_PANEL"),
+            L"DUCT_SYSTEM", L"PROJECT_INFO_PANEL", L"PROJECT_INFO_PANEL",
             ACRX_CMD_MODAL, ShowProjectInformationPalette);
 
         acedRegCmds->addCommand(
-            _T("DUCT_SYSTEM"), _T("DRAWING_GENERATION_PANEL"), _T("DRAWING_GENERATION_PANEL"),
+            L"DUCT_SYSTEM", L"DRAWING_GENERATION_PANEL", L"DRAWING_GENERATION_PANEL",
             ACRX_CMD_MODAL, ShowDrawingGenerationPalette);
 
         Autocad::Persistence::Initialize();
@@ -79,5 +79,5 @@ void Autocad::Commands::UnregisterUiCommands()
     Autocad::LevelAreas::Shutdown();
     Autocad::Persistence::Shutdown();
     Autocad::Network::Shutdown();
-    acedRegCmds->removeGroup(_T("DUCT_SYSTEM"));
+    acedRegCmds->removeGroup(L"DUCT_SYSTEM");
 }

@@ -55,7 +55,7 @@ static bool CreateDesignerPalette()
 
     // Create hidden; FloatControlBar supplies the movable, resizable outer frame.
     if (!gPaletteSet->Create(
-        _T("DUCT SYSTEM DESIGNER"),
+        L"DUCT SYSTEM DESIGNER",
         WS_CHILD |
         WS_CLIPCHILDREN |
         WS_CLIPSIBLINGS |
@@ -175,7 +175,7 @@ static void ShowDesignerPalette()
     if (!CreateDesignerPalette())
     {
         acutPrintf(
-            _T("\n[Duct System] Failed to create palette.")
+            L"\n[Duct System] Failed to create palette."
         );
 
         return;
