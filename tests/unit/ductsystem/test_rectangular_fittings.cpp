@@ -1,8 +1,8 @@
-#include "test_helpers.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
+#include "test_helpers.hpp"
 #include <numbers>
 #include <stdexcept>
 
@@ -10,24 +10,26 @@ namespace dsd::ductsystem::test {
 namespace {
 
 TEST(RectangularElbowTest, AcceptsEitherTurnDirectionWithinSupportedRange) {
-    for (double angle : {-174 * std::numbers::pi / 180, -std::numbers::pi / 2,
-                          std::numbers::pi / 2, 6 * std::numbers::pi / 180}) {
+    for (double angle :
+         {-174 * std::numbers::pi / 180, -std::numbers::pi / 2, std::numbers::pi / 2, 6 * std::numbers::pi / 180}) {
         const RectangularElbow elbow{0, 100, pressure, material, angle};
         EXPECT_EQ(elbow.angle, angle);
     }
 }
+
 TEST(RectangularElbowTest, RejectsExcludedBoundariesAndHalfTurns) {
     for (const double degrees : {-180., -175., -5., 5., 175., 180.})
-        EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material,
-            degrees * std::numbers::pi / 180}), std::invalid_argument);
+        EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, degrees * std::numbers::pi / 180}),
+                     std::invalid_argument);
 }
+
 TEST(RectangularElbowTest, DownwardRadiiUseDuctHeight) {
-    const RectangularElbow elbow{0, 100, pressure, material, std::numbers::pi / 2,
-                                400, 200, ElbowOrientation::Downward};
+    const RectangularElbow elbow{
+        0, 100, pressure, material, std::numbers::pi / 2, 400, 200, ElbowOrientation::Downward};
     EXPECT_EQ(elbow.inside_radius(1.5), 300);
     EXPECT_EQ(elbow.centerline_radius(1.5), 400);
-    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, 2,
-        400, 200, ElbowOrientation::Downward}), std::invalid_argument);
+    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, 2, 400, 200, ElbowOrientation::Downward}),
+                 std::invalid_argument);
 }
 
 TEST(RectangularElbowTest, RejectsAnglesOutsideSignedPiRange) {
@@ -38,13 +40,13 @@ TEST(RectangularElbowTest, RejectsAnglesOutsideSignedPiRange) {
 class InvalidElbowAngleTest : public ::testing::TestWithParam<double> {};
 
 TEST_P(InvalidElbowAngleTest, RejectsZeroOrNonFiniteAngle) {
-    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, GetParam()}),
-                 std::invalid_argument);
+    EXPECT_THROW((void)(RectangularElbow{0, 100, pressure, material, GetParam()}), std::invalid_argument);
 }
 
 INSTANTIATE_TEST_SUITE_P(ElbowValidation, InvalidElbowAngleTest,
-    ::testing::Values(0.0, std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity()), invalid_number_name);
+                         ::testing::Values(0.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity()),
+                         invalid_number_name);
 
 TEST(RectangularElbowTest, RadiusIsAbsentUntilWidthIsAssigned) {
     const RectangularElbow elbow{0, 100, pressure, material, 1};
@@ -70,8 +72,9 @@ TEST_P(InvalidRadiusRatioTest, RejectedEvenWhenElbowIsUnsized) {
 }
 
 INSTANTIATE_TEST_SUITE_P(ElbowValidation, InvalidRadiusRatioTest,
-    ::testing::Values(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity()), invalid_number_name);
+                         ::testing::Values(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity()),
+                         invalid_number_name);
 
 TEST(RectangularReducerTest, CanRemainUnsized) {
     const RectangularReducer reducer{0, 100, pressure, material};
@@ -83,18 +86,19 @@ TEST(RectangularReducerTest, CanRemainUnsized) {
 }
 
 TEST(RectangularReducerTest, ValidatesEachReducerSpecificDimension) {
-    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material,
-        std::nullopt, std::nullopt, -1}), std::invalid_argument);
-    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material,
-        std::nullopt, std::nullopt, std::nullopt, -1}), std::invalid_argument);
-    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material,
-        std::nullopt, std::nullopt, std::nullopt, std::nullopt, -1}), std::invalid_argument);
-    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material,
-        std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, -1}),
-        std::invalid_argument);
-    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material,
-        std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, -1}),
-        std::invalid_argument);
+    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material, std::nullopt, std::nullopt, -1}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material, std::nullopt, std::nullopt, std::nullopt, -1}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material, std::nullopt, std::nullopt, std::nullopt,
+                                           std::nullopt, -1}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material, std::nullopt, std::nullopt, std::nullopt,
+                                           std::nullopt, std::nullopt, -1}),
+                 std::invalid_argument);
+    EXPECT_THROW((void)(RectangularReducer{0, 100, pressure, material, std::nullopt, std::nullopt, std::nullopt,
+                                           std::nullopt, std::nullopt, std::nullopt, -1}),
+                 std::invalid_argument);
 }
 
 TEST(RectangularShoeTakeoffTest, OpeningRequiresBothWidthAndTakeoffLength) {
@@ -110,21 +114,21 @@ TEST(RectangularShoeTakeoffTest, OpeningRequiresBothWidthAndTakeoffLength) {
 
 TEST(RectangularShoeTakeoffTest, AcceptsBothSidesAndStoresBranchReference) {
     const RectangularShoeTakeoff left{0, 100, pressure, material, TakeoffSide::Left};
-    const RectangularShoeTakeoff right{1, 100, pressure, material, TakeoffSide::Right,
-                                     200, 150, 42, 150};
+    const RectangularShoeTakeoff right{1, 100, pressure, material, TakeoffSide::Right, 200, 150, 42, 150};
     EXPECT_EQ(left.side, TakeoffSide::Left);
     EXPECT_EQ(right.side, TakeoffSide::Right);
     EXPECT_EQ(right.branch_duct_id, 42);
 }
 
 TEST(RectangularShoeTakeoffTest, RejectsInvalidSide) {
-    EXPECT_THROW((void)(RectangularShoeTakeoff{
-        0, 100, pressure, material, static_cast<TakeoffSide>(99)}), std::invalid_argument);
+    EXPECT_THROW((void)(RectangularShoeTakeoff{0, 100, pressure, material, static_cast<TakeoffSide>(99)}),
+                 std::invalid_argument);
 }
 
 TEST(RectangularShoeTakeoffTest, RejectsInvalidTakeoffLength) {
-    EXPECT_THROW((void)(RectangularShoeTakeoff{0, 100, pressure, material, TakeoffSide::Left,
-        std::nullopt, std::nullopt, std::nullopt, 0}), std::invalid_argument);
+    EXPECT_THROW((void)(RectangularShoeTakeoff{0, 100, pressure, material, TakeoffSide::Left, std::nullopt,
+                                               std::nullopt, std::nullopt, 0}),
+                 std::invalid_argument);
 }
 
 TEST(RectangularEndcapTest, SupportsDeferredDimensionAssignment) {

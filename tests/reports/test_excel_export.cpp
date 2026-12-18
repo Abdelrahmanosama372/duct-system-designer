@@ -1,5 +1,5 @@
-#include "../application/network_test_helpers.hpp"
 #include "../application/multi_level_test_helpers.hpp"
+#include "../application/network_test_helpers.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -22,11 +22,8 @@ DuctNetwork network() {
     auto value = draft({path("A", {{0, 0}, {4000, 0}}), path("B", {{4000, 0}, {8000, 0}})});
     value.name = L"Report network";
     value.flow_source = NetworkFlowSource::AirTerminals;
-    Metadata metadata{{"width", "400"},
-                      {"height", "200"},
-                      {"flow", "1000"},
-                      {"elevation", "5000"},
-                      {"elevation_reference", "COD"}};
+    Metadata metadata{
+        {"width", "400"}, {"height", "200"}, {"flow", "1000"}, {"elevation", "5000"}, {"elevation_reference", "COD"}};
     value.segmented_lines_infos = {{"DUCT-001", {{0, 0}, {4000, 0}}, metadata, {{"A", 0}}},
                                    {"DUCT-002", {{4000, 0}, {8000, 0}}, metadata, {{"B", 0}}}};
     value.network_ids_tree.root_id = "DUCT-001";
@@ -35,14 +32,11 @@ DuctNetwork network() {
     auto inline_terminal = block("T2", L"Other terminal", {4000, 0});
     inline_terminal.rotation = std::numbers::pi / 2;
     value.air_terminal_blocks_infos = {
-        {"AT-001",
-         end,
-         {{"flow", "600"}, {"width", "200"}, {"height", "150"}, {"elevation", "1000"}}},
-        {"AT-002",
-         inline_terminal,
-         {{"flow", "400"}, {"width", "250"}, {"height", "150"}, {"elevation", "1500"}}}};
+        {"AT-001", end, {{"flow", "600"}, {"width", "200"}, {"height", "150"}, {"elevation", "1000"}}},
+        {"AT-002", inline_terminal, {{"flow", "400"}, {"width", "250"}, {"height", "150"}, {"elevation", "1500"}}}};
     return value;
 }
+
 ReportHeader header() {
     return {{}, "NET-001", L"Report network", NetworkSystemType::Supply, "2026-12-06"};
 }
@@ -50,27 +44,36 @@ ReportHeader header() {
 struct ExcelReports : testing::Test {
     std::filesystem::path directory =
         std::filesystem::temp_directory_path() /
-        ("dsd-reports-" +
-         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("dsd-reports-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     DsdApplication app;
+
     void SetUp() override {
         std::filesystem::create_directory(directory);
         app.register_network(network());
     }
+
     void TearDown() override {
         std::error_code ignored;
         std::filesystem::remove_all(directory, ignored);
     }
-    const NetworkModel &model() const { return *app.registered_network_record("NET-001").model; }
+
+    const NetworkModel &model() const {
+        return *app.registered_network_record("NET-001").model;
+    }
+
     dsd::reports::ReportRequest request(std::vector<ReportType> types) const {
         return {{"NET-001"}, std::move(types), directory, false};
     }
 };
 
-std::string part(OpenXLSX::XLZipArchive &zip, const char *path) { return zip.getEntry(path); }
+std::string part(OpenXLSX::XLZipArchive &zip, const char *path) {
+    return zip.getEntry(path);
+}
+
 void load(pugi::xml_document &doc, const std::string &text) {
     ASSERT_TRUE(doc.load_string(text.c_str()));
 }
+
 std::string sheet_path(OpenXLSX::XLZipArchive &zip, const std::string &name) {
     pugi::xml_document book, rels;
     load(book, part(zip, "xl/workbook.xml"));
@@ -82,6 +85,7 @@ std::string sheet_path(OpenXLSX::XLZipArchive &zip, const std::string &name) {
                     return "xl/" + std::string(rel.attribute("Target").value());
     throw std::runtime_error("Report sheet not found: " + name);
 }
+
 pugi::xml_node cell(pugi::xml_document &doc, const char *address) {
     for (auto row : doc.document_element().child("sheetData").children("row"))
         for (auto value : row.children("c"))
@@ -96,8 +100,7 @@ TEST_F(ExcelReports, WeightsUsePreorderPhysicalLengthsIncludingHiddenDuctsAndFit
     std::size_t index = 0;
     bool hidden = false;
     for (const auto *node : model().system->preorder_traversal())
-        if (const auto *duct =
-                dynamic_cast<const dsd::ductsystem::RectangularDuct *>(&node->component())) {
+        if (const auto *duct = dynamic_cast<const dsd::ductsystem::RectangularDuct *>(&node->component())) {
             ASSERT_LT(index, ducts.rows.size());
             const auto &row = ducts.rows[index++];
             EXPECT_EQ(row.component_id, duct->id);
@@ -112,8 +115,7 @@ TEST_F(ExcelReports, WeightsUsePreorderPhysicalLengthsIncludingHiddenDuctsAndFit
         EXPECT_GT(row.area_m2, 0);
         EXPECT_GT(row.largest_side_mm, 0);
     }
-    EXPECT_EQ(ducts.rows.size() + fittings.rows.size(),
-              model().system->preorder_traversal().size());
+    EXPECT_EQ(ducts.rows.size() + fittings.rows.size(), model().system->preorder_traversal().size());
 }
 
 TEST_F(ExcelReports, FormatOneChoosesLongestPhysicalTerminalRouteAndCountsOneGrille) {
@@ -145,8 +147,7 @@ TEST_F(ExcelReports, FormatTwoIncludesAllTerminalRoutesWithTheMaximumFirstAndPre
     const auto data = PressureLossReport2Generator{}.generate(model(), calculation, header());
     ASSERT_EQ(data.routes.size(), 2);
     EXPECT_TRUE(data.routes.front().maximum_loss);
-    EXPECT_EQ(data.routes.front().terminal_id,
-              calculation.tree.maximum_pressure_route().terminal_id);
+    EXPECT_EQ(data.routes.front().terminal_id, calculation.tree.maximum_pressure_route().terminal_id);
     for (const auto &route : data.routes) {
         double total = 0;
         for (const auto &row : route.rows) {
@@ -162,15 +163,14 @@ TEST_F(ExcelReports, FormatTwoIncludesAllTerminalRoutesWithTheMaximumFirstAndPre
 
 TEST_F(ExcelReports, ExportPreservesOpaqueTemplatePartsAndWritesAllFourSheets) {
     const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(
-        app, request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
-                      ReportType::PressureLoss1, ReportType::PressureLoss2}));
+        app, request({ReportType::DuctWeight, ReportType::DuctFittingWeight, ReportType::PressureLoss1,
+                      ReportType::PressureLoss2}));
     ASSERT_EQ(result.files.size(), 1);
     OpenXLSX::XLZipArchive original, output;
     original.open((source / "data/reports/system_reports.xlsm").string());
     output.open(result.files.front().string());
-    for (const auto *name :
-         {"xl/vbaProject.bin", "xl/styles.xml", "xl/sharedStrings.xml", "xl/worksheets/sheet1.xml",
-          "xl/worksheets/sheet2.xml", "xl/worksheets/sheet10.xml"})
+    for (const auto *name : {"xl/vbaProject.bin", "xl/styles.xml", "xl/sharedStrings.xml", "xl/worksheets/sheet1.xml",
+                             "xl/worksheets/sheet2.xml", "xl/worksheets/sheet10.xml"})
         EXPECT_EQ(part(original, name), part(output, name)) << name;
     pugi::xml_document book;
     load(book, part(output, "xl/workbook.xml"));
@@ -179,11 +179,8 @@ TEST_F(ExcelReports, ExportPreservesOpaqueTemplatePartsAndWritesAllFourSheets) {
         if (!sheet.attribute("state") || std::string(sheet.attribute("state").value()) == "visible")
             ++visible;
     EXPECT_EQ(visible, 4);
-    const auto active = book.document_element()
-                            .child("bookViews")
-                            .child("workbookView")
-                            .attribute("activeTab")
-                            .as_uint();
+    const auto active =
+        book.document_element().child("bookViews").child("workbookView").attribute("activeTab").as_uint();
     EXPECT_GE(active, 12);
     pugi::xml_document weight;
     load(weight, output.getEntry(sheet_path(output, "NET-001 Ducts 1")));
@@ -194,14 +191,13 @@ TEST_F(ExcelReports, ExportPreservesOpaqueTemplatePartsAndWritesAllFourSheets) {
     EXPECT_FALSE(cell(weight, "I21").child("v")); // Formula stays in the supplied template.
     const auto weight_path = std::filesystem::path(sheet_path(output, "NET-001 Ducts 1"));
     pugi::xml_document controls;
-    load(controls, output.getEntry((weight_path.parent_path() / "_rels" /
-                                    (weight_path.filename().string() + ".rels"))
-                                       .generic_string()));
+    load(controls,
+         output.getEntry(
+             (weight_path.parent_path() / "_rels" / (weight_path.filename().string() + ".rels")).generic_string()));
     bool copied_drawing = false;
     for (auto rel : controls.document_element().children("Relationship")) {
-        const auto target = (weight_path.parent_path() / rel.attribute("Target").value())
-                                .lexically_normal()
-                                .generic_string();
+        const auto target =
+            (weight_path.parent_path() / rel.attribute("Target").value()).lexically_normal().generic_string();
         EXPECT_TRUE(output.hasEntry(target)) << target;
         if (std::string(rel.attribute("Type").value()).ends_with("/drawing")) {
             EXPECT_NE(target, "xl/drawings/drawing1.xml");
@@ -215,21 +211,19 @@ TEST_F(ExcelReports, ExportPreservesOpaqueTemplatePartsAndWritesAllFourSheets) {
     const auto data = PressureLossReport1Generator{}.generate(model(), header());
     EXPECT_EQ(cell(pressure, "F48").child("v").text().as_int(), 1);
     EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 0);
-    EXPECT_DOUBLE_EQ(cell(pressure, "C17").child("v").text().as_double(),
-                     data.sections.front().length_m);
+    EXPECT_DOUBLE_EQ(cell(pressure, "C17").child("v").text().as_double(), data.sections.front().length_m);
     const auto last = 2 + data.sections.size();
     for (auto row : pressure.document_element().child("sheetData").children("row"))
         if (row.attribute("r").as_uint() >= 14 && row.attribute("r").as_uint() <= 41)
-            EXPECT_LE(std::distance(row.children("c").begin(), row.children("c").end()),
-                      static_cast<long>(last + 2));
+            EXPECT_LE(std::distance(row.children("c").begin(), row.children("c").end()), static_cast<long>(last + 2));
     EXPECT_STREQ(cell(pressure, "Q48").child("f").text().get(), "G59");
     EXPECT_TRUE(cell(pressure,
                      "P44")); // Summary block was not deleted with unused duct columns.
     pugi::xml_document pressure2;
     load(pressure2, output.getEntry(sheet_path(output, "NET-001 Pressure 2")));
-    EXPECT_NE(std::string(cell(pressure2, "A21").child("is").child("t").text().get())
-                  .find("Maximum pressure-loss route"),
-              std::string::npos);
+    EXPECT_NE(
+        std::string(cell(pressure2, "A21").child("is").child("t").text().get()).find("Maximum pressure-loss route"),
+        std::string::npos);
 }
 
 TEST_F(ExcelReports, WeightOverflowCreatesContinuationSheetsWithoutLosingRows) {
@@ -237,8 +231,7 @@ TEST_F(ExcelReports, WeightOverflowCreatesContinuationSheetsWithoutLosingRows) {
     for (int i = 0; i < 113; ++i)
         data.rows.push_back({i, 400, 200, static_cast<double>(i + 1)});
     const auto destination = directory / "overflow.xlsm";
-    dsd::reports::ExcelExporter{}.export_workbook(source / "data/reports/system_reports.xlsm",
-                                                  destination, {data});
+    dsd::reports::ExcelExporter{}.export_workbook(source / "data/reports/system_reports.xlsm", destination, {data});
     OpenXLSX::XLZipArchive output;
     output.open(destination.string());
     pugi::xml_document book;
@@ -263,20 +256,18 @@ TEST_F(ExcelReports, ExistingOutputsAreNotOverwrittenAndNonSupplyFormatTwoIsOmit
     EXPECT_EQ(result.files.size(), 1);
     EXPECT_EQ(result.notes.size(), 1);
     const auto size = std::filesystem::file_size(result.files.front());
-    EXPECT_THROW((void)dsd::reports::ReportManager{source / "data"}.export_reports(
-                     app, request({ReportType::DuctWeight})),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        (void)dsd::reports::ReportManager{source / "data"}.export_reports(app, request({ReportType::DuctWeight})),
+        std::invalid_argument);
     EXPECT_EQ(std::filesystem::file_size(result.files.front()), size);
-    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
-                            std::filesystem::directory_iterator{}),
-              1);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}), 1);
 }
 
 TEST_F(ExcelReports, InconsistentNetworkDoesNotCreateAnyWorkbook) {
     app.update_source_consistency("NET-001", {"A"});
-    EXPECT_THROW((void)dsd::reports::ReportManager{source / "data"}.export_reports(
-                     app, request({ReportType::DuctWeight})),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        (void)dsd::reports::ReportManager{source / "data"}.export_reports(app, request({ReportType::DuctWeight})),
+        std::invalid_argument);
     EXPECT_TRUE(std::filesystem::is_empty(directory));
 }
 
@@ -287,16 +278,14 @@ TEST_F(ExcelReports, MultipleNetworksCanShareOneWorkbookOrUseSeparateWorkbooks) 
     app.register_network(second);
     auto selection = request({ReportType::DuctWeight});
     selection.network_ids.push_back("NET-002");
-    const auto combined =
-        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    const auto combined = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(combined.files.size(), 1);
     OpenXLSX::XLZipArchive output;
     output.open(combined.files.front().string());
     EXPECT_NO_THROW((void)sheet_path(output, "NET-001 Ducts 1"));
     EXPECT_NO_THROW((void)sheet_path(output, "NET-002 Ducts 1"));
     selection.separate_workbooks = true;
-    const auto separate =
-        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    const auto separate = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(separate.files.size(), 2);
     EXPECT_EQ(separate.files[0].filename(), "NET-001_Reports.xlsm");
     EXPECT_EQ(separate.files[1].filename(), "NET-002_Reports.xlsm");
@@ -305,37 +294,32 @@ TEST_F(ExcelReports, MultipleNetworksCanShareOneWorkbookOrUseSeparateWorkbooks) 
 TEST_F(ExcelReports, MissingTemplateLeavesNoStagedOrPublishedReports) {
     auto data = directory / "missing-data";
     std::filesystem::create_directory(data);
-    EXPECT_THROW((void)dsd::reports::ReportManager{data}.export_reports(
-                     app, request({ReportType::DuctWeight})),
+    EXPECT_THROW((void)dsd::reports::ReportManager{data}.export_reports(app, request({ReportType::DuctWeight})),
                  std::exception);
-    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
-                            std::filesystem::directory_iterator{}),
-              1);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}), 1);
 }
 
 TEST_F(ExcelReports, FormatOneRoundsElbowAnglesUpAndAssignsFittingsToTheirUpstreamDuct) {
     using namespace dsd::ductsystem;
     const auto config = model().system->config();
-    auto root = std::make_shared<SheetMetalNode>(std::make_unique<RectangularDuct>(
-        0, 600, config.pressure_level, config.material, 400, 200, 1000));
+    auto root = std::make_shared<SheetMetalNode>(
+        std::make_unique<RectangularDuct>(0, 600, config.pressure_level, config.material, 400, 200, 1000));
     auto last = root;
     int id = 1;
     for (double degrees : {20., 30., 31., 45., 46., 120.}) {
-        auto child = std::make_shared<SheetMetalNode>(
-            std::make_unique<RectangularElbow>(id++, 600, config.pressure_level, config.material,
-                                               degrees * std::numbers::pi / 180, 400, 200));
+        auto child = std::make_shared<SheetMetalNode>(std::make_unique<RectangularElbow>(
+            id++, 600, config.pressure_level, config.material, degrees * std::numbers::pi / 180, 400, 200));
         last->add_child(child);
         last = child;
     }
     for (auto size : {std::pair{800., 100.}, std::pair{800., 200.}, std::pair{200., 100.}}) {
-        auto child = std::make_shared<SheetMetalNode>(
-            std::make_unique<RectangularReducer>(id++, 600, config.pressure_level, config.material,
-                                                 400, 200, 400, 200, size.first, size.second, 300));
+        auto child = std::make_shared<SheetMetalNode>(std::make_unique<RectangularReducer>(
+            id++, 600, config.pressure_level, config.material, 400, 200, 400, 200, size.first, size.second, 300));
         last->add_child(child);
         last = child;
     }
-    last->add_child(std::make_shared<SheetMetalNode>(std::make_unique<RectangularDuct>(
-        99, 600, config.pressure_level, config.material, 200, 100, 500)));
+    last->add_child(std::make_shared<SheetMetalNode>(
+        std::make_unique<RectangularDuct>(99, 600, config.pressure_level, config.material, 200, 100, 500)));
     NetworkModel fixture;
     fixture.system = std::make_shared<DuctSystem>("Report test", DuctFittingTree{root}, config);
     fixture.topology.air_terminals.push_back(model().topology.air_terminals.front());
@@ -360,8 +344,8 @@ TEST_F(ExcelReports, ManualNetworkWithoutTerminalsExportsAllFourSheetsWithoutGri
     value.air_terminals_blocks_vis_rectangles.clear();
     app.register_network(value);
     const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(
-        app, request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
-                      ReportType::PressureLoss1, ReportType::PressureLoss2}));
+        app, request({ReportType::DuctWeight, ReportType::DuctFittingWeight, ReportType::PressureLoss1,
+                      ReportType::PressureLoss2}));
     ASSERT_EQ(result.files.size(), 1);
     OpenXLSX::XLZipArchive output;
     output.open(result.files.front().string());
@@ -374,9 +358,8 @@ TEST_F(ExcelReports, ManualNetworkWithoutTerminalsExportsAllFourSheetsWithoutGri
     EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 0);
     pugi::xml_document pressure2;
     load(pressure2, output.getEntry(sheet_path(output, "NET-001 Pressure 2")));
-    EXPECT_NE(
-        std::string(cell(pressure2, "A21").child("is").child("t").text().get()).find("DUCT-002"),
-        std::string::npos);
+    EXPECT_NE(std::string(cell(pressure2, "A21").child("is").child("t").text().get()).find("DUCT-002"),
+              std::string::npos);
 }
 
 DuctNetwork register_multi_level(DsdApplication &app, DuctNetwork value) {
@@ -384,18 +367,18 @@ DuctNetwork register_multi_level(DsdApplication &app, DuctNetwork value) {
     value.name += L" " + std::wstring(value.id.begin(), value.id.end());
     ProjectInformation project;
     for (const auto &level : value.multi_level->levels)
-        project.building_levels.push_back(
-            {level.level_id, std::wstring(level.level_id.begin(), level.level_id.end()),
-             level.floor_elevation_mm, "A0"});
+        project.building_levels.push_back({level.level_id, std::wstring(level.level_id.begin(), level.level_id.end()),
+                                           level.floor_elevation_mm, "A0"});
     app.register_project_information(project);
     app.register_network(value);
     return value;
 }
+
 TEST_F(ExcelReports, MultiLevelWorkbookContainsAllPhysicalComponentsAndEveryTerminalRoute) {
     const auto value = register_multi_level(app, three_level_network());
     const auto &snapshot = *app.registered_network_record(value.id).model;
-    auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
-                              ReportType::PressureLoss1, ReportType::PressureLoss2});
+    auto selection = request(
+        {ReportType::DuctWeight, ReportType::DuctFittingWeight, ReportType::PressureLoss1, ReportType::PressureLoss2});
     selection.network_ids = {value.id};
     const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(result.files.size(), 1);
@@ -411,14 +394,12 @@ TEST_F(ExcelReports, MultiLevelWorkbookContainsAllPhysicalComponentsAndEveryTerm
     const auto duct_data = DuctWeightReportGenerator{}.generate(snapshot, info);
     for (std::size_t i = 0; i < duct_data.rows.size(); ++i) {
         const auto address = "D" + std::to_string(21 + i);
-        EXPECT_DOUBLE_EQ(cell(ducts, address.c_str()).child("v").text().as_double(),
-                         duct_data.rows[i].length_m);
+        EXPECT_DOUBLE_EQ(cell(ducts, address.c_str()).child("v").text().as_double(), duct_data.rows[i].length_m);
     }
     const auto fitting_data = DuctFittingWeightReportGenerator{}.generate(snapshot, info);
     for (std::size_t i = 0; i < fitting_data.rows.size(); ++i) {
         const auto address = "D" + std::to_string(21 + i);
-        EXPECT_NEAR(cell(fittings, address.c_str()).child("v").text().as_double(),
-                    fitting_data.rows[i].area_m2, 1e-12);
+        EXPECT_NEAR(cell(fittings, address.c_str()).child("v").text().as_double(), fitting_data.rows[i].area_m2, 1e-12);
     }
     EXPECT_DOUBLE_EQ(cell(pressure1, "C15").child("v").text().as_double(), 800);
     EXPECT_EQ(cell(pressure1, "F48").child("v").text().as_int(), 1);
@@ -429,47 +410,43 @@ TEST_F(ExcelReports, MultiLevelWorkbookContainsAllPhysicalComponentsAndEveryTerm
     std::size_t routes = 0;
     for (auto row : pressure2.document_element().child("sheetData").children("row")) {
         const auto number = std::string(row.attribute("r").value());
-        if (std::string(
-                cell(pressure2, ("B" + number).c_str()).child("is").child("t").text().get()) !=
-            "Route total")
+        if (std::string(cell(pressure2, ("B" + number).c_str()).child("is").child("t").text().get()) != "Route total")
             continue;
         ASSERT_LT(routes, data.routes.size());
         EXPECT_NEAR(cell(pressure2, ("J" + number).c_str()).child("v").text().as_double(),
                     data.routes[routes++].total_loss_pa, 1e-10);
     }
     EXPECT_EQ(routes, data.routes.size());
-    EXPECT_FALSE(
-        app.registered_network_record(value.id).generation); // Reports need no drawing entities.
+    EXPECT_FALSE(app.registered_network_record(value.id).generation); // Reports need no drawing entities.
     EXPECT_TRUE(output.hasEntry("xl/vbaProject.bin"));
 }
+
 TEST_F(ExcelReports, MixedSingleAndMultiLevelSelectionSupportsCombinedAndSeparateWorkbooks) {
     const auto value = register_multi_level(app, two_riser_network());
     auto selection = request({ReportType::DuctWeight});
     selection.network_ids.push_back(value.id);
-    const auto combined =
-        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    const auto combined = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(combined.files.size(), 1);
     OpenXLSX::XLZipArchive output;
     output.open(combined.files[0].string());
     EXPECT_NO_THROW(sheet_path(output, "NET-001 Ducts 1"));
     EXPECT_NO_THROW(sheet_path(output, value.id + " Ducts 1"));
     selection.separate_workbooks = true;
-    const auto separate =
-        dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+    const auto separate = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(separate.files.size(), 2);
     EXPECT_EQ(separate.files[1].filename(), value.id + "_Reports.xlsm");
 }
+
 TEST_F(ExcelReports, MultiLevelReturnAndExhaustOmitOnlyTheSupplyPressureReport) {
     for (auto type : {NetworkSystemType::Return, NetworkSystemType::Exhaust}) {
         auto network = two_level_network();
         network.system_type = type;
         const auto value = register_multi_level(app, network);
-        auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
-                                  ReportType::PressureLoss1, ReportType::PressureLoss2});
+        auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight, ReportType::PressureLoss1,
+                                  ReportType::PressureLoss2});
         selection.network_ids = {value.id};
         selection.separate_workbooks = true;
-        const auto result =
-            dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
+        const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
         ASSERT_EQ(result.files.size(), 1);
         EXPECT_EQ(result.notes.size(), 1);
         OpenXLSX::XLZipArchive output;
@@ -483,6 +460,7 @@ TEST_F(ExcelReports, MultiLevelReturnAndExhaustOmitOnlyTheSupplyPressureReport) 
         EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 1);
     }
 }
+
 TEST_F(ExcelReports, MultiLevelManualDimensionOnlyNetworksExportZeroLossesWithoutGrilles) {
     auto network = two_level_network();
     network.air_terminal_blocks_infos.clear();
@@ -494,8 +472,8 @@ TEST_F(ExcelReports, MultiLevelManualDimensionOnlyNetworksExportZeroLossesWithou
         for (auto &span : riser.spans)
             span.inputs["flow"] = "0";
     const auto value = register_multi_level(app, network);
-    auto selection = request({ReportType::DuctWeight, ReportType::DuctFittingWeight,
-                              ReportType::PressureLoss1, ReportType::PressureLoss2});
+    auto selection = request(
+        {ReportType::DuctWeight, ReportType::DuctFittingWeight, ReportType::PressureLoss1, ReportType::PressureLoss2});
     selection.network_ids = {value.id};
     const auto result = dsd::reports::ReportManager{source / "data"}.export_reports(app, selection);
     ASSERT_EQ(result.files.size(), 1);
@@ -506,9 +484,8 @@ TEST_F(ExcelReports, MultiLevelManualDimensionOnlyNetworksExportZeroLossesWithou
     EXPECT_EQ(cell(pressure, "F48").child("v").text().as_int(), 0);
     EXPECT_EQ(cell(pressure, "F49").child("v").text().as_int(), 0);
     load(pressure, output.getEntry(sheet_path(output, value.id + " Pressure 2")));
-    EXPECT_NE(
-        std::string(cell(pressure, "A21").child("is").child("t").text().get()).find("DUCT-002"),
-        std::string::npos);
+    EXPECT_NE(std::string(cell(pressure, "A21").child("is").child("t").text().get()).find("DUCT-002"),
+              std::string::npos);
 }
 
 TEST_F(ExcelReports, InconsistentMultiLevelNetworkDoesNotPublishPartOfAMixedBatch) {
@@ -516,8 +493,7 @@ TEST_F(ExcelReports, InconsistentMultiLevelNetworkDoesNotPublishPartOfAMixedBatc
     app.update_source_consistency(value.id, {"missing-riser-indicator"});
     auto selection = request({ReportType::DuctWeight, ReportType::PressureLoss2});
     selection.network_ids.push_back(value.id);
-    EXPECT_THROW(dsd::reports::ReportManager{source / "data"}.export_reports(app, selection),
-                 std::invalid_argument);
+    EXPECT_THROW(dsd::reports::ReportManager{source / "data"}.export_reports(app, selection), std::invalid_argument);
     EXPECT_TRUE(std::filesystem::is_empty(directory));
 }
 

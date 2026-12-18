@@ -7,6 +7,6 @@ struct MatchedEquipment {
     std::vector<BlockInfo> dampers;
     std::vector<geometry::Point> split_points;
 };
-MatchedEquipment match_equipment(const DuctNetwork& draft,
-                                 const std::vector<geometry::Block>& blocks);
+
+MatchedEquipment match_equipment(const DuctNetwork &draft, const std::vector<geometry::Block> &blocks);
 } // namespace dsd::application::detail

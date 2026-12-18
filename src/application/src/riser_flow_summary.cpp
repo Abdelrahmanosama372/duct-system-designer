@@ -1,6 +1,7 @@
 #include "application/riser_flow_summary.hpp"
 #include "application/multi_level_drawing.hpp"
 #include "application/network_input_resolver.hpp"
+
 namespace dsd::application {
 std::map<std::string, std::optional<double>> riser_connection_flows(const DuctNetwork &network) {
     std::map<std::string, std::optional<double>> result;
@@ -19,8 +20,7 @@ std::map<std::string, std::optional<double>> riser_connection_flows(const DuctNe
             const auto &duct = topology.ducts[i];
             if (std::holds_alternative<VerticalDuctAxis>(duct.axis))
                 continue;
-            if (duct.parent &&
-                std::holds_alternative<HorizontalDuctAxis>(topology.ducts[*duct.parent].axis))
+            if (duct.parent && std::holds_alternative<HorizontalDuctAxis>(topology.ducts[*duct.parent].axis))
                 group[i] = group[*duct.parent];
             else {
                 group[i] = i;
@@ -33,26 +33,22 @@ std::map<std::string, std::optional<double>> riser_connection_flows(const DuctNe
         for (const auto &riser : network.multi_level->risers) {
             for (const auto &connection : riser.connections) {
                 const auto &levels = network.multi_level->levels;
-                const auto &level = *std::find_if(levels.begin(), levels.end(), [&](const auto &l) {
-                    return l.level_id == connection.level_id;
-                });
+                const auto &level = *std::find_if(levels.begin(), levels.end(),
+                                                  [&](const auto &l) { return l.level_id == connection.level_id; });
                 std::vector<LineInfo> segments;
                 for (const auto &s : network.segmented_lines_infos)
-                    if (std::find(level.item_ids.begin(), level.item_ids.end(), s.id) !=
-                        level.item_ids.end())
+                    if (std::find(level.item_ids.begin(), level.item_ids.end(), s.id) != level.item_ids.end())
                         segments.push_back(s);
-                const auto attached = connection_attachment(connection, segments,
-                                                            network.options.connection_tolerance_mm)
-                                          .first;
+                const auto attached =
+                    connection_attachment(connection, segments, network.options.connection_tolerance_mm).first;
                 const auto duct = std::find_if(topology.ducts.begin(), topology.ducts.end(),
                                                [&](const auto &d) { return d.id == attached; });
                 const auto i = static_cast<std::size_t>(duct - topology.ducts.begin());
                 double flow = std::max(0.0, local_flow.at(group[i]));
                 for (const auto &span : riser.spans)
                     if (span.upper_connection_id == connection.id) {
-                        const auto downstream =
-                            std::find_if(topology.ducts.begin(), topology.ducts.end(),
-                                         [&](const auto &d) { return d.id == span.id; });
+                        const auto downstream = std::find_if(topology.ducts.begin(), topology.ducts.end(),
+                                                             [&](const auto &d) { return d.id == span.id; });
                         flow += downstream->flow;
                     }
                 result.at(connection.id) = flow;

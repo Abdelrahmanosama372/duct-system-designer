@@ -1,13 +1,12 @@
 #include "application/network_persistence.hpp"
-#include <set>
 #include <algorithm>
+#include <set>
 
 namespace dsd::application::persistence {
-RecoveryPlan NetworkRecoveryService::plan(
-    const NetworkRecord &record,
-    const std::function<bool(const std::string &, bool)> &source_exists,
-    const std::function<bool(const EntityDefinition &)> &output_exists,
-    const std::vector<BuildingLevel>& project_levels) const {
+RecoveryPlan NetworkRecoveryService::plan(const NetworkRecord &record,
+                                          const std::function<bool(const std::string &, bool)> &source_exists,
+                                          const std::function<bool(const EntityDefinition &)> &output_exists,
+                                          const std::vector<BuildingLevel> &project_levels) const {
     RecoveryPlan result;
     std::set<std::pair<std::string, bool>> sources;
     const auto &network = record.registered.network;
@@ -23,15 +22,15 @@ RecoveryPlan NetworkRecoveryService::plan(
     for (const auto &block : network.damper_blocks_infos)
         sources.emplace(block.raw_block.source_id, true);
     if (network.multi_level) {
-        for (const auto& level : network.multi_level->levels) {
+        for (const auto &level : network.multi_level->levels) {
             const auto current = std::find_if(project_levels.begin(), project_levels.end(),
-                [&](const auto& candidate) { return candidate.id == level.level_id; });
+                                              [&](const auto &candidate) { return candidate.id == level.level_id; });
             if (current == project_levels.end() || current->boundary_handle.empty())
                 result.missing_sources.push_back("level:" + level.level_id);
             sources.emplace(level.boundary_handle, false);
         }
-        for (const auto& riser : network.multi_level->risers)
-            for (const auto& connection : riser.connections)
+        for (const auto &riser : network.multi_level->risers)
+            for (const auto &connection : riser.connections)
                 sources.emplace(connection.source_handle, false);
     }
     if (!network.root)

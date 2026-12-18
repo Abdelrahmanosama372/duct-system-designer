@@ -1,5 +1,5 @@
-#include "sizing_fixture.hpp"
 #include "sizing/equal_velocity.hpp"
+#include "sizing_fixture.hpp"
 
 #include <cmath>
 #include <limits>
@@ -21,10 +21,9 @@ TEST(SizingUnits, ConvertsExternalUnitsToSI) {
 
 TEST_F(SizingTest, EquivalentDiameterMatchesReferenceAndIsSymmetric) {
     EXPECT_NEAR(DuctSizer::equivalent_diameter(600, 300), 457.01246, 0.00005);
-    EXPECT_DOUBLE_EQ(DuctSizer::equivalent_diameter(600, 300),
-                     DuctSizer::equivalent_diameter(300, 600));
-    for (double invalid : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
+    EXPECT_DOUBLE_EQ(DuctSizer::equivalent_diameter(600, 300), DuctSizer::equivalent_diameter(300, 600));
+    for (double invalid :
+         {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
         EXPECT_THROW((void)DuctSizer::equivalent_diameter(invalid, 300), std::invalid_argument);
         EXPECT_THROW((void)DuctSizer::equivalent_diameter(600, invalid), std::invalid_argument);
         EXPECT_THROW((void)EqualVelocityDuctSizer{make_config()}.find_eqv_rectangular_duct_dimensions(invalid, 550),
@@ -61,16 +60,13 @@ TEST_F(SizingTest, EquivalentRectangleStartsFromSuppliedGridWidth) {
 TEST_F(SizingTest, EquivalentRectangleRejectsNonGridOrOutOfBoundsStartingWidth) {
     const EqualVelocityDuctSizer sizer{make_config()};
 
-    EXPECT_THROW((void)sizer.find_eqv_rectangular_duct_dimensions(400, 499),
-                 std::invalid_argument);
-    EXPECT_THROW((void)sizer.find_eqv_rectangular_duct_dimensions(400, 2025),
-                 std::invalid_argument);
+    EXPECT_THROW((void)sizer.find_eqv_rectangular_duct_dimensions(400, 499), std::invalid_argument);
+    EXPECT_THROW((void)sizer.find_eqv_rectangular_duct_dimensions(400, 2025), std::invalid_argument);
 }
 
 TEST(SizingSolver, PreservesConservativeBoundsAtConfiguredTolerance) {
     for (double epsilon : {1e-3, 1e-9}) {
-        const auto [lower, upper] = SolverAccess::bisect(0, 2,
-            [](double x) { return x * x >= 2; }, epsilon, 40);
+        const auto [lower, upper] = SolverAccess::bisect(0, 2, [](double x) { return x * x >= 2; }, epsilon, 40);
         EXPECT_LE(lower, std::sqrt(2));
         EXPECT_GE(upper, std::sqrt(2));
         EXPECT_LE(upper - lower, epsilon);

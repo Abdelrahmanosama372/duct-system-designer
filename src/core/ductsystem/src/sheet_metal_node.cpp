@@ -6,22 +6,24 @@
 
 namespace dsd::ductsystem {
 
-SheetMetalNode::SheetMetalNode(std::unique_ptr<SheetMetalComponent> component)
-    : component_(std::move(component)) {
-    if (!component_) throw std::invalid_argument("Node requires a component");
+SheetMetalNode::SheetMetalNode(std::unique_ptr<SheetMetalComponent> component) : component_(std::move(component)) {
+    if (!component_)
+        throw std::invalid_argument("Node requires a component");
 }
 
 bool SheetMetalNode::is_duct_fitting() const {
-    return dynamic_cast<const RectangularDuctFitting*>(component_.get()) != nullptr;
+    return dynamic_cast<const RectangularDuctFitting *>(component_.get()) != nullptr;
 }
 
-SheetMetalNode& SheetMetalNode::add_child(const std::shared_ptr<SheetMetalNode>& child) {
-    if (!child) throw std::invalid_argument("Child must not be null");
+SheetMetalNode &SheetMetalNode::add_child(const std::shared_ptr<SheetMetalNode> &child) {
+    if (!child)
+        throw std::invalid_argument("Child must not be null");
     if (!child->parent_.expired()) {
         throw std::invalid_argument("Child is already attached to a parent");
     }
     const auto self = weak_from_this().lock();
-    if (!self) throw std::invalid_argument("Parent node must be owned by shared_ptr");
+    if (!self)
+        throw std::invalid_argument("Parent node must be owned by shared_ptr");
     for (auto ancestor = self; ancestor; ancestor = ancestor->parent_.lock()) {
         if (ancestor == child) {
             throw std::invalid_argument("Attaching this child would create a cycle");
@@ -32,10 +34,10 @@ SheetMetalNode& SheetMetalNode::add_child(const std::shared_ptr<SheetMetalNode>&
     return *child;
 }
 
-SheetMetalNode& SheetMetalNode::insert_between(
-    SheetMetalNode& child, const std::shared_ptr<SheetMetalNode>& intermediate) {
+SheetMetalNode &SheetMetalNode::insert_between(SheetMetalNode &child,
+                                               const std::shared_ptr<SheetMetalNode> &intermediate) {
     const auto position = std::find_if(children_.begin(), children_.end(),
-        [&child](const auto& candidate) { return candidate.get() == &child; });
+                                       [&child](const auto &candidate) { return candidate.get() == &child; });
     if (child.parent_.lock().get() != this || position == children_.end()) {
         throw std::invalid_argument("Child is not attached to this parent");
     }
@@ -43,7 +45,8 @@ SheetMetalNode& SheetMetalNode::insert_between(
         throw std::invalid_argument("Intermediate node must be unattached and have no children");
     }
     const auto self = weak_from_this().lock();
-    if (!self) throw std::invalid_argument("Parent node must be owned by shared_ptr");
+    if (!self)
+        throw std::invalid_argument("Parent node must be owned by shared_ptr");
     for (auto ancestor = self; ancestor; ancestor = ancestor->parent_.lock()) {
         if (ancestor == intermediate || &child == intermediate.get()) {
             throw std::invalid_argument("Intermediate node would create a cycle");

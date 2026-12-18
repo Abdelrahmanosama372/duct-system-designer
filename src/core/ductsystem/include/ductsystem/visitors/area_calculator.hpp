@@ -1,10 +1,10 @@
 #pragma once
 
 #include "ductsystem/fitting_sizing_config.hpp"
-#include "ductsystem/visitors/sheet_metal_component_visitor.hpp"
 #include "ductsystem/visitors/sheet_metal_component_const_visitor.hpp"
-#include <stdexcept>
+#include "ductsystem/visitors/sheet_metal_component_visitor.hpp"
 #include <optional>
+#include <stdexcept>
 
 namespace dsd::ductsystem {
 
@@ -17,20 +17,19 @@ public:
 // No per-ID cache or total is accumulated.
 class AreaCalculatorVisitor final : public SheetMetalComponentVisitor, public SheetMetalComponentConstVisitor {
 public:
-    explicit AreaCalculatorVisitor(const FittingSizingConfig& config);
+    explicit AreaCalculatorVisitor(const FittingSizingConfig &config);
 
-    void visit_rectangular_duct(RectangularDuct& component) override;
-    void visit_rectangular_elbow(RectangularElbow& component) override;
-    void visit_rectangular_shoetakeoff(
-        RectangularShoeTakeoff& component) override;
-    void visit_rectangular_reducer(RectangularReducer& component) override;
-    void visit_rectangular_endcap(RectangularEndcap& component) override;
+    void visit_rectangular_duct(RectangularDuct &component) override;
+    void visit_rectangular_elbow(RectangularElbow &component) override;
+    void visit_rectangular_shoetakeoff(RectangularShoeTakeoff &component) override;
+    void visit_rectangular_reducer(RectangularReducer &component) override;
+    void visit_rectangular_endcap(RectangularEndcap &component) override;
 
-    void visit_rectangular_duct(const RectangularDuct& component) override;
-    void visit_rectangular_elbow(const RectangularElbow& component) override;
-    void visit_rectangular_shoetakeoff(const RectangularShoeTakeoff& component) override;
-    void visit_rectangular_reducer(const RectangularReducer& component) override;
-    void visit_rectangular_endcap(const RectangularEndcap& component) override;
+    void visit_rectangular_duct(const RectangularDuct &component) override;
+    void visit_rectangular_elbow(const RectangularElbow &component) override;
+    void visit_rectangular_shoetakeoff(const RectangularShoeTakeoff &component) override;
+    void visit_rectangular_reducer(const RectangularReducer &component) override;
+    void visit_rectangular_endcap(const RectangularEndcap &component) override;
 
     [[nodiscard]] double area_m2() const;
 

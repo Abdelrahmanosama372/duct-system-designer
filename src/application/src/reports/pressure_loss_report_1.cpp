@@ -1,21 +1,19 @@
 #include "report_helpers.hpp"
 #include <numbers>
+
 namespace dsd::application::reports {
-PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkModel &model,
-                                                               ReportHeader header) const {
+PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkModel &model, ReportHeader header) const {
     if (!model.system)
         throw std::invalid_argument("Report model is missing");
     const auto ends = detail::endpoints(model);
     std::vector<const ductsystem::SheetMetalNode *> current, best;
     std::string terminal;
     double best_length = -1;
-    std::function<void(const ductsystem::SheetMetalNode &, double)> walk = [&](const auto &node,
-                                                                               double length) {
+    std::function<void(const ductsystem::SheetMetalNode &, double)> walk = [&](const auto &node, double length) {
         current.push_back(&node);
         if (const auto *duct = dynamic_cast<const ductsystem::RectangularDuct *>(&node.component()))
             length += detail::dimension(duct->length);
-        if (const auto found = ends.find(node.component().id);
-            found != ends.end() && length > best_length) {
+        if (const auto found = ends.find(node.component().id); found != ends.end() && length > best_length) {
             best = current;
             terminal = found->second;
             best_length = length;
@@ -48,10 +46,8 @@ PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkMode
                        : degrees <= 45 + 1e-8 ? FittingCount::Elbow45
                                               : FittingCount::Elbow90;
         } else if (const auto *reducer = dynamic_cast<const ductsystem::RectangularReducer *>(&c)) {
-            const double inlet =
-                detail::dimension(reducer->inlet_width) * detail::dimension(reducer->inlet_height);
-            const double outlet = detail::dimension(reducer->outlet_width) *
-                                  detail::dimension(reducer->outlet_height);
+            const double inlet = detail::dimension(reducer->inlet_width) * detail::dimension(reducer->inlet_height);
+            const double outlet = detail::dimension(reducer->outlet_width) * detail::dimension(reducer->outlet_height);
             category = outlet < inlet ? FittingCount::Contraction : FittingCount::Transition;
         }
         if (category)
@@ -59,10 +55,12 @@ PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkMode
     }
     if (result.sections.size() > 100)
         throw std::invalid_argument("Pressure Loss Report 1 supports up to 100 ducts per route");
-    const bool endpoint_is_terminal=std::any_of(model.topology.air_terminals.begin(),model.topology.air_terminals.end(),[&](const auto& item){return item.block.id==terminal;});
+    const bool endpoint_is_terminal =
+        std::any_of(model.topology.air_terminals.begin(), model.topology.air_terminals.end(),
+                    [&](const auto &item) { return item.block.id == terminal; });
     if (endpoint_is_terminal && result.header.system_type == NetworkSystemType::Supply)
         result.supply_grilles = 1;
-    else if(endpoint_is_terminal)
+    else if (endpoint_is_terminal)
         result.return_grilles = 1;
     return result;
 }

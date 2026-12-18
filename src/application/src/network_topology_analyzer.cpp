@@ -1,13 +1,14 @@
 #include "application/network_topology_analyzer.hpp"
-#include "application/network_input_resolver.hpp"
 #include "application/multi_level_topology.hpp"
+#include "application/network_input_resolver.hpp"
 #include "network_geometry.hpp"
 #include <deque>
 #include <set>
 
 namespace dsd::application {
 NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLoopPolicy loop_policy) const {
-    if (network.multi_level) return MultiLevelTopologyAnalyzer{}.analyze(network, loop_policy);
+    if (network.multi_level)
+        return MultiLevelTopologyAnalyzer{}.analyze(network, loop_policy);
     detail::validate(network.options);
     const auto &segments = network.segmented_lines_infos;
     if (!network.root || segments.empty())
@@ -28,19 +29,17 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLo
         incident[clusters.ids[i]].push_back(i / 2);
     }
     std::set<std::size_t> inlet_candidates;
-    const auto has_equipment = [&](const geometry::Point& point) {
-        const auto matches = [&](const auto& blocks) {
-            return std::any_of(blocks.begin(), blocks.end(), [&](const auto& block) {
-                return detail::distance(point, block.raw_block.insertion) <=
-                       network.options.connection_tolerance_mm;
+    const auto has_equipment = [&](const geometry::Point &point) {
+        const auto matches = [&](const auto &blocks) {
+            return std::any_of(blocks.begin(), blocks.end(), [&](const auto &block) {
+                return detail::distance(point, block.raw_block.insertion) <= network.options.connection_tolerance_mm;
             });
         };
         return matches(network.air_terminal_blocks_infos) || matches(network.damper_blocks_infos);
     };
     for (std::size_t i = 0; i < segments.size(); ++i) {
-        const bool is_root = std::any_of(
-            segments[i].sources.begin(), segments[i].sources.end(),
-            [&](const auto &piece) { return piece.source_id == network.root->source_id; });
+        const bool is_root = std::any_of(segments[i].sources.begin(), segments[i].sources.end(),
+                                         [&](const auto &piece) { return piece.source_id == network.root->source_id; });
         if (!is_root)
             continue;
         for (std::size_t end = 0; end < 2; ++end) {
@@ -67,10 +66,12 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLo
     if (!inlet)
         throw std::invalid_argument("Root source has more than one possible inlet");
     NetworkTopology result;
+
     struct Visit {
         std::size_t port;
         std::optional<std::size_t> parent;
     };
+
     std::deque<Visit> pending{{*inlet, {}}};
     std::vector<bool> visited_ports(clusters.count), visited_segments(segments.size());
     std::vector<std::optional<std::size_t>> incoming(clusters.count);
@@ -78,7 +79,7 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLo
         const auto [port, parent] = pending.front();
         pending.pop_front();
         if (visited_ports[port]) {
-            if(loop_policy==TopologyLoopPolicy::Reject)
+            if (loop_policy == TopologyLoopPolicy::Reject)
                 throw std::invalid_argument("Network contains a physical loop");
             continue;
         }
@@ -88,15 +89,12 @@ NetworkTopology TopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLo
             if (visited_segments[index])
                 continue;
             visited_segments[index] = true;
-            const auto other = clusters.ids[2 * index] == port ? clusters.ids[2 * index + 1]
-                                                               : clusters.ids[2 * index];
+            const auto other = clusters.ids[2 * index] == port ? clusters.ids[2 * index + 1] : clusters.ids[2 * index];
             const auto &segment = segments[index];
             const auto id = static_cast<int>(result.ducts.size());
-            geometry::Line line{junctions[port], junctions[other], geometry::LineType::CenterLine,
-                                id};
+            geometry::Line line{junctions[port], junctions[other], geometry::LineType::CenterLine, id};
             if (line.length() <= network.options.minimum_segment_length_mm)
-                throw std::invalid_argument(segment.id +
-                                            ": duct is too short after endpoint snapping");
+                throw std::invalid_argument(segment.id + ": duct is too short after endpoint snapping");
             auto width = positive_metadata_value(segment.metadata, "width"),
                  height = positive_metadata_value(segment.metadata, "height");
             if (!width || !height) {

@@ -1,5 +1,6 @@
 #include "workbook.hpp"
 #include <sstream>
+
 namespace dsd::reports::excel {
 void write_pressure_2(Workbook &workbook, const application::reports::PressureLossReport2Data &data,
                       const std::string &prefix) {
@@ -35,8 +36,7 @@ void write_pressure_2(Workbook &workbook, const application::reports::PressureLo
     for (auto merge = merges.first_child(); merge;) {
         auto next = merge.next_sibling();
         std::string ref = merge.attribute("ref").value();
-        const auto first =
-            static_cast<unsigned>(std::stoul(ref.substr(ref.find_first_of("0123456789"))));
+        const auto first = static_cast<unsigned>(std::stoul(ref.substr(ref.find_first_of("0123456789"))));
         if (first >= 21)
             merges.remove_child(merge);
         merge = next;
@@ -45,9 +45,7 @@ void write_pressure_2(Workbook &workbook, const application::reports::PressureLo
         auto row = rows.append_copy(prototype);
         row.attribute("r") = row_number;
         for (auto c : row.children("c")) {
-            c.attribute("r") =
-                (column(column_index(c.attribute("r").value())) + std::to_string(row_number))
-                    .c_str();
+            c.attribute("r") = (column(column_index(c.attribute("r").value())) + std::to_string(row_number)).c_str();
             while (c.first_child())
                 c.remove_child(c.first_child());
             c.remove_attribute("t");
@@ -57,11 +55,12 @@ void write_pressure_2(Workbook &workbook, const application::reports::PressureLo
     for (const auto &route : data.routes) {
         append_row(heading, row);
         sheet.text(row, 1,
-                   (route.maximum_loss ? "Maximum pressure-loss route — " : (route.terminal_id.starts_with("DUCT-")?"Duct endpoint route — ":"Terminal route — ")) +
+                   (route.maximum_loss
+                        ? "Maximum pressure-loss route — "
+                        : (route.terminal_id.starts_with("DUCT-") ? "Duct endpoint route — " : "Terminal route — ")) +
                        route.terminal_id);
         auto merge = merges.append_child("mergeCell");
-        merge.append_attribute("ref") =
-            ("A" + std::to_string(row) + ":K" + std::to_string(row)).c_str();
+        merge.append_attribute("ref") = ("A" + std::to_string(row) + ":K" + std::to_string(row)).c_str();
         ++row;
         append_row(labels, row);
         const char *captions[] = {"Section",          "Element",
@@ -76,8 +75,7 @@ void write_pressure_2(Workbook &workbook, const application::reports::PressureLo
         for (std::size_t i = 0; i < route.rows.size();) {
             const auto first = i;
             double total = 0;
-            while (i < route.rows.size() &&
-                   route.rows[i].section_id == route.rows[first].section_id)
+            while (i < route.rows.size() && route.rows[i].section_id == route.rows[first].section_id)
                 total += route.rows[i++].loss_pa;
             for (auto j = first; j < i; ++j) {
                 const auto &value = route.rows[j];

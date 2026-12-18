@@ -1,5 +1,5 @@
-#include "test_helpers.hpp"
 #include "ductsystem/duct_fitting_tree.hpp"
+#include "test_helpers.hpp"
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -9,18 +9,18 @@ namespace {
 
 DuctFittingTree branched_tree() {
     auto root = duct_node(0);
-    auto& first = root->add_child(duct_node(1));
-    auto& second = root->add_child(duct_node(2));
+    auto &first = root->add_child(duct_node(1));
+    auto &second = root->add_child(duct_node(2));
     first.add_child(duct_node(3));
     first.add_child(duct_node(4));
     second.add_child(duct_node(5));
     return DuctFittingTree{std::move(root)};
 }
 
-template<class Node>
-std::vector<int> identifiers(const std::vector<Node*>& nodes) {
+template <class Node> std::vector<int> identifiers(const std::vector<Node *> &nodes) {
     std::vector<int> result;
-    for (const auto* node : nodes) result.push_back(node->component().id);
+    for (const auto *node : nodes)
+        result.push_back(node->component().id);
     return result;
 }
 
@@ -28,8 +28,7 @@ static_assert(!std::is_copy_constructible_v<SheetMetalNode>);
 static_assert(!std::is_move_constructible_v<SheetMetalNode>);
 static_assert(!std::is_copy_constructible_v<DuctFittingTree>);
 static_assert(std::is_move_constructible_v<DuctFittingTree>);
-static_assert(std::is_same_v<decltype(std::declval<const DuctFittingTree&>().root()),
-                             const SheetMetalNode&>);
+static_assert(std::is_same_v<decltype(std::declval<const DuctFittingTree &>().root()), const SheetMetalNode &>);
 
 TEST(DuctFittingTreeTest, RejectsNullRoot) {
     EXPECT_THROW((void)(DuctFittingTree{nullptr}), std::invalid_argument);
@@ -47,8 +46,8 @@ TEST(DuctFittingTreeTest, RejectsRootAlreadyAttachedToParent) {
 
 TEST(DuctFittingTreeTest, SingleNodeIsIncludedInBothTraversals) {
     DuctFittingTree tree{duct_node(7)};
-    EXPECT_EQ(tree.level_order_traversal(), (std::vector<SheetMetalNode*>{&tree.root()}));
-    EXPECT_EQ(tree.preorder_traversal(), (std::vector<SheetMetalNode*>{&tree.root()}));
+    EXPECT_EQ(tree.level_order_traversal(), (std::vector<SheetMetalNode *>{&tree.root()}));
+    EXPECT_EQ(tree.preorder_traversal(), (std::vector<SheetMetalNode *>{&tree.root()}));
 }
 
 TEST(DuctFittingTreeTest, LevelOrderVisitsParentsBeforeEachDeeperLevel) {

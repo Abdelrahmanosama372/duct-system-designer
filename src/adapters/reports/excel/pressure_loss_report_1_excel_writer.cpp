@@ -1,5 +1,6 @@
 #include "workbook.hpp"
 #include <regex>
+
 namespace dsd::reports::excel {
 namespace {
 std::string narrow_formula(const std::string &formula, unsigned last_data, unsigned total) {
@@ -18,14 +19,14 @@ std::string narrow_formula(const std::string &formula, unsigned last_data, unsig
     return out + formula.substr(previous);
 }
 } // namespace
+
 void write_pressure_1(Workbook &workbook, const application::reports::PressureLossReport1Data &data,
                       const std::string &prefix) {
     if (data.sections.empty() || data.sections.size() > 100)
         throw std::invalid_argument("Invalid format 1 route size");
     const auto name = workbook.clone("Pressure Loss Report 1", prefix + " Pressure 1");
     auto &sheet = workbook.sheet(name);
-    const unsigned count = static_cast<unsigned>(data.sections.size()), last = 2 + count,
-                   total = 3 + count;
+    const unsigned count = static_cast<unsigned>(data.sections.size()), last = 2 + count, total = 3 + count;
     for (auto row : sheet.root().child("sheetData").children("row")) {
         const auto row_number = row.attribute("r").as_uint();
         if (row_number < 14 || row_number > 41)
@@ -38,8 +39,7 @@ void write_pressure_1(Workbook &workbook, const application::reports::PressureLo
                 row.remove_child(cell);
             else {
                 const auto newcol = col >= 103 ? col - 103 + total : col;
-                cell.attribute("r") =
-                    (column(newcol) + ref.substr(ref.find_first_of("0123456789"))).c_str();
+                cell.attribute("r") = (column(newcol) + ref.substr(ref.find_first_of("0123456789"))).c_str();
                 if (auto f = cell.child("f")) {
                     if (f.text().get()[0])
                         f.text() = narrow_formula(f.text().get(), last, total).c_str();
@@ -50,8 +50,7 @@ void write_pressure_1(Workbook &workbook, const application::reports::PressureLo
                             auto end = ref.substr(colon + 1);
                             const auto endcol = column_index(end);
                             if (endcol >= 3 && endcol <= 102)
-                                end = column(std::min(endcol, last)) +
-                                      end.substr(end.find_first_of("0123456789"));
+                                end = column(std::min(endcol, last)) + end.substr(end.find_first_of("0123456789"));
                             ref = ref.substr(0, colon + 1) + end;
                         }
                         f.attribute("ref") = ref.c_str();

@@ -7,12 +7,14 @@
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
 #include <algorithm>
 #include <functional>
+
 namespace dsd::application::reports::detail {
 inline double dimension(std::optional<double> value) {
     if (!value || !std::isfinite(*value) || *value <= 0)
         throw std::invalid_argument("Report requires fully sized components");
     return *value;
 }
+
 inline std::string name(const ductsystem::SheetMetalComponent &c) {
     if (dynamic_cast<const ductsystem::RectangularDuct *>(&c))
         return "Duct";
@@ -26,14 +28,14 @@ inline std::string name(const ductsystem::SheetMetalComponent &c) {
         return "End Cap";
     throw std::invalid_argument("Unsupported report component");
 }
+
 inline std::map<int, std::string> endpoints(const NetworkModel &model) {
     return network_route_endpoints(model);
 }
 
 inline std::string source_id(const NetworkModel &model, int id) {
     for (const auto &[item, components] : model.item_components)
-        if (item.starts_with("DUCT-") &&
-            std::find(components.begin(), components.end(), id) != components.end())
+        if (item.starts_with("DUCT-") && std::find(components.begin(), components.end(), id) != components.end())
             return item;
     return {};
 }

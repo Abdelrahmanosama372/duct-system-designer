@@ -29,6 +29,7 @@ ductsystem::Material material(NetworkMaterial value) {
     }
     throw std::invalid_argument("Unsupported network material");
 }
+
 ductsystem::SystemType system_type(NetworkSystemType value) {
     switch (value) {
     case NetworkSystemType::Supply:
@@ -41,10 +42,9 @@ ductsystem::SystemType system_type(NetworkSystemType value) {
     throw std::invalid_argument("Unsupported network system type");
 }
 
-geometry::SpatialPlacements
-spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topology,
-                   const std::map<int, geometry::PlacementContext> &contexts,
-                   const std::map<std::string, std::vector<int>> &owners) {
+geometry::SpatialPlacements spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topology,
+                                               const std::map<int, geometry::PlacementContext> &contexts,
+                                               const std::map<std::string, std::vector<int>> &owners) {
     using namespace ductsystem;
     using geometry::ComponentPlacement3D;
     geometry::SpatialPlacements result;
@@ -57,14 +57,12 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
         const auto &context = contexts.at(c.id);
         const double z = c.elevation ? c.elevation->inlet_cod_mm : context.elevation;
         const double pitch = c.elevation ? c.elevation->inlet_pitch : 0;
-        auto f = ComponentPlacement3D::from_angles(
-            {context.transform.origin.x, context.transform.origin.y, z}, context.transform.angle,
-            pitch);
+        auto f = ComponentPlacement3D::from_angles({context.transform.origin.x, context.transform.origin.y, z},
+                                                   context.transform.angle, pitch);
         if (const auto *elbow = dynamic_cast<const RectangularElbow *>(&c);
             elbow && elbow->orientation == ElbowOrientation::Horizontal) {
-            const double setback =
-                *elbow->centerline_radius(system.config().fittings.elbow_inside_radius_ratio) *
-                std::tan(std::abs(elbow->angle) / 2);
+            const double setback = *elbow->centerline_radius(system.config().fittings.elbow_inside_radius_ratio) *
+                                   std::tan(std::abs(elbow->angle) / 2);
             f.origin = f.at(-setback);
         }
         result.emplace(c.id, f);
@@ -74,8 +72,7 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
         auto *parent_node = nodes.at(parent_id);
         auto &parent = dynamic_cast<RectangularDuct &>(parent_node->component());
         const auto parent_frame = result.at(parent_id);
-        const double yaw =
-            std::atan2(parent_frame.longitudinal_axis.y, parent_frame.longitudinal_axis.x);
+        const double yaw = std::atan2(parent_frame.longitudinal_axis.y, parent_frame.longitudinal_axis.x);
         std::shared_ptr<SheetMetalNode> connection;
         if (terminal.at_duct_end) {
             for (const auto &child : parent_node->children()) {
@@ -87,29 +84,24 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
             }
             if (!connection)
                 throw std::invalid_argument("Terminal elbow is missing");
-            const double rho =
-                *dynamic_cast<const RectangularElbow &>(connection->component())
-                     .centerline_radius(system.config().fittings.elbow_inside_radius_ratio);
+            const double rho = *dynamic_cast<const RectangularElbow &>(connection->component())
+                                    .centerline_radius(system.config().fittings.elbow_inside_radius_ratio);
             const auto &at = terminal.block.raw_block.insertion;
-            auto f = ComponentPlacement3D::from_angles(
-                {at.x, at.y, parent.elevation->outlet_cod_mm}, yaw);
+            auto f = ComponentPlacement3D::from_angles({at.x, at.y, parent.elevation->outlet_cod_mm}, yaw);
             f.origin = f.at(-rho);
             const auto displacement = f.origin - parent_frame.origin;
             const double length = displacement.x * std::cos(yaw) + displacement.y * std::sin(yaw);
             if (length <= geometry::PLACEMENT_EPS_MM)
-                throw std::invalid_argument(terminal.block.id +
-                                            ": terminal elbow leaves no usable duct length");
+                throw std::invalid_argument(terminal.block.id + ": terminal elbow leaves no usable duct length");
             // Physical tangent length; the cached plan retains its centered terminal symbol.
             parent.length = length;
             result.insert_or_assign(connection->component().id, f);
         } else {
             for (const auto &child : parent_node->children()) {
-                const auto *shoe =
-                    dynamic_cast<const RectangularShoeTakeoff *>(&child->component());
+                const auto *shoe = dynamic_cast<const RectangularShoeTakeoff *>(&child->component());
                 if (!shoe || shoe->orientation != TakeoffOrientation::Downward ||
-                    std::find(owners.at(terminal.block.id).begin(),
-                              owners.at(terminal.block.id).end(),
-                              shoe->id) == owners.at(terminal.block.id).end())
+                    std::find(owners.at(terminal.block.id).begin(), owners.at(terminal.block.id).end(), shoe->id) ==
+                        owners.at(terminal.block.id).end())
                     continue;
                 connection = child;
                 break;
@@ -117,38 +109,38 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
             if (!connection)
                 throw std::invalid_argument("Terminal takeoff is missing");
             const auto &at = terminal.block.raw_block.insertion;
-            result.emplace(connection->component().id,
-                           ComponentPlacement3D::from_angles(
-                               {at.x, at.y, parent.elevation->outlet_cod_mm - *parent.height / 2},
-                               yaw, -std::numbers::pi / 2));
+            result.emplace(
+                connection->component().id,
+                ComponentPlacement3D::from_angles({at.x, at.y, parent.elevation->outlet_cod_mm - *parent.height / 2},
+                                                  yaw, -std::numbers::pi / 2));
         }
         auto current = connection;
         while (!current->children().empty()) {
             if (current->children().size() != 1)
                 throw std::invalid_argument("Ambiguous terminal connection");
             current = current->children().front();
-            const auto &c =
-                dynamic_cast<const RectangularSheetMetalComponent &>(current->component());
+            const auto &c = dynamic_cast<const RectangularSheetMetalComponent &>(current->component());
             const auto &at = terminal.block.raw_block.insertion;
-            result.emplace(
-                c.id, ComponentPlacement3D::from_angles({at.x, at.y, c.elevation->inlet_cod_mm},
-                                                        yaw, -std::numbers::pi / 2));
+            result.emplace(c.id, ComponentPlacement3D::from_angles({at.x, at.y, c.elevation->inlet_cod_mm}, yaw,
+                                                                   -std::numbers::pi / 2));
         }
     }
     return result;
 }
 } // namespace
+
 NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
                                         const ductsystem::FittingSizingConfig &fittings) const {
-    if (network.multi_level) return MultiLevelNetworkModelBuilder{}.build(network,fittings);
+    if (network.multi_level)
+        return MultiLevelNetworkModelBuilder{}.build(network, fittings);
     NetworkModel result;
     result.topology = topology_analyzer_.analyze(network);
-    if(!NetworkInputResolver{}.resolve_flows(network,result.topology))
+    if (!NetworkInputResolver{}.resolve_flows(network, result.topology))
         throw std::invalid_argument("Cannot build a model with unresolved terminal-derived flows");
-    auto system =
-        system_builder_.build(network.id, result.topology,
-                              {material(network.material), ductsystem::PressureLevel::LowPressure,
-                               fittings, system_type(network.system_type)},network.options.connection_tolerance_mm);
+    auto system = system_builder_.build(network.id, result.topology,
+                                        {material(network.material), ductsystem::PressureLevel::LowPressure, fittings,
+                                         system_type(network.system_type)},
+                                        network.options.connection_tolerance_mm);
     const auto config = network.sizing.to_sizer_config();
     std::unique_ptr<sizing::DuctSizer> sizer;
     if (network.sizing.method == NetworkSizingMethod::EqualFriction)
@@ -165,25 +157,22 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
         source_labels.emplace(info.component_id, info.id);
         result.item_components[info.id].push_back(info.component_id);
     }
-    geometry::PlacementContextManager flat_placement{system.dftree(),
-                                                     geometry::SourceGeometryRepository{sources},
-                                                     {}, source_labels};
-    geometry::RectangularGeometricRepresentationBuilder builder{fittings,
-                                                                system.config().system_type};
+    geometry::PlacementContextManager flat_placement{
+        system.dftree(), geometry::SourceGeometryRepository{sources}, {}, source_labels};
+    geometry::RectangularGeometricRepresentationBuilder builder{fittings, system.config().system_type};
     ductsystem::GeometryConstructorVisitor flat_visitor{flat_placement, builder};
     flat_visitor.construct();
     std::map<int, geometry::PlacementContext> flat_contexts;
     for (const auto *node : system.preorder_traversal())
         flat_contexts.emplace(node->component().id, flat_placement.find_context(node->component()));
-    auto elevation_plan = NetworkElevationPlanner{}.plan(
-        system, result.topology, network, flat_visitor.representations(), std::move(flat_contexts));
+    auto elevation_plan = NetworkElevationPlanner{}.plan(system, result.topology, network,
+                                                         flat_visitor.representations(), std::move(flat_contexts));
     // Fittings belong to their upstream source item; equipment also maps to its
     // connection.
     for (const auto *node : system.preorder_traversal()) {
         if (sources.contains(node->component().id))
             continue;
-        if (const auto owner = elevation_plan.owners.find(node->component().id);
-            owner != elevation_plan.owners.end()) {
+        if (const auto owner = elevation_plan.owners.find(node->component().id); owner != elevation_plan.owners.end()) {
             result.item_components[owner->second].push_back(node->component().id);
             continue;
         }
@@ -208,14 +197,12 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     map_equipment(result.topology.air_terminals);
     map_equipment(result.topology.dampers);
     const auto plan_contexts = elevation_plan.contexts;
-    geometry::PlacementContextManager placement{
-        system.dftree(), geometry::SourceGeometryRepository{std::move(sources)},
-        std::move(elevation_plan.contexts), std::move(source_labels)};
+    geometry::PlacementContextManager placement{system.dftree(), geometry::SourceGeometryRepository{std::move(sources)},
+                                                std::move(elevation_plan.contexts), std::move(source_labels)};
     ductsystem::GeometryConstructorVisitor visitor{placement, builder};
     visitor.construct();
     result.plan_geometry = visitor.representations();
-    result.placements =
-        spatial_placements(system, result.topology, plan_contexts, result.item_components);
+    result.placements = spatial_placements(system, result.topology, plan_contexts, result.item_components);
     result.system = std::make_shared<const ductsystem::DuctSystem>(std::move(system));
     return result;
 }

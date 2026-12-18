@@ -9,45 +9,54 @@
 
 namespace dsd::ductsystem {
 
-void SheetMetalComponentVisitor::visit(SheetMetalComponent& component) {
+void SheetMetalComponentVisitor::visit(SheetMetalComponent &component) {
     component.accept(*this);
 }
 
-void SheetMetalComponent::accept(SheetMetalComponentVisitor&) {
+void SheetMetalComponent::accept(SheetMetalComponentVisitor &) {
     throw std::invalid_argument("Unsupported sheet-metal component");
 }
 
-void RectangularDuct::accept(SheetMetalComponentVisitor& visitor) {
+void RectangularDuct::accept(SheetMetalComponentVisitor &visitor) {
     visitor.visit_rectangular_duct(*this);
 }
-void RectangularElbow::accept(SheetMetalComponentVisitor& visitor) {
+
+void RectangularElbow::accept(SheetMetalComponentVisitor &visitor) {
     visitor.visit_rectangular_elbow(*this);
 }
-void RectangularShoeTakeoff::accept(SheetMetalComponentVisitor& visitor) {
+
+void RectangularShoeTakeoff::accept(SheetMetalComponentVisitor &visitor) {
     visitor.visit_rectangular_shoetakeoff(*this);
 }
-void RectangularReducer::accept(SheetMetalComponentVisitor& visitor) {
+
+void RectangularReducer::accept(SheetMetalComponentVisitor &visitor) {
     visitor.visit_rectangular_reducer(*this);
 }
-void RectangularEndcap::accept(SheetMetalComponentVisitor& visitor) {
+
+void RectangularEndcap::accept(SheetMetalComponentVisitor &visitor) {
     visitor.visit_rectangular_endcap(*this);
 }
 
 void SheetMetalComponent::accept(SheetMetalComponentConstVisitor &) const {
     throw std::invalid_argument("Unsupported sheet-metal component");
 }
+
 void RectangularDuct::accept(SheetMetalComponentConstVisitor &visitor) const {
     visitor.visit_rectangular_duct(*this);
 }
+
 void RectangularElbow::accept(SheetMetalComponentConstVisitor &visitor) const {
     visitor.visit_rectangular_elbow(*this);
 }
+
 void RectangularShoeTakeoff::accept(SheetMetalComponentConstVisitor &visitor) const {
     visitor.visit_rectangular_shoetakeoff(*this);
 }
+
 void RectangularReducer::accept(SheetMetalComponentConstVisitor &visitor) const {
     visitor.visit_rectangular_reducer(*this);
 }
+
 void RectangularEndcap::accept(SheetMetalComponentConstVisitor &visitor) const {
     visitor.visit_rectangular_endcap(*this);
 }

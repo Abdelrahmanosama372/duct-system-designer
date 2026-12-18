@@ -1,5 +1,5 @@
-#include "network_test_helpers.hpp"
 #include "application/network_properties.hpp"
+#include "network_test_helpers.hpp"
 
 namespace dsd::application::test {
 namespace {
@@ -7,20 +7,21 @@ DuctNetwork network_with_equipment() {
     auto input = draft({path("A", {{0, 0}, {3000, 0}})});
     input.air_terminal_block_names = {L"Terminal"};
     input.damper_block_name = L"Damper";
-    return DsdApplication{}.prepare_network(
-        input, {block("T", L"Terminal", {1000, 0}), block("D", L"Damper", {2000, 0})});
+    return DsdApplication{}.prepare_network(input,
+                                            {block("T", L"Terminal", {1000, 0}), block("D", L"Damper", {2000, 0})});
 }
+
 TEST(NetworkPropertiesTest, SavesEachItemTypeAndItsRectangleMetadataWithoutChangingOtherItems) {
     auto network = network_with_equipment();
+
     struct Case {
         NetworkItemType type;
         std::string id;
         Metadata values;
     };
+
     const std::vector<Case> cases{
-        {NetworkItemType::Segment,
-         "DUCT-001",
-         {{"flow", "350.5"}, {"width", "425"}, {"height", "AC"}}},
+        {NetworkItemType::Segment, "DUCT-001", {{"flow", "350.5"}, {"width", "425"}, {"height", "AC"}}},
         {NetworkItemType::AirTerminal,
          "AT-001",
          {{"flow", "250"}, {"width", "200"}, {"height", "150"}, {"face_size", "300 x 300"}}},
@@ -30,52 +31,53 @@ TEST(NetworkPropertiesTest, SavesEachItemTypeAndItsRectangleMetadataWithoutChang
           {"blade_arrangement", "Parallel Blade"},
           {"width", "AC"},
           {"height", "250"}}}};
-    for (const auto& item : cases) {
+    for (const auto &item : cases) {
         SCOPED_TRACE(item.id);
         update_network_item_metadata(network, item.type, item.id, item.values);
         EXPECT_EQ(read_network_item_metadata(network, item.type, item.id), item.values);
-        const auto& rectangles = item.type == NetworkItemType::Segment
-                                     ? network.segmented_lines_vis_rectangles
+        const auto &rectangles = item.type == NetworkItemType::Segment ? network.segmented_lines_vis_rectangles
                                  : item.type == NetworkItemType::AirTerminal
                                      ? network.air_terminals_blocks_vis_rectangles
                                      : network.damper_blocks_vis_rectangles;
         EXPECT_EQ(rectangles.front().metadata, item.values);
     }
-    EXPECT_EQ(network.segmented_lines_infos[1].metadata,
-              (Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}}));
+    EXPECT_EQ(network.segmented_lines_infos[1].metadata, (Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}}));
 }
+
 TEST(NetworkPropertiesTest, DefaultsCanBeAppliedWithoutLosingAutomaticOrUnsetValues) {
     auto network = network_with_equipment();
-    for (const auto& [type, id] : std::vector<std::pair<NetworkItemType, std::string>>{
-             {NetworkItemType::Segment, "DUCT-001"},
-             {NetworkItemType::AirTerminal, "AT-001"},
-             {NetworkItemType::Damper, "VCD-001"}}) {
+    for (const auto &[type, id] :
+         std::vector<std::pair<NetworkItemType, std::string>>{{NetworkItemType::Segment, "DUCT-001"},
+                                                              {NetworkItemType::AirTerminal, "AT-001"},
+                                                              {NetworkItemType::Damper, "VCD-001"}}) {
         const auto values = read_network_item_metadata(network, type, id);
         EXPECT_NO_THROW(update_network_item_metadata(network, type, id, values));
         EXPECT_EQ(read_network_item_metadata(network, type, id), values);
     }
 }
+
 TEST(NetworkPropertiesTest, InvalidEditsLeaveStoredItemAndRectangleUnchanged) {
     auto network = network_with_equipment();
     const auto segment = network.segmented_lines_infos.front().metadata;
     const auto terminal = network.air_terminal_blocks_infos.front().metadata;
     const auto damper = network.damper_blocks_infos.front().metadata;
+
     struct Case {
         NetworkItemType type;
         std::string id;
         Metadata changes;
     };
-    for (const auto& edit : std::vector<Case>{
-             {NetworkItemType::Segment, "DUCT-001", {{"flow", "-1"}, {"width", "200"}}},
-             {NetworkItemType::Segment, "DUCT-001", {{"flow", "nan"}}},
-             {NetworkItemType::Segment, "DUCT-001", {{"width", "0"}}},
-             {NetworkItemType::Segment, "DUCT-001", {{"height", "250.5"}}},
-             {NetworkItemType::AirTerminal, "AT-001", {{"face_size", "bad"}}},
-             {NetworkItemType::Damper, "VCD-001", {{"damper_type", "Unknown"}}},
-             {NetworkItemType::Damper, "VCD-001", {{"blade_arrangement", "Unknown"}}}}) {
+
+    for (const auto &edit :
+         std::vector<Case>{{NetworkItemType::Segment, "DUCT-001", {{"flow", "-1"}, {"width", "200"}}},
+                           {NetworkItemType::Segment, "DUCT-001", {{"flow", "nan"}}},
+                           {NetworkItemType::Segment, "DUCT-001", {{"width", "0"}}},
+                           {NetworkItemType::Segment, "DUCT-001", {{"height", "250.5"}}},
+                           {NetworkItemType::AirTerminal, "AT-001", {{"face_size", "bad"}}},
+                           {NetworkItemType::Damper, "VCD-001", {{"damper_type", "Unknown"}}},
+                           {NetworkItemType::Damper, "VCD-001", {{"blade_arrangement", "Unknown"}}}}) {
         SCOPED_TRACE(edit.id);
-        EXPECT_THROW(update_network_item_metadata(network, edit.type, edit.id, edit.changes),
-                     std::invalid_argument);
+        EXPECT_THROW(update_network_item_metadata(network, edit.type, edit.id, edit.changes), std::invalid_argument);
     }
     EXPECT_EQ(network.segmented_lines_infos.front().metadata, segment);
     EXPECT_EQ(network.segmented_lines_vis_rectangles.front().metadata, segment);
@@ -84,41 +86,46 @@ TEST(NetworkPropertiesTest, InvalidEditsLeaveStoredItemAndRectangleUnchanged) {
     EXPECT_EQ(network.damper_blocks_infos.front().metadata, damper);
     EXPECT_EQ(network.damper_blocks_vis_rectangles.front().metadata, damper);
 }
+
 TEST(NetworkPropertiesTest, RejectsMissingOrWrongTypeSelections) {
     auto network = network_with_equipment();
-    EXPECT_THROW(read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-999"),
-                 std::invalid_argument);
-    EXPECT_THROW(update_network_item_metadata(network, NetworkItemType::Damper, "AT-001",
-                                              {{"width", "200"}}),
+    EXPECT_THROW(read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-999"), std::invalid_argument);
+    EXPECT_THROW(update_network_item_metadata(network, NetworkItemType::Damper, "AT-001", {{"width", "200"}}),
                  std::invalid_argument);
 }
+
 TEST(NetworkPropertiesTest, StoresElevationAndReferenceAndRejectsInvalidEditsAtomically) {
     auto network = network_with_equipment();
     update_network_items_metadata(network, NetworkItemType::Segment, {"DUCT-001", "DUCT-002"},
-        {{"elevation", "2750.5"}, {"elevation_reference", "BOD"}});
-    for (const auto* id : {"DUCT-001", "DUCT-002"}) {
+                                  {{"elevation", "2750.5"}, {"elevation_reference", "BOD"}});
+    for (const auto *id : {"DUCT-001", "DUCT-002"}) {
         const auto values = read_network_item_metadata(network, NetworkItemType::Segment, id);
         EXPECT_EQ(values.at("elevation"), "2750.5");
         EXPECT_EQ(values.at("elevation_reference"), "BOD");
     }
     const auto saved = network.segmented_lines_infos[0].metadata;
-    for (const auto& changes : std::vector<Metadata>{
-        {{"elevation", "0"}}, {{"elevation", "-1"}}, {{"elevation", "nan"}},
-        {{"elevation", "inf"}}, {{"elevation", "3000mm"}}, {{"elevation_reference", "TOP"}}}) {
-        EXPECT_THROW(update_network_items_metadata(network, NetworkItemType::Segment,
-            {"DUCT-001", "DUCT-002"}, changes), std::invalid_argument);
+    for (const auto &changes : std::vector<Metadata>{{{"elevation", "0"}},
+                                                     {{"elevation", "-1"}},
+                                                     {{"elevation", "nan"}},
+                                                     {{"elevation", "inf"}},
+                                                     {{"elevation", "3000mm"}},
+                                                     {{"elevation_reference", "TOP"}}}) {
+        EXPECT_THROW(
+            update_network_items_metadata(network, NetworkItemType::Segment, {"DUCT-001", "DUCT-002"}, changes),
+            std::invalid_argument);
         EXPECT_EQ(network.segmented_lines_infos[0].metadata, saved);
         EXPECT_EQ(network.segmented_lines_infos[1].metadata, saved);
         EXPECT_EQ(network.segmented_lines_vis_rectangles[0].metadata, saved);
     }
 }
+
 TEST(NetworkPropertiesTest, ReadingForAnEditorDoesNotSaveUnappliedChanges) {
     auto network = network_with_equipment();
     auto edited = read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-001");
     edited["flow"] = "999";
-    EXPECT_EQ(read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-001").at("flow"),
-              "0");
+    EXPECT_EQ(read_network_item_metadata(network, NetworkItemType::Segment, "DUCT-001").at("flow"), "0");
 }
+
 TEST(NetworkPropertiesTest, AppliedValuesSurviveRefreshAndPreserveUnrelatedMetadata) {
     auto network = network_with_equipment();
     network.segmented_lines_infos.front().metadata["custom"] = "retained";

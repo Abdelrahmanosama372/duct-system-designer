@@ -4,11 +4,11 @@
 #include <algorithm>
 #include <functional>
 #include <set>
+
 namespace dsd::pressureloss {
-PressureLossTree
-PressureLossTree::build(std::shared_ptr<const ductsystem::DuctSystem> system,
-                        const std::map<int, std::vector<ComponentPressureLoss>> &losses,
-                        const std::map<int, std::string> &endpoints) {
+PressureLossTree PressureLossTree::build(std::shared_ptr<const ductsystem::DuctSystem> system,
+                                         const std::map<int, std::vector<ComponentPressureLoss>> &losses,
+                                         const std::map<int, std::string> &endpoints) {
     if (!system || endpoints.empty())
         throw std::invalid_argument("Pressure-loss tree requires a model and terminal endpoints");
     PressureLossTree tree;
@@ -26,27 +26,23 @@ PressureLossTree::build(std::shared_ptr<const ductsystem::DuctSystem> system,
         tree.nodes_.push_back({loss, {}, {}});
         return tree.nodes_.size() - 1;
     };
-    std::function<std::size_t(const ductsystem::SheetMetalNode &)> visit =
-        [&](const auto &source) -> std::size_t {
+    std::function<std::size_t(const ductsystem::SheetMetalNode &)> visit = [&](const auto &source) -> std::size_t {
         const auto id = source.component().id;
         const auto &values = losses.at(id);
         if (values.empty())
             throw std::invalid_argument("Component pressure-loss result is missing");
-        const bool shoe = dynamic_cast<const ductsystem::RectangularShoeTakeoff *>(
-                              &source.component()) != nullptr;
+        const bool shoe = dynamic_cast<const ductsystem::RectangularShoeTakeoff *>(&source.component()) != nullptr;
         if (values.front().component_id != id ||
             values.front().flow_path != (shoe ? FlowPath::Branch : FlowPath::Component))
-            throw std::invalid_argument(
-                "Pressure-loss result does not match its component or path");
+            throw std::invalid_argument("Pressure-loss result does not match its component or path");
         if (values.size() > (shoe ? 2u : 1u) ||
-            (values.size() == 2 &&
-             (values[1].component_id != id || values[1].flow_path != FlowPath::Straight)))
+            (values.size() == 2 && (values[1].component_id != id || values[1].flow_path != FlowPath::Straight)))
             throw std::invalid_argument("Invalid component pressure-loss paths");
         const auto index = append(values.front());
         if (const auto terminal = endpoints.find(id); terminal != endpoints.end()) {
-            if (std::any_of(source.children().begin(),source.children().end(),[](const auto& child) {
-                return !dynamic_cast<const ductsystem::RectangularEndcap*>(&child->component());
-            }))
+            if (std::any_of(source.children().begin(), source.children().end(), [](const auto &child) {
+                    return !dynamic_cast<const ductsystem::RectangularEndcap *>(&child->component());
+                }))
                 throw std::invalid_argument("Route endpoint must have no downstream components other than end caps");
             tree.nodes_[index].terminal_id = terminal->second;
             visited_endpoints.insert(id);
@@ -73,20 +69,21 @@ PressureLossTree::build(std::shared_ptr<const ductsystem::DuctSystem> system,
         }
         return index;
     };
-    if (dynamic_cast<const ductsystem::RectangularEndcap *>(
-            &tree.system_->dftree().root().component()))
+    if (dynamic_cast<const ductsystem::RectangularEndcap *>(&tree.system_->dftree().root().component()))
         throw std::invalid_argument("Pressure-loss root cannot be an end cap");
     (void)visit(tree.system_->dftree().root());
     if (visited_endpoints.size() != endpoints.size())
         throw std::invalid_argument("Terminal neck endpoint was not found in pressure-loss tree");
     return tree;
 }
+
 const ductsystem::SheetMetalComponent &PressureLossTree::component(int id) const {
     for (const auto *node : system_->preorder_traversal())
         if (node->component().id == id)
             return node->component();
     throw std::invalid_argument("Pressure-loss component ID not found");
 }
+
 std::vector<PressureLossRoute> PressureLossTree::terminal_routes() const {
     std::vector<PressureLossRoute> result;
     if (nodes_.empty())
@@ -113,12 +110,12 @@ std::vector<PressureLossRoute> PressureLossTree::terminal_routes() const {
     visit(0);
     return result;
 }
+
 PressureLossRoute PressureLossTree::maximum_pressure_route() const {
     auto routes = terminal_routes();
     if (routes.empty())
         throw std::invalid_argument("No terminal routes in pressure-loss tree");
-    return *std::max_element(routes.begin(), routes.end(), [](const auto &a, const auto &b) {
-        return a.pressure_loss_pa < b.pressure_loss_pa;
-    });
+    return *std::max_element(routes.begin(), routes.end(),
+                             [](const auto &a, const auto &b) { return a.pressure_loss_pa < b.pressure_loss_pa; });
 }
 } // namespace dsd::pressureloss

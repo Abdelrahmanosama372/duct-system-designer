@@ -1,5 +1,5 @@
-#include "sizing_fixture.hpp"
 #include "sizing/equal_friction.hpp"
+#include "sizing_fixture.hpp"
 
 #include <cmath>
 #include <limits>
@@ -9,23 +9,22 @@
 namespace dsd::sizing::test {
 namespace {
 
-class ColebrookTest : public SizingTest,
-    public ::testing::WithParamInterface<std::tuple<double, double, double>> {};
+class ColebrookTest : public SizingTest, public ::testing::WithParamInterface<std::tuple<double, double, double>> {};
 
 TEST_P(ColebrookTest, MatchesIndependentHighPrecisionReference) {
     const auto [reynolds, roughness, expected] = GetParam();
     this->roughness = roughness;
     const double factor = EqualFrictionDuctSizer{make_config()}.friction_factor(reynolds, 500);
     EXPECT_NEAR(factor, expected, expected * 1e-10);
-    const double residual = 1 / std::sqrt(factor) + 2 * std::log10(
-        roughness / (3.7 * 0.5) + 2.51 / (reynolds * std::sqrt(factor)));
+    const double residual =
+        1 / std::sqrt(factor) + 2 * std::log10(roughness / (3.7 * 0.5) + 2.51 / (reynolds * std::sqrt(factor)));
     EXPECT_LT(std::abs(residual), 1e-8);
 }
 
-INSTANTIATE_TEST_SUITE_P(KnownFactors, ColebrookTest, ::testing::Values(
-    std::tuple{100000.0, 0.00005, 0.01851386607747164},
-    std::tuple{100000.0, 0.0, 0.017989773084273838},
-    std::tuple{10000.0, 0.0005, 0.03238180636309272}));
+INSTANTIATE_TEST_SUITE_P(KnownFactors, ColebrookTest,
+                         ::testing::Values(std::tuple{100000.0, 0.00005, 0.01851386607747164},
+                                           std::tuple{100000.0, 0.0, 0.017989773084273838},
+                                           std::tuple{10000.0, 0.0005, 0.03238180636309272}));
 
 TEST_F(SizingTest, LaminarFactorAndTransitionMatchPython) {
     const EqualFrictionDuctSizer sizer{make_config()};
@@ -36,10 +35,8 @@ TEST_F(SizingTest, LaminarFactorAndTransitionMatchPython) {
 
 TEST_F(SizingTest, LaminarLossMatchesIndependentPoiseuilleEquation) {
     const double q = 0.1 * 0.0004719474432;
-    const double expected = 128 * dynamic_viscosity * q /
-                            (std::numbers::pi * std::pow(0.1, 4));
-    EXPECT_NEAR(EqualFrictionDuctSizer{make_config()}.pressure_loss_pa_m(0.1, 100),
-                expected, expected * 1e-10);
+    const double expected = 128 * dynamic_viscosity * q / (std::numbers::pi * std::pow(0.1, 4));
+    EXPECT_NEAR(EqualFrictionDuctSizer{make_config()}.pressure_loss_pa_m(0.1, 100), expected, expected * 1e-10);
 }
 
 TEST_F(SizingTest, EquivalentDiameterMatchesIndependentDarcyCase) {
@@ -61,8 +58,7 @@ TEST_F(SizingTest, FrictionSelectionRespectsTargetAndPreferredWidth) {
             const auto result = sizer.size_duct(SizingContext{flow, width});
             const double diameter = 1.3 * std::pow(static_cast<double>(result.width) * result.height, 0.625) /
                                     std::pow(static_cast<double>(result.width) + result.height, 0.25);
-            EXPECT_LE(sizer.pressure_loss_pa_m(flow, diameter),
-                      *required_head_loss * 249.08891 / 30.48);
+            EXPECT_LE(sizer.pressure_loss_pa_m(flow, diameter), *required_head_loss * 249.08891 / 30.48);
             EXPECT_EQ(result.width % 25, 0);
             EXPECT_EQ(result.height % 25, 0);
             EXPECT_GE(result.width, 25);
@@ -109,8 +105,8 @@ TEST_F(SizingTest, FrictionTargetIsMandatoryAndIterationExhaustionIsExplicit) {
 
 TEST_F(SizingTest, PublicFrictionHelpersRejectInvalidInputs) {
     const EqualFrictionDuctSizer sizer{make_config()};
-    for (double invalid : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
+    for (double invalid :
+         {0.0, -1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
         EXPECT_THROW((void)sizer.find_equivalent_diameter(invalid), std::invalid_argument);
         EXPECT_THROW((void)sizer.pressure_loss_pa_m(invalid, 100), std::invalid_argument);
         EXPECT_THROW((void)sizer.pressure_loss_pa_m(100, invalid), std::invalid_argument);
@@ -127,8 +123,7 @@ struct FrictionCase {
     double equivalent_mm;
 };
 
-class FrictionRegressionTest : public SizingTest,
-    public ::testing::WithParamInterface<FrictionCase> {};
+class FrictionRegressionTest : public SizingTest, public ::testing::WithParamInterface<FrictionCase> {};
 
 TEST_P(FrictionRegressionTest, MatchesPythonDimensionsAndMeetsFrictionTarget) {
     const auto reference = GetParam();
@@ -142,22 +137,16 @@ TEST_P(FrictionRegressionTest, MatchesPythonDimensionsAndMeetsFrictionTarget) {
     EXPECT_LE(sizer.pressure_loss_pa_m(reference.flow, diameter), reference.loss_pa_m * (1 + 1e-12));
 }
 
-INSTANTIATE_TEST_SUITE_P(ReferenceCases, FrictionRegressionTest, ::testing::Values(
-    FrictionCase{100, 0.5, 225, 125, 181.388259},
-    FrictionCase{100, 0.8, 200, 100, 152.337487},
-    FrictionCase{100, 1.2, 200, 100, 152.337487},
-    FrictionCase{500, 0.5, 400, 200, 304.674973},
-    FrictionCase{500, 0.8, 350, 200, 286.443489},
-    FrictionCase{500, 1.2, 350, 175, 266.590602},
-    FrictionCase{1000, 0.5, 500, 275, 400.919438},
-    FrictionCase{1000, 0.8, 450, 250, 362.776519},
-    FrictionCase{1000, 1.2, 425, 225, 333.865980},
-    FrictionCase{2500, 0.5, 725, 375, 562.439712},
-    FrictionCase{2500, 0.8, 650, 325, 495.096831},
-    FrictionCase{2500, 1.2, 600, 300, 457.012460},
-    FrictionCase{5000, 0.5, 950, 475, 723.603061},
-    FrictionCase{5000, 0.8, 850, 425, 647.434318},
-    FrictionCase{5000, 1.2, 800, 400, 609.349946}));
+INSTANTIATE_TEST_SUITE_P(
+    ReferenceCases, FrictionRegressionTest,
+    ::testing::Values(FrictionCase{100, 0.5, 225, 125, 181.388259}, FrictionCase{100, 0.8, 200, 100, 152.337487},
+                      FrictionCase{100, 1.2, 200, 100, 152.337487}, FrictionCase{500, 0.5, 400, 200, 304.674973},
+                      FrictionCase{500, 0.8, 350, 200, 286.443489}, FrictionCase{500, 1.2, 350, 175, 266.590602},
+                      FrictionCase{1000, 0.5, 500, 275, 400.919438}, FrictionCase{1000, 0.8, 450, 250, 362.776519},
+                      FrictionCase{1000, 1.2, 425, 225, 333.865980}, FrictionCase{2500, 0.5, 725, 375, 562.439712},
+                      FrictionCase{2500, 0.8, 650, 325, 495.096831}, FrictionCase{2500, 1.2, 600, 300, 457.012460},
+                      FrictionCase{5000, 0.5, 950, 475, 723.603061}, FrictionCase{5000, 0.8, 850, 425, 647.434318},
+                      FrictionCase{5000, 1.2, 800, 400, 609.349946}));
 
 } // namespace
 } // namespace dsd::sizing::test

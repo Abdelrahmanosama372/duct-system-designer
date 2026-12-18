@@ -14,13 +14,13 @@ std::optional<double> positive_metadata_value(const Metadata &values, const char
     try {
         std::size_t used = 0;
         const double value = std::stod(found->second, &used);
-        if (std::isfinite(value) && value > 0 &&
-            found->second.find_first_not_of(" \t\r\n", used) == std::string::npos)
+        if (std::isfinite(value) && value > 0 && found->second.find_first_not_of(" \t\r\n", used) == std::string::npos)
             return value;
     } catch (const std::exception &) {
     }
     return {};
 }
+
 bool NetworkInputResolver::resolve_terminal_flows(NetworkTopology &topology) const {
     if (topology.air_terminals.empty())
         return false;
@@ -47,12 +47,12 @@ bool NetworkInputResolver::resolve_terminal_flows(NetworkTopology &topology) con
         topology.ducts[i].flow = flows[i];
     return true;
 }
-bool NetworkInputResolver::resolve_flows(const DuctNetwork &network,
-                                         NetworkTopology &topology) const {
+
+bool NetworkInputResolver::resolve_flows(const DuctNetwork &network, NetworkTopology &topology) const {
     switch (network.flow_source) {
     case NetworkFlowSource::ManualDuctFlows: {
         for (auto &duct : topology.ducts)
-            duct.flow = positive_metadata_value(duct_metadata(network,duct.id),"flow").value_or(0);
+            duct.flow = positive_metadata_value(duct_metadata(network, duct.id), "flow").value_or(0);
         return true;
     }
     case NetworkFlowSource::AirTerminals:
@@ -62,28 +62,29 @@ bool NetworkInputResolver::resolve_flows(const DuctNetwork &network,
     }
     throw std::invalid_argument("Unsupported network flow source");
 }
+
 bool NetworkFlowValues::complete() const {
-    return !ducts.empty() && std::all_of(ducts.begin(), ducts.end(),
-                                         [](const auto &item) { return item.second.has_value(); });
+    return !ducts.empty() &&
+           std::all_of(ducts.begin(), ducts.end(), [](const auto &item) { return item.second.has_value(); });
 }
+
 NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
     NetworkFlowValues result;
     for (const auto &segment : network.segmented_lines_infos) {
-        result.ducts.emplace(segment.id, network.flow_source == NetworkFlowSource::ManualDuctFlows
-                                             ? std::optional<double>{positive_metadata_value(
-                                                                         segment.metadata, "flow")
-                                                                         .value_or(0)}
-                                             : std::nullopt);
+        result.ducts.emplace(segment.id,
+                             network.flow_source == NetworkFlowSource::ManualDuctFlows
+                                 ? std::optional<double>{positive_metadata_value(segment.metadata, "flow").value_or(0)}
+                                 : std::nullopt);
     }
     if (network.multi_level)
-        for (const auto& riser:network.multi_level->risers)
-            for (const auto& span:riser.spans)
-                result.ducts.emplace(span.id,network.flow_source==NetworkFlowSource::ManualDuctFlows
-                    ? std::optional<double>{positive_metadata_value(span.inputs,"flow").value_or(0)}
-                    : std::nullopt);
+        for (const auto &riser : network.multi_level->risers)
+            for (const auto &span : riser.spans)
+                result.ducts.emplace(
+                    span.id, network.flow_source == NetworkFlowSource::ManualDuctFlows
+                                 ? std::optional<double>{positive_metadata_value(span.inputs, "flow").value_or(0)}
+                                 : std::nullopt);
     if (network.flow_source == NetworkFlowSource::ManualDuctFlows) {
-        if (const auto root = result.ducts.find(network.network_ids_tree.root_id);
-            root != result.ducts.end())
+        if (const auto root = result.ducts.find(network.network_ids_tree.root_id); root != result.ducts.end())
             result.root = root->second;
         try {
             // A picked polyline may be entered from its final free endpoint.
@@ -107,6 +108,7 @@ NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
     }
     return result;
 }
+
 std::string network_flow_text(std::optional<double> flow) {
     if (!flow)
         return "Unresolved";
@@ -115,8 +117,8 @@ std::string network_flow_text(std::optional<double> flow) {
     text << std::setprecision(12) << *flow;
     return text.str();
 }
-void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source,
-                             bool copy_calculated_flows) {
+
+void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source, bool copy_calculated_flows) {
     if (source != NetworkFlowSource::AirTerminals && source != NetworkFlowSource::ManualDuctFlows)
         throw std::invalid_argument("Unsupported network flow source");
     if (source == network.flow_source)
@@ -129,9 +131,9 @@ void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source,
         for (auto &segment : updated.segmented_lines_infos)
             segment.metadata["flow"] = network_flow_text(flows.ducts.at(segment.id));
         if (updated.multi_level)
-            for (auto& riser:updated.multi_level->risers)
-                for (auto& span:riser.spans)
-                    span.inputs["flow"]=network_flow_text(flows.ducts.at(span.id));
+            for (auto &riser : updated.multi_level->risers)
+                for (auto &span : riser.spans)
+                    span.inputs["flow"] = network_flow_text(flows.ducts.at(span.id));
         for (auto &rectangle : updated.segmented_lines_vis_rectangles)
             rectangle.metadata["flow"] = network_flow_text(flows.ducts.at(rectangle.item_id));
         updated.flow_source = source;
@@ -139,9 +141,9 @@ void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source,
     } else
         network.flow_source = source;
 }
-AnalysisDuctDimensions
-NetworkInputResolver::resolve_dimensions(const DuctInfo &duct, const sizing::DuctSizer &sizer,
-                                         std::optional<double> parent_width) const {
+
+AnalysisDuctDimensions NetworkInputResolver::resolve_dimensions(const DuctInfo &duct, const sizing::DuctSizer &sizer,
+                                                                std::optional<double> parent_width) const {
     if (duct.width && duct.height)
         return {*duct.width, *duct.height};
     if (duct.flow <= 0)
@@ -149,6 +151,7 @@ NetworkInputResolver::resolve_dimensions(const DuctInfo &duct, const sizing::Duc
     const auto sized = sizer.size_duct(sizing::SizingContext{duct.flow, parent_width});
     return {static_cast<double>(sized.width), static_cast<double>(sized.height)};
 }
+
 double NetworkInputResolver::cod_elevation(const Metadata &values, double height) const {
     const auto elevation = positive_metadata_value(values, "elevation");
     if (!elevation)

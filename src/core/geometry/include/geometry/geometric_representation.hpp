@@ -11,7 +11,7 @@ struct GeometricRepresentation {
     std::vector<Primitive2D> primitives;
     std::vector<Line> layout_skeleton;
 
-    [[nodiscard]] GeometricRepresentation transformed(const Transform2D& transform) const;
+    [[nodiscard]] GeometricRepresentation transformed(const Transform2D &transform) const;
 };
 
 using GeometryRepresentations = std::map<int, GeometricRepresentation>;

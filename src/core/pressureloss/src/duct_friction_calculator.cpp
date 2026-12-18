@@ -2,13 +2,14 @@
 #include "sizing/errors.hpp"
 #include <numbers>
 #include <numeric>
+
 namespace dsd::pressureloss {
 using sizing::NoSolutionWithinBounds;
 using sizing::NumericalConvergenceError;
+
 namespace {
 template <class Predicate>
-std::pair<double, double> bisect(double lower, double upper, Predicate predicate, double epsilon,
-                                 int limit) {
+std::pair<double, double> bisect(double lower, double upper, Predicate predicate, double epsilon, int limit) {
     for (int i = 0; i < limit; ++i) {
         if (upper - lower <= epsilon)
             return {lower, upper};
@@ -23,12 +24,14 @@ std::pair<double, double> bisect(double lower, double upper, Predicate predicate
     throw NumericalConvergenceError("Bisection did not reach the configured tolerance");
 }
 } // namespace
+
 DuctFrictionCalculator::DuctFrictionCalculator(AirProperties air, double tolerance, int iterations)
     : air_(air), tolerance_(tolerance), max_iterations_(iterations) {
     air_.validate();
     if (!std::isfinite(tolerance_) || tolerance_ <= 0 || iterations <= 0)
         throw std::invalid_argument("Invalid friction solver configuration");
 }
+
 double DuctFrictionCalculator::equivalent_diameter_mm(double width, double height) {
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0 || height <= 0)
         throw std::invalid_argument("Equivalent diameter requires positive finite dimensions");
@@ -37,8 +40,9 @@ double DuctFrictionCalculator::equivalent_diameter_mm(double width, double heigh
         throw NumericalConvergenceError("Equivalent diameter exceeds numerical range");
     return diameter;
 }
+
 double DuctFrictionCalculator::pressure_loss_pa_m(double flow, double diameter,
-    std::optional<double> reference_air_density) const {
+                                                  std::optional<double> reference_air_density) const {
     if (reference_air_density && (!std::isfinite(*reference_air_density) || *reference_air_density <= 0))
         throw std::invalid_argument("Reference air density must be positive and finite (kg/m^3)");
     if (!std::isfinite(flow) || flow <= 0)
@@ -47,10 +51,8 @@ double DuctFrictionCalculator::pressure_loss_pa_m(double flow, double diameter,
         throw std::invalid_argument("diameter must be positive and finite (mm)");
     }
     const double diameter_m = diameter / 1000;
-    const double velocity =
-        flow * (0.3048 * 0.3048 * 0.3048 / 60.0) / (std::numbers::pi * diameter_m * diameter_m / 4);
-    const double reynolds =
-        air_.density_kg_m3 * velocity * diameter_m / air_.dynamic_viscosity_pa_s;
+    const double velocity = flow * (0.3048 * 0.3048 * 0.3048 / 60.0) / (std::numbers::pi * diameter_m * diameter_m / 4);
+    const double reynolds = air_.density_kg_m3 * velocity * diameter_m / air_.dynamic_viscosity_pa_s;
     if (!std::isfinite(reynolds) || reynolds <= 0) {
         throw NumericalConvergenceError("Reynolds number exceeds numerical range");
     }
@@ -90,10 +92,10 @@ double DuctFrictionCalculator::friction_factor(double reynolds, double diameter)
     if (!bracketed) {
         throw NumericalConvergenceError("Could not bracket the Colebrook friction factor");
     }
-    const double x = bisect(
-                         lower, upper, [&residual](double value) { return residual(value) >= 0; },
-                         tolerance_, max_iterations_)
-                         .first;
+    const double x =
+        bisect(
+            lower, upper, [&residual](double value) { return residual(value) >= 0; }, tolerance_, max_iterations_)
+            .first;
     return 1 / (x * x); // Lower x gives a conservative, larger Darcy factor.
 }
 

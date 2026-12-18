@@ -1,13 +1,14 @@
 #include "../../src/application/src/multi_level_assembly.hpp"
 #include "application/multi_level_model_builder.hpp"
 #include "application/network_input_resolver.hpp"
-#include "geometry/plan_paths.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
 #include "ductsystem/visitors/geometry_3d_constructor.hpp"
+#include "geometry/plan_paths.hpp"
 #include "multi_level_test_helpers.hpp"
+
 namespace dsd::application::test {
 TEST(MultiLevelFloorAssemblyTest, ReusesFloorGeometryAndBuildsActualVerticalDucts) {
     const auto a = detail::assemble_multi_level_floors(two_level_network(), {150, 300, 1});
@@ -20,6 +21,7 @@ TEST(MultiLevelFloorAssemblyTest, ReusesFloorGeometryAndBuildsActualVerticalDuct
     EXPECT_FALSE(a.model.plan_geometry.contains(span.id));
     EXPECT_FALSE(a.model.plan_geometry.empty());
 }
+
 TEST(MultiLevelRiserAssemblyTest, ConnectsFloorsWithElbowsAndTrimsPhysicalSpanLength) {
     auto a = detail::assemble_multi_level_floors(two_level_network(), {150, 300, 1});
     detail::connect_multi_level_risers(a);
@@ -30,6 +32,7 @@ TEST(MultiLevelRiserAssemblyTest, ConnectsFloorsWithElbowsAndTrimsPhysicalSpanLe
     EXPECT_DOUBLE_EQ(span.elevation->inlet_cod_mm, 6700);
     EXPECT_DOUBLE_EQ(span.elevation->outlet_cod_mm, 3300);
 }
+
 TEST(MultiLevelModelTest, GeneratesOneSharedSystemWithSolidsAndCrossedRiserSymbols) {
     const auto model = MultiLevelNetworkModelBuilder{}.build(two_level_network(), {150, 300, 1});
     ASSERT_TRUE(model.system);
@@ -40,6 +43,7 @@ TEST(MultiLevelModelTest, GeneratesOneSharedSystemWithSolidsAndCrossedRiserSymbo
     ASSERT_TRUE(model.plan_geometry.contains(span));
     EXPECT_EQ(model.plan_geometry.at(span).primitives.size(), 12);
 }
+
 TEST(MultiLevelRegistrationTest, RegistersOneNetworkAndExportsAllSolidsFromItsSharedModel) {
     DsdApplication app;
     ProjectInformation project;
@@ -52,6 +56,7 @@ TEST(MultiLevelRegistrationTest, RegistersOneNetworkAndExportsAllSolidsFromItsSh
     EXPECT_FALSE(result.solids.empty());
     EXPECT_TRUE(app.prepare_network_generation(n.id, {150, 300, 1}).system);
 }
+
 TEST(MultiLevelModelTest, AcceptsAbsoluteTerminalElevationsBelowZeroWithoutUsingDrawingZ) {
     auto n = two_level_network();
     for (auto &level : n.multi_level->levels)
@@ -61,6 +66,7 @@ TEST(MultiLevelModelTest, AcceptsAbsoluteTerminalElevationsBelowZeroWithoutUsing
     EXPECT_EQ(model.topology.air_terminals[0].absolute_neck_elevation, -7000);
     EXPECT_EQ(model.topology.air_terminals[0].block.metadata.at("elevation"), "1000");
 }
+
 TEST(MultiLevelModelTest, ContinuingRiserFeedsIntermediateFloorThroughTakeoff) {
     auto n = three_level_network();
     const auto model = MultiLevelNetworkModelBuilder{}.build(n, {150, 300, 1});
@@ -70,12 +76,12 @@ TEST(MultiLevelModelTest, ContinuingRiserFeedsIntermediateFloorThroughTakeoff) {
     EXPECT_EQ(flows.ducts.at("DUCT-005"), 500);
     int takeoffs = 0;
     for (const auto *node : model.system->preorder_traversal())
-        takeoffs +=
-            dynamic_cast<const ductsystem::RectangularShoeTakeoff *>(&node->component()) != nullptr;
+        takeoffs += dynamic_cast<const ductsystem::RectangularShoeTakeoff *>(&node->component()) != nullptr;
     EXPECT_EQ(takeoffs, 1);
     ductsystem::Geometry3DConstructorVisitor visitor{*model.system, model.placements};
     EXPECT_NO_THROW(visitor.construct());
 }
+
 TEST(MultiLevelModelTest, InsertsVerticalReducerWhenShaftDimensionsChangeBetweenFloors) {
     auto n = three_level_network();
     n.multi_level->risers[0].spans[1].inputs["width"] = "350";
@@ -83,14 +89,13 @@ TEST(MultiLevelModelTest, InsertsVerticalReducerWhenShaftDimensionsChangeBetween
     const auto model = MultiLevelNetworkModelBuilder{}.build(n, {150, 300, 1});
     int vertical_reducers = 0;
     for (const auto *node : model.system->preorder_traversal())
-        if (const auto *reducer =
-                dynamic_cast<const ductsystem::RectangularReducer *>(&node->component()))
-            vertical_reducers +=
-                std::abs(model.placements.at(reducer->id).longitudinal_axis.z) > 0.99;
+        if (const auto *reducer = dynamic_cast<const ductsystem::RectangularReducer *>(&node->component()))
+            vertical_reducers += std::abs(model.placements.at(reducer->id).longitudinal_axis.z) > 0.99;
     EXPECT_GE(vertical_reducers, 1);
     ductsystem::Geometry3DConstructorVisitor visitor{*model.system, model.placements};
     EXPECT_NO_THROW(visitor.construct());
 }
+
 TEST(MultiLevelModelTest, FanFloorCanServeItsOwnTerminalsAndSeparateRisers) {
     const auto local = network_with_fan_floor_terminal();
     EXPECT_EQ(resolve_network_flows(local).root, 800);
@@ -106,60 +111,70 @@ TEST(MultiLevelModelTest, FanFloorCanServeItsOwnTerminalsAndSeparateRisers) {
     EXPECT_NO_THROW(visitor.construct());
     EXPECT_EQ(model.topology.air_terminals.size(), 2);
 }
+
 TEST(MultiLevelModelTest, IgnoresUnusedLevelConfigurationAndKeepsSizedSymbolAxesConsistent) {
-    auto n=two_level_network();
-    n.multi_level->levels.push_back({"LVL-unused",{},{L"Terminal"},{},10000});
-    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
-    const auto id=model.topology.ducts[1].component_id;
-    const auto& edge=std::get<geometry::Line>(model.plan_geometry.at(id).primitives[0]);
-    const auto& frame=model.placements.at(id);
-    EXPECT_NEAR((edge.end.x-edge.start.x)*frame.width_axis.x+(edge.end.y-edge.start.y)*frame.width_axis.y,400,1e-9);
+    auto n = two_level_network();
+    n.multi_level->levels.push_back({"LVL-unused", {}, {L"Terminal"}, {}, 10000});
+    const auto model = MultiLevelNetworkModelBuilder{}.build(n, {150, 300, 1});
+    const auto id = model.topology.ducts[1].component_id;
+    const auto &edge = std::get<geometry::Line>(model.plan_geometry.at(id).primitives[0]);
+    const auto &frame = model.placements.at(id);
+    EXPECT_NEAR((edge.end.x - edge.start.x) * frame.width_axis.x + (edge.end.y - edge.start.y) * frame.width_axis.y,
+                400, 1e-9);
 }
+
 TEST(MultiLevelEditingTest, ExcludesHorizontalBranchesWithoutDiscardingRiserConnections) {
     DsdApplication app;
-    const auto n=network_with_fan_floor_terminal();
-    const auto updated=app.exclude_network_branch(n,"DUCT-004");
-    EXPECT_EQ(updated.air_terminal_blocks_infos.size(),1);
-    EXPECT_EQ(resolve_network_flows(updated).root,500);
-    EXPECT_EQ(updated.multi_level->risers.size(),1);
-    EXPECT_THROW(app.exclude_network_branch(n,"DUCT-005"),std::invalid_argument);
+    const auto n = network_with_fan_floor_terminal();
+    const auto updated = app.exclude_network_branch(n, "DUCT-004");
+    EXPECT_EQ(updated.air_terminal_blocks_infos.size(), 1);
+    EXPECT_EQ(resolve_network_flows(updated).root, 500);
+    EXPECT_EQ(updated.multi_level->risers.size(), 1);
+    EXPECT_THROW(app.exclude_network_branch(n, "DUCT-005"), std::invalid_argument);
 }
+
 TEST(MultiLevelModelTest, MatchesRectangularShaftSectionsAtPerpendicularFloorOutlets) {
-    auto n=two_level_network();
-    auto& branch=n.segmented_lines_infos[1];
-    branch.raw_line={{10000,200},{10000,2200}};
-    n.lines[1].vertices={branch.raw_line.start,branch.raw_line.end};
-    n.air_terminal_blocks_infos[0].raw_block=block("F",L"Terminal",branch.raw_line.end);
-    n.multi_level->risers[0].connections[1].indicator_outline={{{9900,0},{10100,0},{10100,200},{9900,200}}};
-    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
-    bool found=false;
-    for (const auto* node:model.system->preorder_traversal())
-        if (const auto* elbow=dynamic_cast<const ductsystem::RectangularElbow*>(&node->component());
-            elbow && elbow->orientation==ductsystem::ElbowOrientation::Upward) {
-            found=true;EXPECT_EQ(elbow->width,200);EXPECT_EQ(elbow->height,400);
+    auto n = two_level_network();
+    auto &branch = n.segmented_lines_infos[1];
+    branch.raw_line = {{10000, 200}, {10000, 2200}};
+    n.lines[1].vertices = {branch.raw_line.start, branch.raw_line.end};
+    n.air_terminal_blocks_infos[0].raw_block = block("F", L"Terminal", branch.raw_line.end);
+    n.multi_level->risers[0].connections[1].indicator_outline = {{{9900, 0}, {10100, 0}, {10100, 200}, {9900, 200}}};
+    const auto model = MultiLevelNetworkModelBuilder{}.build(n, {150, 300, 1});
+    bool found = false;
+    for (const auto *node : model.system->preorder_traversal())
+        if (const auto *elbow = dynamic_cast<const ductsystem::RectangularElbow *>(&node->component());
+            elbow && elbow->orientation == ductsystem::ElbowOrientation::Upward) {
+            found = true;
+            EXPECT_EQ(elbow->width, 200);
+            EXPECT_EQ(elbow->height, 400);
         }
     EXPECT_TRUE(found);
-    ductsystem::Geometry3DConstructorVisitor visitor{*model.system,model.placements};
+    ductsystem::Geometry3DConstructorVisitor visitor{*model.system, model.placements};
     EXPECT_NO_THROW(visitor.construct());
 }
+
 TEST(MultiLevelModelTest, UsesAnOrientedTransitionForAnObliqueRiserOutlet) {
-    auto n=two_level_network();
-    const geometry::Transform2D rotation{{10000,0},0.4};
-    auto& branch=n.segmented_lines_infos[1];
-    branch.raw_line={{10000,0},rotation.apply({-2000,0})};
-    n.lines[1].vertices={branch.raw_line.start,branch.raw_line.end};
-    n.air_terminal_blocks_infos[0].raw_block=block("F",L"Terminal",branch.raw_line.end);
-    auto& corners=n.multi_level->risers[0].connections[1].indicator_outline;
-    for (auto& point:corners)point=rotation.apply({point.x-10000,point.y});
-    const auto model=MultiLevelNetworkModelBuilder{}.build(n,{150,300,1});
-    bool found=false;
-    for (const auto* node:model.system->preorder_traversal())
-        if (const auto* reducer=dynamic_cast<const ductsystem::RectangularReducer*>(&node->component()))
-            found|=std::abs(reducer->outlet_rotation)>0.1 && std::abs(model.placements.at(reducer->id).longitudinal_axis.z)>0.99;
+    auto n = two_level_network();
+    const geometry::Transform2D rotation{{10000, 0}, 0.4};
+    auto &branch = n.segmented_lines_infos[1];
+    branch.raw_line = {{10000, 0}, rotation.apply({-2000, 0})};
+    n.lines[1].vertices = {branch.raw_line.start, branch.raw_line.end};
+    n.air_terminal_blocks_infos[0].raw_block = block("F", L"Terminal", branch.raw_line.end);
+    auto &corners = n.multi_level->risers[0].connections[1].indicator_outline;
+    for (auto &point : corners)
+        point = rotation.apply({point.x - 10000, point.y});
+    const auto model = MultiLevelNetworkModelBuilder{}.build(n, {150, 300, 1});
+    bool found = false;
+    for (const auto *node : model.system->preorder_traversal())
+        if (const auto *reducer = dynamic_cast<const ductsystem::RectangularReducer *>(&node->component()))
+            found |= std::abs(reducer->outlet_rotation) > 0.1 &&
+                     std::abs(model.placements.at(reducer->id).longitudinal_axis.z) > 0.99;
     EXPECT_TRUE(found);
-    ductsystem::Geometry3DConstructorVisitor visitor{*model.system,model.placements};
+    ductsystem::Geometry3DConstructorVisitor visitor{*model.system, model.placements};
     EXPECT_NO_THROW(visitor.construct());
 }
+
 TEST(MultiLevelPlanOutputTest, ConvertsBothFloorSymbolsToSeparateEntitiesWithTheSameComponentId) {
     DsdApplication app;
     ProjectInformation project;
@@ -173,12 +188,10 @@ TEST(MultiLevelPlanOutputTest, ConvertsBothFloorSymbolsToSeparateEntitiesWithThe
     const auto paths = geometry::trace_plan_paths(representation);
     ASSERT_EQ(paths.size(), 6);
     EXPECT_EQ(representation.component_id, span);
-    EXPECT_EQ(
-        std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.closed; }), 2);
-    EXPECT_EQ(
-        std::count_if(paths.begin(), paths.end(),
-                      [](const auto &path) { return !path.closed && path.edges.size() == 1; }),
-        4);
+    EXPECT_EQ(std::count_if(paths.begin(), paths.end(), [](const auto &path) { return path.closed; }), 2);
+    EXPECT_EQ(std::count_if(paths.begin(), paths.end(),
+                            [](const auto &path) { return !path.closed && path.edges.size() == 1; }),
+              4);
     for (const auto &[id, component] : generation.geometry) {
         const auto component_paths = geometry::trace_plan_paths(component);
         std::size_t total_edges = 0;
@@ -187,7 +200,6 @@ TEST(MultiLevelPlanOutputTest, ConvertsBothFloorSymbolsToSeparateEntitiesWithThe
         EXPECT_EQ(total_edges, component.primitives.size());
         EXPECT_EQ(id, component.component_id);
     }
-    EXPECT_TRUE(
-        representation.layout_skeleton.empty()); // No centerline across separate floor plans.
+    EXPECT_TRUE(representation.layout_skeleton.empty()); // No centerline across separate floor plans.
 }
 } // namespace dsd::application::test

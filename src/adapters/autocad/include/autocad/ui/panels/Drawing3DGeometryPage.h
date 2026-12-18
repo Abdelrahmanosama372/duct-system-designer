@@ -30,8 +30,11 @@ class Drawing3DGeometryPage final : public ScrollPage {
     void RefreshNetworks();
     void Generate();
 
-  protected:
-    int ExtraSectionGap(int gap) const override { return gap > 0 && gap <= 64 ? 12 - gap : 0; }
+protected:
+    int ExtraSectionGap(int gap) const override {
+        return gap > 0 && gap <= 64 ? 12 - gap : 0;
+    }
+
     void LayoutContent() override;
     afx_msg void OnDestroy();
     afx_msg LRESULT OnNetworkUpdated(WPARAM, LPARAM);

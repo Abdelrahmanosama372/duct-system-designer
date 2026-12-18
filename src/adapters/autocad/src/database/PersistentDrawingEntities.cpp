@@ -14,16 +14,19 @@ namespace Autocad::Persistence {
 using namespace detail;
 namespace geometry = dsd::geometry;
 using namespace dsd::application::persistence;
+
 namespace {
-constexpr const wchar_t *applications[] = {L"DSD_GEOMETRY", L"DSD_NETWORK_VIS",
-                                           L"DSD_DUCT_ANNOTATIONS"};
+constexpr const wchar_t *applications[] = {L"DSD_GEOMETRY", L"DSD_NETWORK_VIS", L"DSD_DUCT_ANNOTATIONS"};
+
 struct FreeRb {
     void operator()(resbuf *p) const {
         if (p)
             acutRelRb(p);
     }
 };
+
 using Rb = std::unique_ptr<resbuf, FreeRb>;
+
 bool identity(const AcDbEntity &entity, EntityDefinition &out, const std::string &network) {
     for (int i = 0; i < 3; ++i) {
         Rb data(entity.xData(applications[i]));
@@ -40,24 +43,30 @@ bool identity(const AcDbEntity &entity, EntityDefinition &out, const std::string
         }
         if (out.tag_strings.empty() || out.tag_strings.front() != wide(network))
             return false;
-        out.group = i == 0   ? OutputGroup::Geometry
-                    : i == 1 ? OutputGroup::Visualization
-                             : OutputGroup::Annotation;
+        out.group = i == 0 ? OutputGroup::Geometry : i == 1 ? OutputGroup::Visualization : OutputGroup::Annotation;
         return true;
     }
     return false;
 }
+
 std::wstring name(const AcDbSymbolTableRecord &record) {
     AcString text;
     check(record.getName(text), "Could not read symbol name");
     return text.kACharPtr();
 }
-geometry::Point point(const AcGePoint3d &p) { return {p.x, p.y}; }
-AcGePoint3d point(const geometry::Point &p) { return {p.x, p.y, 0}; }
-std::uint32_t rgb(const AcCmColor &c) {
-    return (static_cast<std::uint32_t>(c.red()) << 16) |
-           (static_cast<std::uint32_t>(c.green()) << 8) | c.blue();
+
+geometry::Point point(const AcGePoint3d &p) {
+    return {p.x, p.y};
 }
+
+AcGePoint3d point(const geometry::Point &p) {
+    return {p.x, p.y, 0};
+}
+
+std::uint32_t rgb(const AcCmColor &c) {
+    return (static_cast<std::uint32_t>(c.red()) << 16) | (static_cast<std::uint32_t>(c.green()) << 8) | c.blue();
+}
+
 AcCmColor color(short index, bool true_color, std::uint32_t value) {
     AcCmColor c;
     if (true_color)
@@ -67,6 +76,7 @@ AcCmColor color(short index, bool true_color, std::uint32_t value) {
         c.setColorIndex(index);
     return c;
 }
+
 void pattern(AcDbObjectId id, std::wstring &text, double &length, std::vector<double> &dashes) {
     auto record = open<AcDbLinetypeTableRecord>(id);
     text = name(*record);
@@ -74,6 +84,7 @@ void pattern(AcDbObjectId id, std::wstring &text, double &length, std::vector<do
     for (int i = 0; i < record->numDashes(); ++i)
         dashes.push_back(record->dashLengthAt(i));
 }
+
 TextStyleDefinition text_style(AcDbObjectId id) {
     TextStyleDefinition out;
     auto record = open<AcDbTextStyleTableRecord>(id);
@@ -101,6 +112,7 @@ TextStyleDefinition text_style(AcDbObjectId id) {
     }
     return out;
 }
+
 AcDbObjectId ensure_linetype(AcDbDatabase &db, const std::wstring &text, double length,
                              const std::vector<double> &dashes) {
     auto *table = get<AcDbLinetypeTable>(db, db.linetypeTableId(), AcDb::kForWrite);
@@ -114,12 +126,12 @@ AcDbObjectId ensure_linetype(AcDbDatabase &db, const std::wstring &text, double 
     check(record->setPatternLength(length), "Invalid saved linetype length");
     check(record->setNumDashes(static_cast<int>(dashes.size())), "Invalid saved dash count");
     for (std::size_t i = 0; i < dashes.size(); ++i)
-        check(record->setDashLengthAt(static_cast<int>(i), dashes[i]),
-              "Invalid saved dash pattern");
+        check(record->setDashLengthAt(static_cast<int>(i), dashes[i]), "Invalid saved dash pattern");
     check(table->add(id, record.get()), "Could not restore linetype");
     adopted(db, record.release());
     return id;
 }
+
 AcDbObjectId ensure_layer(AcDbDatabase &db, const LayerDefinition &d) {
     auto *table = get<AcDbLayerTable>(db, db.layerTableId(), AcDb::kForWrite);
     AcDbObjectId id;
@@ -141,6 +153,7 @@ AcDbObjectId ensure_layer(AcDbDatabase &db, const LayerDefinition &d) {
     adopted(db, record.release());
     return id;
 }
+
 AcDbObjectId ensure_style(AcDbDatabase &db, const TextStyleDefinition &d) {
     auto *table = get<AcDbTextStyleTable>(db, db.textStyleTableId(), AcDb::kForWrite);
     AcDbObjectId id;
@@ -161,6 +174,7 @@ AcDbObjectId ensure_style(AcDbDatabase &db, const TextStyleDefinition &d) {
     adopted(db, record.release());
     return id;
 }
+
 void tag(AcDbDatabase &db, AcDbEntity &entity, const EntityDefinition &d) {
     auto *table = get<AcDbRegAppTable>(db, db.regAppTableId(), AcDb::kForWrite);
     if (!table->has(d.tag_app.c_str())) {
@@ -200,6 +214,7 @@ void tag(AcDbDatabase &db, AcDbEntity &entity, const EntityDefinition &d) {
     }
     check(entity.setXData(data.get()), "Could not restore entity identity");
 }
+
 bool kind_matches(const AcDbEntity &entity, EntityKind kind) {
     switch (kind) {
     case EntityKind::Line:
@@ -214,21 +229,22 @@ bool kind_matches(const AcDbEntity &entity, EntityKind kind) {
     return false;
 }
 } // namespace
-void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase& db,
-                                                     const std::string& network_id) const {
+
+void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase &db, const std::string &network_id) const {
     // Scan layout spaces, not source handles: deletion must also work for inconsistent
     // networks and for outputs created while editing a registered network's copy.
     std::vector<AcDbObjectId> hatches, other;
     auto table = open<AcDbBlockTable>(db.blockTableId());
-    AcDbBlockTableIterator* raw_spaces = nullptr;
+    AcDbBlockTableIterator *raw_spaces = nullptr;
     check(table->newIterator(raw_spaces), "Could not inspect network drawing spaces");
     std::unique_ptr<AcDbBlockTableIterator> spaces(raw_spaces);
     for (; !spaces->done(); spaces->step()) {
         AcDbObjectId space_id;
         check(spaces->getRecordId(space_id), "Could not read drawing space");
         auto space = open<AcDbBlockTableRecord>(space_id);
-        if (!space->isLayout()) continue;
-        AcDbBlockTableRecordIterator* raw = nullptr;
+        if (!space->isLayout())
+            continue;
+        AcDbBlockTableRecordIterator *raw = nullptr;
         check(space->newIterator(raw), "Could not inspect network output");
         std::unique_ptr<AcDbBlockTableRecordIterator> iterator(raw);
         for (; !iterator->done(); iterator->step()) {
@@ -244,21 +260,23 @@ void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase& db,
     hatches.insert(hatches.end(), other.begin(), other.end());
     std::map<AcDbObjectId, bool> locks;
     for (const auto id : hatches) {
-        if (id.isErased()) continue;
-        auto* entity = get<AcDbEntity>(db, id);
+        if (id.isErased())
+            continue;
+        auto *entity = get<AcDbEntity>(db, id);
         const auto layer_id = entity->layerId();
-        auto* layer = get<AcDbLayerTableRecord>(db, layer_id, AcDb::kForWrite);
-        if (!locks.contains(layer_id)) locks.emplace(layer_id, layer->isLocked());
+        auto *layer = get<AcDbLayerTableRecord>(db, layer_id, AcDb::kForWrite);
+        if (!locks.contains(layer_id))
+            locks.emplace(layer_id, layer->isLocked());
         layer->setIsLocked(false);
-        check(get<AcDbEntity>(db, id, AcDb::kForWrite)->erase(),
-              "Could not erase deleted network output");
+        check(get<AcDbEntity>(db, id, AcDb::kForWrite)->erase(), "Could not erase deleted network output");
     }
-    for (const auto& [id, locked] : locks)
+    for (const auto &[id, locked] : locks)
         get<AcDbLayerTableRecord>(db, id, AcDb::kForWrite)->setIsLocked(locked);
 }
-std::vector<EntityDefinition>
-PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space, const std::string &network,
-                                   const std::vector<EntityDefinition> &previous) const {
+
+std::vector<EntityDefinition> PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space,
+                                                                 const std::string &network,
+                                                                 const std::vector<EntityDefinition> &previous) const {
     std::vector<EntityDefinition> out;
     auto owner = open<AcDbBlockTableRecord>(space);
     AcDbBlockTableRecordIterator *raw = nullptr;
@@ -282,17 +300,14 @@ PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space, const s
         d.layer.frozen = layer->isFrozen();
         d.layer.locked = layer->isLocked();
         d.layer.lineweight = static_cast<int>(layer->lineWeight());
-        d.layer.transparency =
-            layer->transparency().isByAlpha() ? layer->transparency().alpha() : 255;
-        pattern(layer->linetypeObjectId(), d.layer.linetype, d.layer.pattern_length,
-                d.layer.dashes);
+        d.layer.transparency = layer->transparency().isByAlpha() ? layer->transparency().alpha() : 255;
+        pattern(layer->linetypeObjectId(), d.layer.linetype, d.layer.pattern_length, d.layer.dashes);
         const auto ec = entity->color();
         d.color = ec.colorIndex();
         d.true_color = ec.isByColor();
         d.rgb = rgb(ec);
         d.transparency = entity->transparency().isByAlpha() ? entity->transparency().alpha() : 255;
-        d.transparency_by_layer =
-            entity->transparency().isByLayer() || entity->transparency().isInvalid();
+        d.transparency_by_layer = entity->transparency().isByLayer() || entity->transparency().isInvalid();
         d.transparency_by_block = entity->transparency().isByBlock();
         d.visible = entity->visibility() == AcDb::kVisible;
         d.linetype_scale = entity->linetypeScale();
@@ -330,10 +345,9 @@ PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space, const s
             AcDbObjectIdArray boundaries;
             check(hatch->getAssocObjIds(boundaries), "Could not save hatch association");
             if (boundaries.length() != 1) {
-                const auto saved =
-                    std::find_if(previous.begin(), previous.end(), [&](const auto &old) {
-                        return old.handle == d.handle && old.kind == EntityKind::Hatch;
-                    });
+                const auto saved = std::find_if(previous.begin(), previous.end(), [&](const auto &old) {
+                    return old.handle == d.handle && old.kind == EntityKind::Hatch;
+                });
                 if (saved == previous.end())
                     throw std::runtime_error("Network hatch has no saved outline boundary; refresh "
                                              "the visualization before registering");
@@ -354,8 +368,9 @@ PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space, const s
     }
     return out;
 }
-bool PersistentDrawingEntities::SourceExists(AcDbDatabase &db, AcDbObjectId space,
-                                             const std::string &text, bool block) const {
+
+bool PersistentDrawingEntities::SourceExists(AcDbDatabase &db, AcDbObjectId space, const std::string &text,
+                                             bool block) const {
     const auto id = resolve(db, text);
     if (id.isNull())
         return false;
@@ -368,23 +383,21 @@ bool PersistentDrawingEntities::SourceExists(AcDbDatabase &db, AcDbObjectId spac
     return AcDbLine::cast(entity) || AcDbPolyline::cast(entity) || AcDb2dPolyline::cast(entity) ||
            AcDb3dPolyline::cast(entity);
 }
-bool PersistentDrawingEntities::OutputExists(AcDbDatabase &db, AcDbObjectId space,
-                                             const EntityDefinition &d) const {
+
+bool PersistentDrawingEntities::OutputExists(AcDbDatabase &db, AcDbObjectId space, const EntityDefinition &d) const {
     const auto id = resolve(db, d.handle);
     if (id.isNull())
         return false;
     auto object = open<AcDbObject>(id);
     const auto *entity = AcDbEntity::cast(object.get());
     EntityDefinition actual;
-    if (!entity || !kind_matches(*entity, d.kind) || entity->ownerId() != space ||
-        d.tag_strings.empty())
+    if (!entity || !kind_matches(*entity, d.kind) || entity->ownerId() != space || d.tag_strings.empty())
         return false;
-    return identity(*entity, actual, narrow(d.tag_strings.front().c_str())) &&
-           actual.tag_app == d.tag_app && actual.tag_strings == d.tag_strings &&
-           actual.component_id == d.component_id;
+    return identity(*entity, actual, narrow(d.tag_strings.front().c_str())) && actual.tag_app == d.tag_app &&
+           actual.tag_strings == d.tag_strings && actual.component_id == d.component_id;
 }
-bool PersistentDrawingEntities::SymbolsMissing(AcDbDatabase &db,
-                                               const NetworkRecord &record) const {
+
+bool PersistentDrawingEntities::SymbolsMissing(AcDbDatabase &db, const NetworkRecord &record) const {
     auto layers = open<AcDbLayerTable>(db.layerTableId());
     auto styles = open<AcDbTextStyleTable>(db.textStyleTableId());
     auto linetypes = open<AcDbLinetypeTable>(db.linetypeTableId());
@@ -397,8 +410,8 @@ bool PersistentDrawingEntities::SymbolsMissing(AcDbDatabase &db,
     }
     return false;
 }
-void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
-                                        NetworkRecord &record) const {
+
+void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space, NetworkRecord &record) const {
     NetworkRecoveryService planner;
     const auto plan = planner.plan(
         record, [&](const auto &h, bool b) { return SourceExists(db, space, h, b); },
@@ -424,12 +437,10 @@ void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
         const auto layer = ensure_layer(db, d.layer);
         entity->setDatabaseDefaults(&db);
         check(entity->setLayer(layer), "Could not restore entity layer");
-        check(entity->setColor(color(d.color, d.true_color, d.rgb)),
-              "Could not restore entity color");
+        check(entity->setColor(color(d.color, d.true_color, d.rgb)), "Could not restore entity color");
         check(entity->setLinetype(ensure_linetype(db, d.linetype, d.pattern_length, d.dashes)),
               "Could not restore entity linetype");
-        check(entity->setLinetypeScale(d.linetype_scale),
-              "Could not restore entity linetype scale");
+        check(entity->setLinetypeScale(d.linetype_scale), "Could not restore entity linetype scale");
         AcCmTransparency transparency;
         if (d.transparency_by_block)
             transparency.setMethod(AcCmTransparency::kByBlock);
@@ -462,8 +473,7 @@ void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
                 throw std::runtime_error("Invalid saved polyline");
             auto poly = std::make_unique<AcDbPolyline>(static_cast<unsigned>(d.points.size()));
             for (std::size_t i = 0; i < d.points.size(); ++i)
-                check(poly->addVertexAt(static_cast<unsigned>(i), {d.points[i].x, d.points[i].y},
-                                        d.bulges[i]),
+                check(poly->addVertexAt(static_cast<unsigned>(i), {d.points[i].x, d.points[i].y}, d.bulges[i]),
                       "Could not restore vertex");
             poly->setClosed(d.closed);
             append(d, std::move(poly));
@@ -473,8 +483,7 @@ void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
             auto text = std::make_unique<AcDbMText>();
             const auto id = append(d, std::move(text));
             auto *restored = get<AcDbMText>(db, id, AcDb::kForWrite);
-            check(restored->setTextStyle(ensure_style(db, d.style)),
-                  "Could not restore text style");
+            check(restored->setTextStyle(ensure_style(db, d.style)), "Could not restore text style");
             check(restored->setTextHeight(d.text_height), "Could not restore text height");
             check(restored->setWidth(d.text_width), "Could not restore text width");
             check(restored->setNormal({0, 0, 1}), "Could not restore text plane");
@@ -499,15 +508,13 @@ void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
         const auto boundary = resolve(db, d.boundary_handle);
         if (boundary.isNull())
             throw std::runtime_error("Saved hatch boundary is missing");
-        AcDbObjectId id = missing.contains(index) ? append(d, std::make_unique<AcDbHatch>())
-                                                  : resolve(db, d.handle);
+        AcDbObjectId id = missing.contains(index) ? append(d, std::make_unique<AcDbHatch>()) : resolve(db, d.handle);
         auto *hatch = get<AcDbHatch>(db, id, AcDb::kForWrite);
         while (hatch->numLoops())
             check(hatch->removeLoopAt(0), "Could not repair hatch loop");
         check(hatch->setPatternScale(d.hatch_scale), "Could not restore hatch scale");
         check(hatch->setPatternAngle(d.hatch_angle), "Could not restore hatch angle");
-        check(hatch->setPattern(AcDbHatch::kPreDefined, d.hatch_pattern.c_str()),
-              "Could not restore hatch pattern");
+        check(hatch->setPattern(AcDbHatch::kPreDefined, d.hatch_pattern.c_str()), "Could not restore hatch pattern");
         check(hatch->setAssociative(true), "Could not restore hatch associativity");
         AcDbObjectIdArray loop;
         loop.append(boundary);
@@ -516,8 +523,7 @@ void PersistentDrawingEntities::Recover(AcDbDatabase &db, AcDbObjectId space,
     }
     for (const auto &[name, locked] : locks) {
         AcDbObjectId id;
-        check(get<AcDbLayerTable>(db, db.layerTableId())->getAt(name.c_str(), id),
-              "Could not finish restored layer");
+        check(get<AcDbLayerTable>(db, db.layerTableId())->getAt(name.c_str(), id), "Could not finish restored layer");
         get<AcDbLayerTableRecord>(db, id, AcDb::kForWrite)->setIsLocked(locked);
     }
 }

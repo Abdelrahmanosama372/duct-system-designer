@@ -7,6 +7,7 @@
 namespace dsd::application {
 enum class AnnotationPlacement { Above, Below, Centered };
 enum class AnnotationAttachment { BottomCenter, TopCenter, MiddleCenter };
+
 struct AnnotationSettings {
     bool flow = true, dimensions = true, bod = true;
     double text_height_mm = 150;
@@ -15,6 +16,7 @@ struct AnnotationSettings {
     std::wstring layer, text_style;
     void validate() const;
 };
+
 struct DuctAnnotation {
     std::string item_id;
     int component_id;
@@ -23,6 +25,7 @@ struct DuctAnnotation {
     AnnotationAttachment attachment;
     std::vector<std::string> lines;
 };
+
 struct AnnotationGenerationResult {
     std::string network_id;
     std::uint64_t source_revision = 0, geometry_revision = 0;
@@ -30,9 +33,10 @@ struct AnnotationGenerationResult {
     std::vector<DuctAnnotation> annotations;
 };
 struct NetworkGenerationResult;
+
 class DuctAnnotationFactory {
 public:
-    [[nodiscard]] AnnotationGenerationResult create(const NetworkGenerationResult& generation,
-                                                    const AnnotationSettings& settings) const;
+    [[nodiscard]] AnnotationGenerationResult create(const NetworkGenerationResult &generation,
+                                                    const AnnotationSettings &settings) const;
 };
 } // namespace dsd::application

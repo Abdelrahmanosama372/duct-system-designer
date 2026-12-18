@@ -1,8 +1,8 @@
 #pragma once
 #include "application/application.hpp"
-#include <cstdint>
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/ProjectInformation.h"
+#include <cstdint>
 
 namespace DuctUi {
 struct DrawingSession {
@@ -11,16 +11,17 @@ struct DrawingSession {
     std::vector<NetworkDraft> networks;
     NetworkDraftSession draft;
     int next_id = 1;
-    std::array<CString,ProjectInfo::Count> project_draft{}, project_saved{};
+    std::array<CString, ProjectInfo::Count> project_draft{}, project_saved{};
     bool project_editing = true;
-    std::vector<ProjectInfo::LevelDraft> level_draft,level_saved;
+    std::vector<ProjectInfo::LevelDraft> level_draft, level_saved;
     ProjectInfo::LevelEditor level_editor;
 };
-using DrawingKeyProvider = void* (*)();
+
+using DrawingKeyProvider = void *(*)();
 void SetDrawingKeyProvider(DrawingKeyProvider provider);
-DrawingSession& Session();
-DrawingSession* FindDrawingSession(void* key);
-void ReleaseDrawingSession(void* key);
+DrawingSession &Session();
+DrawingSession *FindDrawingSession(void *key);
+void ReleaseDrawingSession(void *key);
 void ClearDrawingSessions();
-dsd::application::DsdApplication& Application();
-}
+dsd::application::DsdApplication &Application();
+} // namespace DuctUi

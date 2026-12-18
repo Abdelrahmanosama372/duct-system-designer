@@ -21,21 +21,23 @@ public:
 
 class RectangularGeometricRepresentationBuilder {
 public:
-    RectangularGeometricRepresentationBuilder(const ductsystem::FittingSizingConfig& config,
+    RectangularGeometricRepresentationBuilder(const ductsystem::FittingSizingConfig &config,
                                               ductsystem::SystemType system_type);
-    [[nodiscard]] GeometricRepresentation build_duct(
-        const ductsystem::RectangularDuct& component, const PlacementContext& context);
-    [[nodiscard]] GeometricRepresentation build_elbow(
-        const ductsystem::RectangularElbow& component, const PlacementContext& context);
-    [[nodiscard]] GeometricRepresentation build_shoetakeoff(
-        const ductsystem::RectangularShoeTakeoff& component, const PlacementContext& context);
-    [[nodiscard]] GeometricRepresentation build_reducer(
-        const ductsystem::RectangularReducer& component, const PlacementContext& context);
-    [[nodiscard]] GeometricRepresentation build_endcap(
-        const ductsystem::RectangularEndcap& component, const PlacementContext& context);
+    [[nodiscard]] GeometricRepresentation build_duct(const ductsystem::RectangularDuct &component,
+                                                     const PlacementContext &context);
+    [[nodiscard]] GeometricRepresentation build_elbow(const ductsystem::RectangularElbow &component,
+                                                      const PlacementContext &context);
+    [[nodiscard]] GeometricRepresentation build_shoetakeoff(const ductsystem::RectangularShoeTakeoff &component,
+                                                            const PlacementContext &context);
+    [[nodiscard]] GeometricRepresentation build_reducer(const ductsystem::RectangularReducer &component,
+                                                        const PlacementContext &context);
+    [[nodiscard]] GeometricRepresentation build_endcap(const ductsystem::RectangularEndcap &component,
+                                                       const PlacementContext &context);
 
-    [[nodiscard]] const std::map<int, std::shared_ptr<const GeometricRepresentation>>&
-    normalized_representations() const { return normalized_; }
+    [[nodiscard]] const std::map<int, std::shared_ptr<const GeometricRepresentation>> &
+    normalized_representations() const {
+        return normalized_;
+    }
 
 private:
     const ductsystem::FittingSizingConfig config_;
@@ -43,9 +45,8 @@ private:
     std::map<int, std::shared_ptr<const GeometricRepresentation>> normalized_;
     std::map<int, std::vector<double>> keys_;
 
-    GeometricRepresentation place(int id, std::vector<double> key,
-        const PlacementContext& context,
-        const std::function<GeometricRepresentation()>& factory);
+    GeometricRepresentation place(int id, std::vector<double> key, const PlacementContext &context,
+                                  const std::function<GeometricRepresentation()> &factory);
 };
 
 } // namespace dsd::geometry

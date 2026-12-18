@@ -1,6 +1,7 @@
 #include "autocad/database/DrawingPersistence.h"
 #include "PersistenceDatabase.h"
 #include "acdocman.h"
+#include "application/network_input_resolver.hpp"
 #include "autocad/database/GeneratedGeometry.h"
 #include "autocad/database/NetworkInteraction.h"
 #include "autocad/database/NodNetworkRepository.h"
@@ -11,37 +12,45 @@
 #include <algorithm>
 #include <cstdint>
 #include <set>
-#include "application/network_input_resolver.hpp"
 
 namespace Autocad::Persistence {
 using namespace detail;
 using namespace dsd::application;
 using namespace dsd::application::persistence;
+
 namespace {
 struct DrawingState {
     std::map<std::string, NetworkRecord> records;
     bool loaded = false, writable = true, recovery_queued = false;
 };
+
 std::map<AcDbDatabase *, DrawingState> drawings;
 NodNetworkRepository repository;
 PersistentDrawingEntities entities;
 NetworkRecoveryService recovery;
 bool updating = false;
+
 void *current_key() {
     auto *doc = acDocManager->mdiActiveDocument();
     return doc ? doc->database() : nullptr;
 }
+
 struct Updating {
     Updating() {
         if (updating)
             throw std::runtime_error("Drawing persistence is already updating");
         updating = true;
     }
-    ~Updating() { updating = false; }
+
+    ~Updating() {
+        updating = false;
+    }
 };
+
 struct DocumentLock {
     AcApDocument *document;
     bool locked = false;
+
     explicit DocumentLock(AcApDocument *doc) : document(doc) {
         if (!doc)
             throw std::runtime_error("Open a drawing before saving network data");
@@ -49,22 +58,24 @@ struct DocumentLock {
         // kProtectedAutoWrite shares the kWrite bit; kXWrite also permits writing.
         const auto mode = doc->myLockMode();
         if ((mode & (AcAp::kWrite | AcAp::kXWrite)) == 0) {
-            check(acDocManager->lockDocument(doc, AcAp::kWrite, L"DSD_DATA_CHANGE",
-                                             L"DSD data change", false),
+            check(acDocManager->lockDocument(doc, AcAp::kWrite, L"DSD_DATA_CHANGE", L"DSD data change", false),
                   "Could not lock drawing for persistence");
             locked = true;
         }
     }
+
     ~DocumentLock() {
         if (locked)
             acDocManager->unlockDocument(document);
     }
 };
+
 CString number(double value) {
     CString out;
     out.Format(L"%.12g", value);
     return out;
 }
+
 NetworkDraft form(const NetworkRecord &record) {
     const auto &r = record.registered;
     const auto &n = r.network;
@@ -86,8 +97,7 @@ NetworkDraft form(const NetworkRecord &record) {
     out.maximum = number(n.sizing.maximum_mm);
     out.increment = number(n.sizing.increment_mm);
     out.aspect = number(n.sizing.aspect_ratio);
-    out.sizingMethod =
-        n.sizing.method == NetworkSizingMethod::EqualFriction ? L"Equal Friction" : L"Velocity";
+    out.sizingMethod = n.sizing.method == NetworkSizingMethod::EqualFriction ? L"Equal Friction" : L"Velocity";
     out.headLoss = number(n.sizing.head_loss_in_wg_per_100ft);
     out.velocity = number(n.sizing.velocity_fpm);
     out.roughness = number(n.sizing.roughness_mm);
@@ -97,17 +107,19 @@ NetworkDraft form(const NetworkRecord &record) {
     out.bod = record.visualization_fields.bod;
     out.visualizationVisible = record.visualization_visible;
     out.segmentCount.Format(L"%zu", n.segmented_lines_infos.size());
-    out.flowSource=n.flow_source;
-    const auto flow=resolve_network_flows(n).root;
-    out.totalFlow=CString(network_flow_text(flow).c_str())+(flow?L" CFM":L"");
+    out.flowSource = n.flow_source;
+    const auto flow = resolve_network_flows(n).root;
+    out.totalFlow = CString(network_flow_text(flow).c_str()) + (flow ? L" CFM" : L"");
     out.status = !r.consistent() ? L"Inconsistent" : r.generation ? L"Generated" : L"Registered";
     return out;
 }
-const std::vector<BuildingLevel>& project_levels() {
-    const auto& project = DuctUi::Application().project_information();
+
+const std::vector<BuildingLevel> &project_levels() {
+    const auto &project = DuctUi::Application().project_information();
     static const std::vector<BuildingLevel> empty;
     return project ? project->building_levels : empty;
 }
+
 void classify(AcDbDatabase &db, NetworkRecord &record) {
     const auto space = resolve(db, record.space_handle);
     const auto plan = recovery.plan(
@@ -115,13 +127,13 @@ void classify(AcDbDatabase &db, NetworkRecord &record) {
         [&](const auto &handle, bool block) {
             return !space.isNull() && entities.SourceExists(db, space, handle, block);
         },
-        [&](const auto &definition) {
-            return !space.isNull() && entities.OutputExists(db, space, definition);
-        }, project_levels());
+        [&](const auto &definition) { return !space.isNull() && entities.OutputExists(db, space, definition); },
+        project_levels());
     record.registered.missing_source_handles = plan.missing_sources;
     if (space.isNull())
         record.registered.missing_source_handles.push_back("space:" + record.space_handle);
 }
+
 void publish(AcDbDatabase &db, DrawingState &state, bool reload_project) {
     std::vector<RegisteredNetwork> registered;
     std::vector<NetworkDraft> forms;
@@ -139,6 +151,7 @@ void publish(AcDbDatabase &db, DrawingState &state, bool reload_project) {
     PropertiesSession::Clear();
     NetworkSession::Notify(true);
 }
+
 void queue_recovery(AcApDocument *document, DrawingState &state) {
     if (state.recovery_queued)
         return;
@@ -148,20 +161,16 @@ void queue_recovery(AcApDocument *document, DrawingState &state) {
             continue;
         const auto space = resolve(*document->database(), record.space_handle);
         const auto plan = recovery.plan(
-            record,
-            [&](const auto &h, bool b) {
-                return entities.SourceExists(*document->database(), space, h, b);
-            },
+            record, [&](const auto &h, bool b) { return entities.SourceExists(*document->database(), space, h, b); },
             [&](const auto &d) { return entities.OutputExists(*document->database(), space, d); }, project_levels());
-        if (!plan.missing_entities.empty() ||
-            entities.SymbolsMissing(*document->database(), record)) {
-            if (acDocManager->sendStringToExecute(document, L"_DSD_RECOVER_NETWORKS ", true, false,
-                                                  false) == Acad::eOk)
+        if (!plan.missing_entities.empty() || entities.SymbolsMissing(*document->database(), record)) {
+            if (acDocManager->sendStringToExecute(document, L"_DSD_RECOVER_NETWORKS ", true, false, false) == Acad::eOk)
                 state.recovery_queued = true;
             break;
         }
     }
 }
+
 void load(AcApDocument *document, bool force, bool recover_missing) {
     if (!document || document != acDocManager->mdiActiveDocument() || updating)
         return;
@@ -194,13 +203,13 @@ void load(AcApDocument *document, bool force, bool recover_missing) {
             acutPrintf(L"\nDSD network could not be loaded: %hs", error.what());
         }
     }
-    for (const auto& [id, record] : state.records)
-        if (!restored.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
+    for (const auto &[id, record] : state.records)
+        if (!restored.records.contains(id))
+            Network::ForgetPersistentNetwork(record.registered.network);
     state = std::move(restored);
     publish(db, state, true);
     if (!stored.issues.empty()) {
-        NetworkSession::Current().message =
-            L"Some persistent data could not be read; see the command line.";
+        NetworkSession::Current().message = L"Some persistent data could not be read; see the command line.";
         for (const auto &issue : stored.issues)
             acutPrintf(L"\nDSD persistence: %hs", issue.c_str());
         NetworkSession::Notify();
@@ -208,8 +217,9 @@ void load(AcApDocument *document, bool force, bool recover_missing) {
     if (recover_missing)
         queue_recovery(document, state);
 }
+
 void capture(AcDbDatabase &db, DrawingState &state) {
-    for (const auto& [id, record] : state.records) {
+    for (const auto &[id, record] : state.records) {
         (void)record;
         if (!DuctUi::Application().registered_networks().contains(id)) {
             entities.EraseNetworkOutputs(db, id);
@@ -221,11 +231,10 @@ void capture(AcDbDatabase &db, DrawingState &state) {
         NetworkRecord record;
         if (auto old = state.records.find(id); old != state.records.end())
             record = old->second;
-        const bool registration_changed = record.registered.network.id.empty() ||
-                                          record.registered.revision != registered.revision;
+        const bool registration_changed =
+            record.registered.network.id.empty() || record.registered.revision != registered.revision;
         if (registration_changed)
-            std::erase_if(record.entities,
-                          [](const auto &e) { return e.group == OutputGroup::Visualization; });
+            std::erase_if(record.entities, [](const auto &e) { return e.group == OutputGroup::Visualization; });
         record.registered = registered;
         if (record.space_handle.empty()) {
             const auto separator = registered.network.document_key.rfind(':');
@@ -234,19 +243,17 @@ void capture(AcDbDatabase &db, DrawingState &state) {
             record.space_handle = registered.network.document_key.substr(separator + 1);
         }
         const auto space = resolve(db, record.space_handle);
-        const auto ui =
-            std::find_if(NetworkSession::Drafts().begin(), NetworkSession::Drafts().end(),
-                         [&](const auto &f) { return network_item_id("NET", f.id) == id; });
+        const auto ui = std::find_if(NetworkSession::Drafts().begin(), NetworkSession::Drafts().end(),
+                                     [&](const auto &f) { return network_item_id("NET", f.id) == id; });
         if (ui != NetworkSession::Drafts().end()) {
             record.visualization_fields = {ui->flow, ui->dimensions, ui->bod};
             record.visualization_visible = ui->visualizationVisible;
             record.show_segments = ui->segments;
         }
-        auto captured = space.isNull() ? std::vector<EntityDefinition>{}
-                                      : entities.Capture(db, space, id, record.entities);
+        auto captured =
+            space.isNull() ? std::vector<EntityDefinition>{} : entities.Capture(db, space, id, record.entities);
         if (!registration_changed && NetworkSession::Current().editing_network_id == id)
-            std::erase_if(captured,
-                          [](const auto &e) { return e.group == OutputGroup::Visualization; });
+            std::erase_if(captured, [](const auto &e) { return e.group == OutputGroup::Visualization; });
         std::set<std::string> handles;
         for (const auto &output : captured)
             handles.insert(output.handle);
@@ -257,8 +264,7 @@ void capture(AcDbDatabase &db, DrawingState &state) {
                 captured.push_back(old);
         record.entities = std::move(captured);
         classify(db, record);
-        DuctUi::Application().update_source_consistency(id,
-                                                        record.registered.missing_source_handles);
+        DuctUi::Application().update_source_consistency(id, record.registered.missing_source_handles);
         if (ui != NetworkSession::Drafts().end())
             ui->status = !record.registered.consistent() ? L"Inconsistent"
                          : record.registered.generation  ? L"Generated"
@@ -270,10 +276,10 @@ void capture(AcDbDatabase &db, DrawingState &state) {
         (void)id;
         data.push_back(record);
     }
-    repository.Write(db, {DuctUi::Application().project_information(), NetworkSession::NextId()},
-                     data);
+    repository.Write(db, {DuctUi::Application().project_information(), NetworkSession::NextId()}, data);
     state.records.swap(records);
 }
+
 void commit_change(const std::function<void()> &change) {
     auto *document = acDocManager->mdiActiveDocument();
     if (!document)
@@ -282,8 +288,7 @@ void commit_change(const std::function<void()> &change) {
         load(document, false, false);
     auto &state = drawings[document->database()];
     if (!state.writable)
-        throw std::runtime_error(
-            "Unsupported or damaged DSD persistence header; existing data has been preserved");
+        throw std::runtime_error("Unsupported or damaged DSD persistence header; existing data has been preserved");
     DocumentLock lock(document);
     Updating guard;
     auto old_application = DuctUi::Application();
@@ -293,7 +298,7 @@ void commit_change(const std::function<void()> &change) {
     const int old_next_id = NetworkSession::NextId();
     const auto old_project_draft = ProjectInfo::Draft(), old_project_saved = ProjectInfo::Saved();
     const bool old_editing = ProjectInfo::Editing();
-    const auto old_levels=ProjectInfo::Levels(),old_saved_levels=ProjectInfo::SavedLevels();
+    const auto old_levels = ProjectInfo::Levels(), old_saved_levels = ProjectInfo::SavedLevels();
     try {
         Transaction transaction(*document->database());
         change();
@@ -303,8 +308,9 @@ void commit_change(const std::function<void()> &change) {
             (void)id;
             Network::RebindPersistentNetwork(*document->database(), record);
         }
-        for (const auto& [id, record] : old_state.records)
-            if (!state.records.contains(id)) Network::ForgetPersistentNetwork(record.registered.network);
+        for (const auto &[id, record] : old_state.records)
+            if (!state.records.contains(id))
+                Network::ForgetPersistentNetwork(record.registered.network);
         transaction.commit();
     } catch (...) {
         DuctUi::Application() = std::move(old_application);
@@ -315,7 +321,8 @@ void commit_change(const std::function<void()> &change) {
         ProjectInfo::Draft() = old_project_draft;
         ProjectInfo::Saved() = old_project_saved;
         ProjectInfo::Editing() = old_editing;
-        ProjectInfo::Levels()=old_levels;ProjectInfo::SavedLevels()=old_saved_levels;
+        ProjectInfo::Levels() = old_levels;
+        ProjectInfo::SavedLevels() = old_saved_levels;
         for (auto &[id, record] : state.records) {
             (void)id;
             Network::RebindPersistentNetwork(*document->database(), record);
@@ -323,6 +330,7 @@ void commit_change(const std::function<void()> &change) {
         throw;
     }
 }
+
 void refresh_consistency() {
     auto *doc = acDocManager->mdiActiveDocument();
     if (!doc || updating)
@@ -341,6 +349,7 @@ void refresh_consistency() {
     if (changed)
         publish(*doc->database(), found->second, false);
 }
+
 class Documents final : public AcApDocManagerReactor {
     void documentBecameCurrent(AcApDocument *doc) override {
         try {
@@ -349,13 +358,16 @@ class Documents final : public AcApDocManagerReactor {
             acutPrintf(L"\nDSD load: %hs", e.what());
         }
     }
+
     void documentToBeDestroyed(AcApDocument *doc) override {
         drawings.erase(doc->database());
         NetworkSession::PostDrawingChanged();
         DuctUi::ReleaseDrawingSession(doc->database());
     }
 };
+
 Documents documents;
+
 class Editor final : public AcEditorReactor {
     void commandEnded(const ACHAR *command) override {
         if (updating)
@@ -373,8 +385,10 @@ class Editor final : public AcEditorReactor {
         }
     }
 };
+
 Editor editor;
 } // namespace
+
 void Initialize() {
     DuctUi::SetDrawingKeyProvider(current_key);
     NetworkActions::SetDrawingChangeHandler(commit_change);
@@ -386,6 +400,7 @@ void Initialize() {
         acutPrintf(L"\nDSD persistence load: %hs", e.what());
     }
 }
+
 void Shutdown() {
     NetworkActions::SetDrawingChangeHandler(nullptr);
     acDocManager->removeReactor(&documents);
@@ -393,6 +408,7 @@ void Shutdown() {
     drawings.clear();
     DuctUi::SetDrawingKeyProvider(nullptr);
 }
+
 void RequireConsistentSources(const std::string &id) {
     auto *doc = acDocManager->mdiActiveDocument();
     if (!doc)
@@ -403,8 +419,7 @@ void RequireConsistentSources(const std::string &id) {
     if (separator != std::string::npos)
         record.space_handle = record.registered.network.document_key.substr(separator + 1);
     classify(*doc->database(), record);
-    const auto previous =
-        DuctUi::Application().registered_network_record(id).missing_source_handles;
+    const auto previous = DuctUi::Application().registered_network_record(id).missing_source_handles;
     DuctUi::Application().update_source_consistency(id, record.registered.missing_source_handles);
     auto &state = drawings[doc->database()];
     if (auto saved = state.records.find(id); saved != state.records.end())
@@ -417,9 +432,9 @@ void RequireConsistentSources(const std::string &id) {
     if (previous != record.registered.missing_source_handles)
         NetworkSession::Notify(true);
     if (!record.registered.consistent())
-        throw std::invalid_argument(
-            "Network is inconsistent: one or more source entities are missing");
+        throw std::invalid_argument("Network is inconsistent: one or more source entities are missing");
 }
+
 void ForgetOutputs(const std::string &id, OutputGroup group) {
     auto *doc = acDocManager->mdiActiveDocument();
     if (!doc)
@@ -430,6 +445,7 @@ void ForgetOutputs(const std::string &id, OutputGroup group) {
         return;
     std::erase_if(found->second.entities, [&](const auto &e) { return e.group == group; });
 }
+
 void RecoverCurrentDrawing() try {
     auto *doc = acDocManager->mdiActiveDocument();
     if (!doc)
@@ -451,24 +467,18 @@ void RecoverCurrentDrawing() try {
         try {
             const auto space = resolve(*doc->database(), record.space_handle);
             const auto plan = recovery.plan(
-                record,
-                [&](const auto &h, bool b) {
-                    return entities.SourceExists(*doc->database(), space, h, b);
-                },
+                record, [&](const auto &h, bool b) { return entities.SourceExists(*doc->database(), space, h, b); },
                 [&](const auto &d) { return entities.OutputExists(*doc->database(), space, d); }, project_levels());
             if (plan.missing_entities.empty() && !entities.SymbolsMissing(*doc->database(), record))
                 continue;
             Transaction transaction(*doc->database());
             entities.Recover(*doc->database(), space, candidate);
-            repository.Write(
-                *doc->database(),
-                {DuctUi::Application().project_information(), NetworkSession::NextId()},
-                {candidate});
+            repository.Write(*doc->database(), {DuctUi::Application().project_information(), NetworkSession::NextId()},
+                             {candidate});
             transaction.commit();
             record = std::move(candidate);
         } catch (const std::exception &e) {
-            acutPrintf(L"\nDSD recovery pending for %hs: %hs", record.registered.network.id.c_str(),
-                       e.what());
+            acutPrintf(L"\nDSD recovery pending for %hs: %hs", record.registered.network.id.c_str(), e.what());
         }
     }
     publish(*doc->database(), state, false);

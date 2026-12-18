@@ -13,12 +13,13 @@
 namespace dsd::application::detail {
 namespace {
 using namespace ductsystem;
-template <class T>
-std::unique_ptr<SheetMetalComponent> copy_if(const SheetMetalComponent &component) {
+
+template <class T> std::unique_ptr<SheetMetalComponent> copy_if(const SheetMetalComponent &component) {
     if (const auto *value = dynamic_cast<const T *>(&component))
         return std::make_unique<T>(*value);
     return {};
 }
+
 std::unique_ptr<SheetMetalComponent> copy_component(const SheetMetalComponent &c) {
     if (auto copy = copy_if<RectangularDuct>(c))
         return copy;
@@ -32,8 +33,8 @@ std::unique_ptr<SheetMetalComponent> copy_component(const SheetMetalComponent &c
         return copy;
     throw std::invalid_argument("Unsupported component while assembling floor model");
 }
-void append_floor(MultiLevelAssembly &a, const std::vector<std::size_t> &indices,
-                  const FittingSizingConfig &fittings) {
+
+void append_floor(MultiLevelAssembly &a, const std::vector<std::size_t> &indices, const FittingSizingConfig &fittings) {
     auto local = a.inputs.network;
     local.multi_level.reset();
     local.flow_source = NetworkFlowSource::ManualDuctFlows;
@@ -63,35 +64,32 @@ void append_floor(MultiLevelAssembly &a, const std::vector<std::size_t> &indices
     const auto &axis = std::get<HorizontalDuctAxis>(topology.ducts[indices.front()].axis);
     const auto translation = a.inputs.levels.at(axis.level_id).translation;
     std::map<int, std::shared_ptr<SheetMetalNode>> nodes;
-    std::function<std::shared_ptr<SheetMetalNode>(const SheetMetalNode &)> clone =
-        [&](const auto &source) {
-            auto component = copy_component(source.component());
-            component->id = a.next_id++;
-            auto &rectangle = dynamic_cast<RectangularSheetMetalComponent &>(*component);
-            if (rectangle.elevation) {
-                rectangle.elevation->inlet_cod_mm += translation.z;
-                rectangle.elevation->outlet_cod_mm += translation.z;
-            }
-            const int id = component->id;
-            auto node = std::make_shared<SheetMetalNode>(std::move(component));
-            nodes.emplace(source.component().id, node);
-            auto frame = floor.placements.at(source.component().id);
-            frame.origin = frame.origin + translation;
-            a.model.placements.emplace(id, frame);
-            if (const auto found = floor.plan_geometry.find(source.component().id);
-                found != floor.plan_geometry.end()) {
-                auto representation = found->second;
-                representation.component_id = id;
-                a.model.plan_geometry.emplace(id, std::move(representation));
-            }
-            for (const auto &child : source.children())
-                node->add_child(clone(*child));
-            return node;
-        };
+    std::function<std::shared_ptr<SheetMetalNode>(const SheetMetalNode &)> clone = [&](const auto &source) {
+        auto component = copy_component(source.component());
+        component->id = a.next_id++;
+        auto &rectangle = dynamic_cast<RectangularSheetMetalComponent &>(*component);
+        if (rectangle.elevation) {
+            rectangle.elevation->inlet_cod_mm += translation.z;
+            rectangle.elevation->outlet_cod_mm += translation.z;
+        }
+        const int id = component->id;
+        auto node = std::make_shared<SheetMetalNode>(std::move(component));
+        nodes.emplace(source.component().id, node);
+        auto frame = floor.placements.at(source.component().id);
+        frame.origin = frame.origin + translation;
+        a.model.placements.emplace(id, frame);
+        if (const auto found = floor.plan_geometry.find(source.component().id); found != floor.plan_geometry.end()) {
+            auto representation = found->second;
+            representation.component_id = id;
+            a.model.plan_geometry.emplace(id, std::move(representation));
+        }
+        for (const auto &child : source.children())
+            node->add_child(clone(*child));
+        return node;
+    };
     clone(floor.system->dftree().root());
     for (const auto *source : floor.system->preorder_traversal()) {
-        if (auto *shoe = dynamic_cast<RectangularShoeTakeoff *>(
-                &nodes.at(source->component().id)->component());
+        if (auto *shoe = dynamic_cast<RectangularShoeTakeoff *>(&nodes.at(source->component().id)->component());
             shoe && shoe->branch_duct_id)
             shoe->branch_duct_id = nodes.at(*shoe->branch_duct_id)->component().id;
     }
@@ -107,6 +105,7 @@ void append_floor(MultiLevelAssembly &a, const std::vector<std::size_t> &indices
             a.model.item_components[owner].push_back(nodes.at(id)->component().id);
 }
 } // namespace
+
 MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
                                                const ductsystem::FittingSizingConfig &fittings) {
     MultiLevelAssembly a{resolve_multi_level_model_inputs(network), {}, {}, {}, 0};
@@ -116,8 +115,7 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
     for (std::size_t root = 0; root < ducts.size(); ++root) {
         if (!std::holds_alternative<HorizontalDuctAxis>(ducts[root].axis))
             continue;
-        if (ducts[root].parent &&
-            std::holds_alternative<HorizontalDuctAxis>(ducts[*ducts[root].parent].axis))
+        if (ducts[root].parent && std::holds_alternative<HorizontalDuctAxis>(ducts[*ducts[root].parent].axis))
             continue;
         std::vector<std::size_t> indices;
         std::function<void(std::size_t)> collect = [&](auto i) {
@@ -137,11 +135,9 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
         const auto &lower = ducts[a.inputs.connection_ducts.at(axis->lower_connection_id)];
         const double length = *info.cod_elevation - *lower.cod_elevation;
         auto component = std::make_unique<ductsystem::RectangularDuct>(
-            a.next_id++, info.flow, a.config->pressure_level, a.config->material, info.width,
-            info.height, length);
-        component->elevation =
-            ductsystem::ElevationProfile{*info.cod_elevation, *lower.cod_elevation,
-                                         -std::numbers::pi / 2, -std::numbers::pi / 2};
+            a.next_id++, info.flow, a.config->pressure_level, a.config->material, info.width, info.height, length);
+        component->elevation = ductsystem::ElevationProfile{*info.cod_elevation, *lower.cod_elevation,
+                                                            -std::numbers::pi / 2, -std::numbers::pi / 2};
         const auto center = a.inputs.connection_centers.at(axis->upper_connection_id);
         const auto attached = a.inputs.connection_ducts.at(axis->upper_connection_id);
         const auto level = std::get<HorizontalDuctAxis>(ducts[attached].axis).level_id;
@@ -151,8 +147,7 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
         const auto id = component->id;
         a.model.placements.emplace(
             id, geometry::ComponentPlacement3D::from_angles(
-                    {center.x + offset.x, center.y + offset.y, *info.cod_elevation}, yaw,
-                    -std::numbers::pi / 2));
+                    {center.x + offset.x, center.y + offset.y, *info.cod_elevation}, yaw, -std::numbers::pi / 2));
         a.model.item_components[info.id].push_back(id);
         a.model.topology.ducts[i].component_id = id;
         a.ducts[i] = std::make_shared<ductsystem::SheetMetalNode>(std::move(component));

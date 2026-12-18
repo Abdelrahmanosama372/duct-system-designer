@@ -27,17 +27,21 @@ enum PropertyControl : UINT {
     PC_REFERENCE,
     PC_ELEVATION_ERROR
 };
+
 class SegmentPropertiesPage : public ScrollPage {
     std::optional<PropertiesSession::Selection> m_selection;
-    bool m_loading=false;
+    bool m_loading = false;
 
-  protected:
-    int ExtraSectionGap(int gap) const override { return gap > 0 && gap <= 64 ? 12 - gap : 0; }
+protected:
+    int ExtraSectionGap(int gap) const override {
+        return gap > 0 && gap <= 64 ? 12 - gap : 0;
+    }
+
     void LayoutContent() override;
     afx_msg int OnCreate(LPCREATESTRUCT cs);
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
 
-  public:
+public:
     void LoadSelection();
     DECLARE_MESSAGE_MAP()
 };
@@ -67,19 +71,25 @@ enum EquipmentPropertyControl : UINT {
     EP_ELEVATION_HINT,
     EP_ELEVATION_ERROR
 };
+
 class EquipmentPropertiesPage : public ScrollPage {
     bool m_damper;
     std::optional<PropertiesSession::Selection> m_selection;
-    bool m_loading=false;
+    bool m_loading = false;
 
-  protected:
-    int ExtraSectionGap(int gap) const override { return gap > 0 && gap <= 64 ? 12 - gap : 0; }
+protected:
+    int ExtraSectionGap(int gap) const override {
+        return gap > 0 && gap <= 64 ? 12 - gap : 0;
+    }
+
     void LayoutContent() override;
     afx_msg int OnCreate(LPCREATESTRUCT cs);
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
 
-  public:
-    explicit EquipmentPropertiesPage(bool damper) : m_damper(damper) {}
+public:
+    explicit EquipmentPropertiesPage(bool damper) : m_damper(damper) {
+    }
+
     void LoadSelection();
     DECLARE_MESSAGE_MAP()
 };
@@ -88,13 +98,13 @@ class PropertiesContent : public TabbedContent {
     SegmentPropertiesPage m_segments;
     EquipmentPropertiesPage m_terminals{false}, m_dampers{true};
 
-  protected:
+protected:
     afx_msg int OnCreate(LPCREATESTRUCT cs);
     afx_msg void OnDestroy();
     afx_msg LRESULT OnPropertiesUpdated(WPARAM, LPARAM);
 
-  public:
-    BOOL CreateView(CWnd* parent, UINT id) {
+public:
+    BOOL CreateView(CWnd *parent, UINT id) {
         return TabbedContent::CreateView(parent, id, L"Properties");
     }
     DECLARE_MESSAGE_MAP()

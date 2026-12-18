@@ -6,8 +6,8 @@ namespace dsd::sizing {
 
 class EqualVelocityDuctSizer final : public DuctSizer {
 public:
-    explicit EqualVelocityDuctSizer(const DuctSizerConfig& config);
-    [[nodiscard]] DuctDimension size_duct(const SizingContext& context) const override;
+    explicit EqualVelocityDuctSizer(const DuctSizerConfig &config);
+    [[nodiscard]] DuctDimension size_duct(const SizingContext &context) const override;
 
 private:
     double velocity_m_s_;

@@ -8,9 +8,13 @@ struct NetworkAnalysisIssue {
     std::string item_id;
     std::string message;
 };
+
 struct NetworkAnalysisResult {
     std::vector<NetworkAnalysisIssue> issues;
-    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+
+    [[nodiscard]] bool ok() const noexcept {
+        return issues.empty();
+    }
 };
 enum class NetworkAnalysisCheck {
     DuctSegments,
@@ -26,17 +30,18 @@ enum class NetworkAnalysisCheck {
     Count
 };
 enum class NetworkAnalysisCheckState { Checking, Passed, Failed, NotRun };
-using NetworkAnalysisObserver =
-    std::function<void(NetworkAnalysisCheck, NetworkAnalysisCheckState)>;
+using NetworkAnalysisObserver = std::function<void(NetworkAnalysisCheck, NetworkAnalysisCheckState)>;
+
 class NetworkAnalyzer {
-  public:
+public:
     explicit NetworkAnalyzer(NetworkAnalysisConfig config = {});
     [[nodiscard]] NetworkAnalysisResult analyze(const DuctNetwork &network,
                                                 const NetworkAnalysisObserver &observer = {}) const;
 
-  private:
+private:
     NetworkAnalysisConfig config_;
 };
+
 // Complete terminal flows take priority; otherwise use the root's positive flow.
 [[nodiscard]] double network_total_flow(const DuctNetwork &network);
 } // namespace dsd::application

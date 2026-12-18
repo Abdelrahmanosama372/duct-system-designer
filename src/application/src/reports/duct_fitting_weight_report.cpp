@@ -1,5 +1,6 @@
 #include "ductsystem/visitors/area_calculator.hpp"
 #include "report_helpers.hpp"
+
 namespace dsd::application::reports {
 DuctFittingWeightReportData DuctFittingWeightReportGenerator::generate(const NetworkModel &model,
                                                                        ReportHeader header) const {
@@ -12,13 +13,10 @@ DuctFittingWeightReportData DuctFittingWeightReportGenerator::generate(const Net
         if (dynamic_cast<const ductsystem::RectangularDuct *>(&c))
             continue;
         const auto &rectangle = dynamic_cast<const ductsystem::RectangularSheetMetalComponent &>(c);
-        double largest =
-            std::max(detail::dimension(rectangle.width), detail::dimension(rectangle.height));
+        double largest = std::max(detail::dimension(rectangle.width), detail::dimension(rectangle.height));
         if (const auto *reducer = dynamic_cast<const ductsystem::RectangularReducer *>(&c))
-            largest = std::max({detail::dimension(reducer->inlet_width),
-                                detail::dimension(reducer->inlet_height),
-                                detail::dimension(reducer->outlet_width),
-                                detail::dimension(reducer->outlet_height)});
+            largest = std::max({detail::dimension(reducer->inlet_width), detail::dimension(reducer->inlet_height),
+                                detail::dimension(reducer->outlet_width), detail::dimension(reducer->outlet_height)});
         c.accept(static_cast<ductsystem::SheetMetalComponentConstVisitor &>(area));
         result.rows.push_back({c.id, detail::name(c), largest, area.area_m2()});
     }

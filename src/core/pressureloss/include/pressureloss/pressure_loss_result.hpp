@@ -2,11 +2,13 @@
 #include "pressureloss/component_info.hpp"
 #include <string>
 #include <vector>
+
 namespace dsd::pressureloss {
 struct TableCoefficient {
     std::string role, table_id;
     double value;
 };
+
 struct ComponentPressureLoss {
     int component_id = -1;
     FlowPath flow_path = FlowPath::Component;

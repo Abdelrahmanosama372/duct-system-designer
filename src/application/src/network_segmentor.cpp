@@ -8,18 +8,16 @@ namespace dsd::application {
 namespace {
 using namespace detail;
 
-std::vector<Edge> split_edges(const std::vector<Edge>& edges, const std::vector<Point>& locations,
-                              double tolerance) {
+std::vector<Edge> split_edges(const std::vector<Edge> &edges, const std::vector<Point> &locations, double tolerance) {
     std::vector<std::vector<double>> cuts(edges.size(), {0, 1});
     const auto add_cut = [&](std::size_t index, double parameter) {
         const auto point = point_at(edges[index], parameter);
         // Snap cuts near existing endpoints instead of creating tiny extra ducts.
-        if (distance(point, edges[index].a) > tolerance &&
-            distance(point, edges[index].b) > tolerance)
+        if (distance(point, edges[index].a) > tolerance && distance(point, edges[index].b) > tolerance)
             cuts[index].push_back(parameter);
     };
     for (std::size_t i = 0; i < edges.size(); ++i) {
-        for (const auto& location : locations) {
+        for (const auto &location : locations) {
             if (const auto parameter = projection(location, edges[i], tolerance))
                 add_cut(i, *parameter);
         }
@@ -32,15 +30,14 @@ std::vector<Edge> split_edges(const std::vector<Edge>& edges, const std::vector<
     }
     std::vector<Edge> pieces;
     for (std::size_t index = 0; index < edges.size(); ++index) {
-        auto& parameters = cuts[index];
-        const auto& edge = edges[index];
+        auto &parameters = cuts[index];
+        const auto &edge = edges[index];
         std::sort(parameters.begin(), parameters.end());
         parameters.erase(std::unique(parameters.begin(), parameters.end(),
                                      [](double a, double b) { return std::abs(a - b) < epsilon; }),
                          parameters.end());
         for (std::size_t i = 1; i < parameters.size(); ++i)
-            pieces.push_back(
-                {point_at(edge, parameters[i - 1]), point_at(edge, parameters[i]), edge.source});
+            pieces.push_back({point_at(edge, parameters[i - 1]), point_at(edge, parameters[i]), edge.source});
     }
     return pieces;
 }
@@ -51,10 +48,9 @@ struct Connections {
     std::vector<bool> equipment;
 };
 
-Connections build_connections(const std::vector<Edge>& pieces, const std::vector<Point>& equipment,
-                              double tolerance) {
+Connections build_connections(const std::vector<Edge> &pieces, const std::vector<Point> &equipment, double tolerance) {
     std::vector<Point> points;
-    for (const auto& edge : pieces) {
+    for (const auto &edge : pieces) {
         points.push_back(edge.a);
         points.push_back(edge.b);
     }
@@ -69,7 +65,7 @@ Connections build_connections(const std::vector<Edge>& pieces, const std::vector
         connections.incident[b].push_back(i);
         for (int end = 0; end < 2; ++end) {
             const auto port = clusters.ids[2 * i + end];
-            for (const auto& location : equipment)
+            for (const auto &location : equipment)
                 if (distance(points[2 * i + end], location) <= tolerance)
                     connections.equipment[port] = true;
         }
@@ -83,32 +79,28 @@ struct Chain {
     std::array<Point, 2> ends;
 };
 
-double turn_angle(const Edge& current, bool current_at_start, const Edge& next,
-                  bool next_at_start) {
+double turn_angle(const Edge &current, bool current_at_start, const Edge &next, bool next_at_start) {
     const auto from = current_at_start ? current.b : current.a;
     const auto joint = current_at_start ? current.a : current.b;
     const auto start = next_at_start ? next.a : next.b;
     const auto to = next_at_start ? next.b : next.a;
     const double ax = joint.x - from.x, ay = joint.y - from.y;
     const double bx = to.x - start.x, by = to.y - start.y;
-    const double cosine =
-        std::clamp((ax * bx + ay * by) / (std::hypot(ax, ay) * std::hypot(bx, by)), -1.0, 1.0);
+    const double cosine = std::clamp((ax * bx + ay * by) / (std::hypot(ax, ay) * std::hypot(bx, by)), -1.0, 1.0);
     return std::acos(cosine) * 180 / std::numbers::pi;
 }
 
-void extend_chain(Chain& chain, int side, std::size_t seed, const std::vector<Edge>& pieces,
-                  const Connections& connections, std::vector<bool>& consumed, double threshold) {
+void extend_chain(Chain &chain, int side, std::size_t seed, const std::vector<Edge> &pieces,
+                  const Connections &connections, std::vector<bool> &consumed, double threshold) {
     auto current = seed;
-    while (connections.incident[chain.ports[side]].size() == 2 &&
-           !connections.equipment[chain.ports[side]]) {
-        const auto& incident = connections.incident[chain.ports[side]];
+    while (connections.incident[chain.ports[side]].size() == 2 && !connections.equipment[chain.ports[side]]) {
+        const auto &incident = connections.incident[chain.ports[side]];
         const auto next = incident[0] == current ? incident[1] : incident[0];
         if (consumed[next])
             break;
         const bool current_at_start = connections.ports[current][0] == chain.ports[side];
         const bool next_at_start = connections.ports[next][0] == chain.ports[side];
-        const double angle =
-            turn_angle(pieces[current], current_at_start, pieces[next], next_at_start);
+        const double angle = turn_angle(pieces[current], current_at_start, pieces[next], next_at_start);
         if (!std::isfinite(angle) || angle > threshold + epsilon)
             break;
         consumed[next] = true;
@@ -122,56 +114,50 @@ void extend_chain(Chain& chain, int side, std::size_t seed, const std::vector<Ed
     }
 }
 
-LineInfo make_segment(const Chain& chain, const std::vector<Edge>& pieces,
-                      const std::vector<LineInfo>& previous, std::size_t& next_id) {
+LineInfo make_segment(const Chain &chain, const std::vector<Edge> &pieces, const std::vector<LineInfo> &previous,
+                      std::size_t &next_id) {
     std::vector<SourcePiece> sources;
     for (const auto index : chain.pieces)
         sources.push_back(pieces[index].source);
-    const auto old = std::find_if(previous.begin(), previous.end(), [&](const auto& segment) {
-        return !segment.sources.empty() &&
-               segment.sources.front().source_id == sources.front().source_id &&
+    const auto old = std::find_if(previous.begin(), previous.end(), [&](const auto &segment) {
+        return !segment.sources.empty() && segment.sources.front().source_id == sources.front().source_id &&
                distance(segment.raw_line.start, chain.ends[0]) < epsilon &&
                distance(segment.raw_line.end, chain.ends[1]) < epsilon;
     });
     const bool reuse = old != previous.end();
     const auto id = reuse ? old->id : network_item_id("DUCT", next_id++);
-    const auto metadata =
-        reuse ? old->metadata : Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}};
+    const auto metadata = reuse ? old->metadata : Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}};
     return {id, geometry::Line{chain.ends[0], chain.ends[1]}, metadata, std::move(sources)};
 }
 } // namespace
 
-std::vector<LineInfo> NetworkSegmentor::segment(
-    const std::vector<SourcePath>& lines, const std::vector<geometry::Point>& split_points,
-    const NetworkProcessingOptions& options, const std::vector<LineInfo>& previous_segments,
-    const std::vector<ExcludedSourceSpan>& excluded_spans) const {
+std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &lines,
+                                                const std::vector<geometry::Point> &split_points,
+                                                const NetworkProcessingOptions &options,
+                                                const std::vector<LineInfo> &previous_segments,
+                                                const std::vector<ExcludedSourceSpan> &excluded_spans) const {
     detail::validate(options);
-    for (const auto& line : lines)
+    for (const auto &line : lines)
         if (line.has_curves)
             throw std::invalid_argument("Curved polylines are not supported");
     auto cut_points = split_points;
-    for (const auto& span : excluded_spans) {
+    for (const auto &span : excluded_spans) {
         cut_points.push_back(span.raw_line.start);
         cut_points.push_back(span.raw_line.end);
     }
-    auto pieces =
-        split_edges(detail::edges(lines), cut_points, options.connection_tolerance_mm);
+    auto pieces = split_edges(detail::edges(lines), cut_points, options.connection_tolerance_mm);
     // Exclude raw pieces before chaining and minimum-length validation. A new
     // block may split an ignored span into arbitrarily short pieces.
-    std::erase_if(pieces, [&](const auto& piece) {
-        return std::any_of(
-            excluded_spans.begin(), excluded_spans.end(), [&](const auto& excluded) {
-                const bool same_source =
-                    excluded.source.source_id == piece.source.source_id &&
-                    excluded.source.vertex_index == piece.source.vertex_index;
-                const detail::Edge span{excluded.raw_line.start, excluded.raw_line.end, {}};
-                return same_source &&
-                       detail::projection(piece.a, span, options.connection_tolerance_mm) &&
-                       detail::projection(piece.b, span, options.connection_tolerance_mm);
-            });
+    std::erase_if(pieces, [&](const auto &piece) {
+        return std::any_of(excluded_spans.begin(), excluded_spans.end(), [&](const auto &excluded) {
+            const bool same_source = excluded.source.source_id == piece.source.source_id &&
+                                     excluded.source.vertex_index == piece.source.vertex_index;
+            const detail::Edge span{excluded.raw_line.start, excluded.raw_line.end, {}};
+            return same_source && detail::projection(piece.a, span, options.connection_tolerance_mm) &&
+                   detail::projection(piece.b, span, options.connection_tolerance_mm);
+        });
     });
-    const auto connections =
-        build_connections(pieces, cut_points, options.connection_tolerance_mm);
+    const auto connections = build_connections(pieces, cut_points, options.connection_tolerance_mm);
     std::vector<bool> consumed(pieces.size());
     std::vector<LineInfo> result;
     auto next_id = detail::next_item_number(previous_segments);
@@ -180,13 +166,10 @@ std::vector<LineInfo> NetworkSegmentor::segment(
             continue;
         consumed[seed] = true;
         Chain chain{{seed}, connections.ports[seed], {pieces[seed].a, pieces[seed].b}};
-        extend_chain(chain, 0, seed, pieces, connections, consumed,
-                     options.angle_threshold_degrees);
-        extend_chain(chain, 1, seed, pieces, connections, consumed,
-                     options.angle_threshold_degrees);
+        extend_chain(chain, 0, seed, pieces, connections, consumed, options.angle_threshold_degrees);
+        extend_chain(chain, 1, seed, pieces, connections, consumed, options.angle_threshold_degrees);
         if (detail::distance(chain.ends[0], chain.ends[1]) <= options.minimum_segment_length_mm)
-            throw std::invalid_argument(
-                "Segmentation produced a duct at or below the minimum valid length");
+            throw std::invalid_argument("Segmentation produced a duct at or below the minimum valid length");
         result.push_back(make_segment(chain, pieces, previous_segments, next_id));
         result.back().raw_line.id = static_cast<int>(result.size());
     }
