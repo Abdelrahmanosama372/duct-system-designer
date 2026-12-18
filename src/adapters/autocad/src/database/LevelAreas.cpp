@@ -129,7 +129,8 @@ void prepare(std::vector<ProjectInfo::LevelDraft> &levels) {
         if (level.rectangle) {
             const auto space = resolve(db, level.rectangle->space_handle);
             if (space.isNull())
-                throw std::runtime_error("The level boundary drawing space no longer exists. Pick its area again.");
+                throw std::runtime_error("The level boundary drawing space no longer "
+                                         "exists. Pick its area again.");
             auto *record = get<AcDbBlockTableRecord>(db, space, AcDb::kForWrite);
             auto poly = rectangle(*level.rectangle);
             poly->setDatabaseDefaults(&db);
@@ -148,8 +149,8 @@ void prepare(std::vector<ProjectInfo::LevelDraft> &levels) {
             const auto *poly = get<AcDbPolyline>(db, id);
             double area = 0;
             if (!poly->isClosed() || poly->getArea(area) != Acad::eOk || std::abs(area) < 1e-10)
-                throw std::runtime_error(
-                    "A level boundary is no longer a valid closed polyline. Replace its area before saving.");
+                throw std::runtime_error("A level boundary is no longer a valid closed "
+                                         "polyline. Replace its area before saving.");
         }
     }
 }
@@ -241,7 +242,8 @@ void ExecutePendingPick() {
                 throw Cancelled{};
             if (std::abs(first[0] - second[0]) < 1e-8 || std::abs(first[1] - second[1]) < 1e-8)
                 throw std::invalid_argument("Select a rectangle with a nonzero area.");
-            // UCS rectangle -> WCS -> polyline plane, retaining rotated UCS orientation.
+            // UCS rectangle -> WCS -> polyline plane, retaining rotated UCS
+            // orientation.
             resbuf ucs{}, wcs{};
             ucs.restype = RTSHORT;
             ucs.resval.rint = 1;
@@ -284,8 +286,8 @@ void ExecutePendingPick() {
             double area = 0;
             if (!poly || !poly->isClosed() || poly->ownerId() != db.currentSpaceId() ||
                 poly->getArea(area) != Acad::eOk || std::abs(area) < 1e-10)
-                throw std::invalid_argument(
-                    "Select a closed 2D polyline with nonzero area in the current drawing space.");
+                throw std::invalid_argument("Select a closed 2D polyline with nonzero "
+                                            "area in the current drawing space.");
             highlight(std::unique_ptr<AcDbPolyline>(AcDbPolyline::cast(poly->clone())));
             candidate.record.boundary_handle = handle(*poly);
             candidate.rectangle.reset();

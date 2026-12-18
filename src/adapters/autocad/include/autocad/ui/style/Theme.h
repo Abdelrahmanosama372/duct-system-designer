@@ -6,9 +6,11 @@
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "uxtheme.lib")
 
-// Centralized interface styling tokens shared by all native controls. Layout and behavior stay in their pages.
+// Centralized interface styling tokens shared by all native controls. Layout
+// and behavior stay in their pages.
 namespace UiStyle {
-// Graphite + Technical Blue interface tokens. Drawing entity colors are independent.
+// Graphite + Technical Blue interface tokens. Drawing entity colors are
+// independent.
 constexpr COLORREF MainBackground = RGB(25, 29, 36); // #191D24
 constexpr COLORREF Background = MainBackground;
 constexpr COLORREF SectionBackground = RGB(34, 40, 49); // #222831
@@ -40,7 +42,8 @@ inline COLORREF Blend(COLORREF base, COLORREF overlay, int percent) {
 }
 enum class ButtonRole { Secondary, Primary, Generation, Removal };
 
-// A visual treatment can be scoped to a page without changing its controls or state.
+// A visual treatment can be scoped to a page without changing its controls or
+// state.
 struct VisualStyle {
     COLORREF background, section, panel, card, input, border, text, bright, muted, disabled;
     COLORREF accent, green, success, danger, amber, sectionBorder, badge;

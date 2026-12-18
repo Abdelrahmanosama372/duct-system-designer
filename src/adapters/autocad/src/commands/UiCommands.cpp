@@ -44,10 +44,13 @@ void Autocad::Commands::RegisterUiCommands(void *app_id) {
     Autocad::LevelAreas::Initialize();
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DSD_PICK_LEVEL_AREA", L"DSD_PICK_LEVEL_AREA",
                             ACRX_CMD_MODAL | ACRX_CMD_REDRAW, Autocad::LevelAreas::ExecutePendingPick);
+
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DSD_RECOVER_NETWORKS", L"DSD_RECOVER_NETWORKS",
                             ACRX_CMD_MODAL | ACRX_CMD_REDRAW, Autocad::Persistence::RecoverCurrentDrawing);
+
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DSD_NETWORK_ACTION", L"DSD_NETWORK_ACTION",
                             ACRX_CMD_MODAL | ACRX_CMD_REDRAW, Autocad::Network::ExecutePendingAction);
+
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DUCT_VIS_INFO", L"DUCT_VIS_INFO", ACRX_CMD_MODAL,
                             Autocad::Network::IdentifyVisualization);
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DUCT_PANEL", L"DUCT_PANEL", ACRX_CMD_MODAL, ShowDesignerPalette);
