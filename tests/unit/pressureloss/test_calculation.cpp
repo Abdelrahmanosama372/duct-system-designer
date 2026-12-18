@@ -8,30 +8,30 @@
 #include "pressureloss/pressure_loss_tree.hpp"
 #include <gtest/gtest.h>
 #include <numbers>
+
 namespace dsd::pressureloss::test {
 namespace {
 using namespace ductsystem;
 constexpr auto material = Material::GalvanizedSteel;
 constexpr auto pressure = PressureLevel::LowPressure;
-std::shared_ptr<SheetMetalNode> duct(int id, double flow = 1000, double w = 400, double h = 200,
-                                     double length = 2000) {
+
+std::shared_ptr<SheetMetalNode> duct(int id, double flow = 1000, double w = 400, double h = 200, double length = 2000) {
     return std::make_shared<SheetMetalNode>(
         std::make_unique<RectangularDuct>(id, flow, pressure, material, w, h, length));
 }
-std::shared_ptr<const DuctSystem> system(std::shared_ptr<SheetMetalNode> root,
-                                         SystemType type = SystemType::Supply) {
-    return std::make_shared<const DuctSystem>(
-        "pressure-test", DuctFittingTree{std::move(root)},
-        DuctSystemConfig{material, pressure, {150, 300, 1.5}, type});
+
+std::shared_ptr<const DuctSystem> system(std::shared_ptr<SheetMetalNode> root, SystemType type = SystemType::Supply) {
+    return std::make_shared<const DuctSystem>("pressure-test", DuctFittingTree{std::move(root)},
+                                              DuctSystemConfig{material, pressure, {150, 300, 1.5}, type});
 }
+
 class PressureCalculation : public ::testing::Test {
-  protected:
-    PressureLossTablesManager tables{std::filesystem::path{DSD_PRESSURE_LOSS_DATA_DIR} /
-                                     "config.yaml"};
+protected:
+    PressureLossTablesManager tables{std::filesystem::path{DSD_PRESSURE_LOSS_DATA_DIR} / "config.yaml"};
     AirProperties air{1.2, 1.8e-5, 0.00015};
 };
-TEST_F(PressureCalculation,
-       StraightDuctUsesSharedFrictionAndReportsRectangularVelocityEnergyWithoutDensity) {
+
+TEST_F(PressureCalculation, StraightDuctUsesSharedFrictionAndReportsRectangularVelocityEnergyWithoutDensity) {
     auto model = system(duct(1));
     PressureLossCalculatorVisitor visitor{*model, tables, air};
     visitor.calculate();
@@ -42,15 +42,15 @@ TEST_F(PressureCalculation,
     const auto calculator = DuctFrictionCalculator{air};
     const double diameter = calculator.equivalent_diameter_mm(400, 200);
     EXPECT_NEAR(loss.pressure_loss_pa, calculator.pressure_loss_pa_m(1000, diameter) * 2, 1e-10);
-    EXPECT_NEAR(loss.pressure_loss_pa,
-                loss.loss_coefficient * air.density_kg_m3 * loss.velocity_energy_m2_s2, 1e-12);
+    EXPECT_NEAR(loss.pressure_loss_pa, loss.loss_coefficient * air.density_kg_m3 * loss.velocity_energy_m2_s2, 1e-12);
 }
+
 TEST_F(PressureCalculation, ElbowComposesBaseAndAngleFactorAndVerticalDimensionSwap) {
     for (bool vertical : {false, true}) {
         auto root = duct(1);
-        auto elbow = std::make_shared<SheetMetalNode>(std::make_unique<RectangularElbow>(
-            2, 1000, pressure, material, std::numbers::pi / 4, 400, 200,
-            vertical ? ElbowOrientation::Downward : ElbowOrientation::Horizontal));
+        auto elbow = std::make_shared<SheetMetalNode>(
+            std::make_unique<RectangularElbow>(2, 1000, pressure, material, std::numbers::pi / 4, 400, 200,
+                                               vertical ? ElbowOrientation::Downward : ElbowOrientation::Horizontal));
         root->add_child(elbow);
         auto model = system(root);
         PressureLossCalculatorVisitor visitor{*model, tables, air};
@@ -61,10 +61,10 @@ TEST_F(PressureCalculation, ElbowComposesBaseAndAngleFactorAndVerticalDimensionS
         EXPECT_EQ(loss.table_coefficients[0].table_id, "cr3_1_cp");
     }
 }
+
 TEST_F(PressureCalculation, ReducerUsesLargerIncludedAngleAndOutletVelocityIgnoresRotation) {
     auto root = duct(1, 500);
-    auto reducer = std::make_unique<RectangularReducer>(2, 500, pressure, material, 400, 200, 400,
-                                                        200, 800, 300, 200);
+    auto reducer = std::make_unique<RectangularReducer>(2, 500, pressure, material, 400, 200, 400, 200, 800, 300, 200);
     reducer->outlet_rotation = 0.5;
     root->add_child(std::make_shared<SheetMetalNode>(std::move(reducer)));
     auto model = system(root);
@@ -75,10 +75,11 @@ TEST_F(PressureCalculation, ReducerUsesLargerIncludedAngleAndOutletVelocityIgnor
     EXPECT_NEAR(loss.loss_coefficient, 5.77, 1e-12);
     EXPECT_NEAR(loss.reference_velocity_m_s, 500 * 0.0004719474432 / 0.24, 1e-12);
 }
+
 TEST_F(PressureCalculation, TakeoffKeepsBranchAndStraightLossesOnTheirOwnRoutes) {
     auto root = duct(1);
-    auto shoe = std::make_shared<SheetMetalNode>(std::make_unique<RectangularShoeTakeoff>(
-        2, 500, pressure, material, TakeoffSide::Left, 400, 200, 3, 150));
+    auto shoe = std::make_shared<SheetMetalNode>(
+        std::make_unique<RectangularShoeTakeoff>(2, 500, pressure, material, TakeoffSide::Left, 400, 200, 3, 150));
     shoe->add_child(duct(3, 500));
     root->add_child(shoe);
     root->add_child(duct(4, 500));
@@ -91,8 +92,7 @@ TEST_F(PressureCalculation, TakeoffKeepsBranchAndStraightLossesOnTheirOwnRoutes)
     EXPECT_DOUBLE_EQ(loss[1].loss_coefficient, 0.99);
     EXPECT_EQ(loss[0].flow_path, FlowPath::Branch);
     EXPECT_EQ(loss[1].flow_path, FlowPath::Straight);
-    auto tree =
-        PressureLossTree::build(model, visitor.results(), {{3, "AT-branch"}, {4, "AT-straight"}});
+    auto tree = PressureLossTree::build(model, visitor.results(), {{3, "AT-branch"}, {4, "AT-straight"}});
     const auto routes = tree.terminal_routes();
     ASSERT_EQ(routes.size(), 2);
     for (const auto &route : routes) {
@@ -107,22 +107,21 @@ TEST_F(PressureCalculation, TakeoffKeepsBranchAndStraightLossesOnTheirOwnRoutes)
     }
     const double shared = visitor.results().at(1)[0].pressure_loss_pa;
     EXPECT_NEAR(tree.maximum_pressure_loss(),
-                shared + loss[0].pressure_loss_pa + visitor.results().at(3)[0].pressure_loss_pa,
-                1e-10);
+                shared + loss[0].pressure_loss_pa + visitor.results().at(3)[0].pressure_loss_pa, 1e-10);
     EXPECT_EQ(tree.maximum_pressure_route().terminal_id, "AT-branch");
     EXPECT_EQ(&tree.component(2), &shoe->component());
 }
+
 TEST_F(PressureCalculation, OpposingBranchesUseTheFullCommonFlowAndHaveNoStraightLossOrCapRoute) {
     auto root = duct(1);
     for (int i = 0; i < 2; ++i) {
         auto shoe = std::make_shared<SheetMetalNode>(std::make_unique<RectangularShoeTakeoff>(
-            2 + i * 2, 500, pressure, material, i ? TakeoffSide::Right : TakeoffSide::Left, 400,
-            200, 3 + i * 2, 150));
+            2 + i * 2, 500, pressure, material, i ? TakeoffSide::Right : TakeoffSide::Left, 400, 200, 3 + i * 2, 150));
         shoe->add_child(duct(3 + i * 2, 500));
         root->add_child(shoe);
     }
-    root->add_child(std::make_shared<SheetMetalNode>(
-        std::make_unique<RectangularEndcap>(6, 0, pressure, material, 400, 200)));
+    root->add_child(
+        std::make_shared<SheetMetalNode>(std::make_unique<RectangularEndcap>(6, 0, pressure, material, 400, 200)));
     auto model = system(root);
     PressureLossCalculatorVisitor visitor{*model, tables, air};
     visitor.calculate();
@@ -131,12 +130,12 @@ TEST_F(PressureCalculation, OpposingBranchesUseTheFullCommonFlowAndHaveNoStraigh
         ASSERT_EQ(visitor.results().at(id).size(), 1);
         EXPECT_DOUBLE_EQ(visitor.results().at(id)[0].loss_coefficient, 3.1);
     }
-    const auto tree =
-        PressureLossTree::build(model, visitor.results(), {{3, "AT-left"}, {5, "AT-right"}});
+    const auto tree = PressureLossTree::build(model, visitor.results(), {{3, "AT-left"}, {5, "AT-right"}});
     EXPECT_EQ(tree.terminal_routes().size(), 2);
     EXPECT_TRUE(std::none_of(tree.nodes().begin(), tree.nodes().end(),
                              [](const auto &node) { return node.loss.component_id == 6; }));
 }
+
 TEST_F(PressureCalculation, ZeroFlowZerosTheComponentAndAllDescendantsWithoutLoadingTables) {
     auto root = duct(1, 0);
     root->add_child(duct(2, 500));
@@ -162,10 +161,11 @@ TEST_F(PressureCalculation, ZeroFlowZerosTheComponentAndAllDescendantsWithoutLoa
         EXPECT_TRUE(loss.table_coefficients.empty());
     }
 }
+
 TEST_F(PressureCalculation, ZeroDemandBranchDoesNotSuppressLossOnTheIndependentMainPath) {
     auto root = duct(1);
-    auto shoe = std::make_shared<SheetMetalNode>(std::make_unique<RectangularShoeTakeoff>(
-        2, 0, pressure, material, TakeoffSide::Left, 400, 200, 3, 150));
+    auto shoe = std::make_shared<SheetMetalNode>(
+        std::make_unique<RectangularShoeTakeoff>(2, 0, pressure, material, TakeoffSide::Left, 400, 200, 3, 150));
     shoe->add_child(duct(3, 500));
     root->add_child(shoe);
     root->add_child(duct(4, 1000));
@@ -182,13 +182,14 @@ TEST_F(PressureCalculation, ZeroDemandBranchDoesNotSuppressLossOnTheIndependentM
     auto tree = PressureLossTree::build(model, visitor.results(), {{3, "AT-zero"}, {4, "AT-main"}});
     EXPECT_EQ(tree.maximum_pressure_route().terminal_id, "AT-main");
 }
+
 TEST_F(PressureCalculation, RejectsUnsupportedSystemsAndRetainsNoPartialResultsOnLookupFailure) {
     auto model = system(duct(1), SystemType::Return);
     PressureLossCalculatorVisitor unsupported{*model, tables, air};
     EXPECT_THROW(unsupported.calculate(), std::invalid_argument);
     auto root = duct(1);
-    root->add_child(std::make_shared<SheetMetalNode>(std::make_unique<RectangularElbow>(
-        2, 1000, pressure, material, std::numbers::pi / 2, 400, 200)));
+    root->add_child(std::make_shared<SheetMetalNode>(
+        std::make_unique<RectangularElbow>(2, 1000, pressure, material, std::numbers::pi / 2, 400, 200)));
     model = system(root);
     auto config = tables.config();
     config.tables.at("cr3_1_cp") = "missing.yaml";
@@ -197,6 +198,7 @@ TEST_F(PressureCalculation, RejectsUnsupportedSystemsAndRetainsNoPartialResultsO
     EXPECT_THROW(visitor.calculate(), std::invalid_argument);
     EXPECT_TRUE(visitor.results().empty());
 }
+
 TEST_F(PressureCalculation, TreeRejectsUnresolvedEndpointsAndMismatchedComponentResults) {
     auto root = duct(1);
     root->add_child(duct(2));
@@ -206,16 +208,13 @@ TEST_F(PressureCalculation, TreeRejectsUnresolvedEndpointsAndMismatchedComponent
     ComponentPressureLoss b;
     b.component_id = 2;
     const std::map<int, std::vector<ComponentPressureLoss>> losses{{1, {a}}, {2, {b}}};
-    EXPECT_THROW((void)PressureLossTree::build(model, losses, {{3, "missing"}}),
-                 std::invalid_argument);
-    EXPECT_THROW((void)PressureLossTree::build(model, losses, {{1, "not-a-neck"}}),
-                 std::invalid_argument);
+    EXPECT_THROW((void)PressureLossTree::build(model, losses, {{3, "missing"}}), std::invalid_argument);
+    EXPECT_THROW((void)PressureLossTree::build(model, losses, {{1, "not-a-neck"}}), std::invalid_argument);
     b.component_id = 99;
-    EXPECT_THROW((void)PressureLossTree::build(model, {{1, {a}}, {2, {b}}}, {{2, "AT"}}),
-                 std::invalid_argument);
+    EXPECT_THROW((void)PressureLossTree::build(model, {{1, {a}}, {2, {b}}}, {{2, "AT"}}), std::invalid_argument);
 }
-TEST_F(PressureCalculation,
-       MaximumRoutePreservesNegativeCoefficientsAndDoesNotTreatZeroAsTheMaximum) {
+
+TEST_F(PressureCalculation, MaximumRoutePreservesNegativeCoefficientsAndDoesNotTreatZeroAsTheMaximum) {
     auto root = duct(1);
     root->add_child(duct(2));
     root->add_child(duct(3));
@@ -229,8 +228,7 @@ TEST_F(PressureCalculation,
     ComponentPressureLoss c;
     c.component_id = 3;
     c.pressure_loss_pa = -1;
-    auto tree =
-        PressureLossTree::build(model, {{1, {a}}, {2, {b}}, {3, {c}}}, {{2, "AT-a"}, {3, "AT-b"}});
+    auto tree = PressureLossTree::build(model, {{1, {a}}, {2, {b}}, {3, {c}}}, {{2, "AT-a"}, {3, "AT-b"}});
     EXPECT_DOUBLE_EQ(tree.maximum_pressure_loss(), -11);
     EXPECT_EQ(tree.maximum_pressure_route().component_ids, (std::vector<int>{1, 3}));
     model.reset();

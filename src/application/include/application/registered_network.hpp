@@ -1,6 +1,6 @@
 #pragma once
-#include "application/network_model.hpp"
 #include "application/duct_annotations.hpp"
+#include "application/network_model.hpp"
 #include "ductsystem/duct_system.hpp"
 #include "geometry/geometric_representation.hpp"
 #include <cstdint>
@@ -13,6 +13,7 @@ struct GeometryOutputSettings {
     double takeoff_length_mm = 150, reducer_length_mm = 300, elbow_inside_radius_ratio = 1.0;
     void validate() const;
 };
+
 struct NetworkGenerationResult {
     std::string network_id;
     std::uint64_t source_revision = 0;
@@ -25,6 +26,7 @@ struct NetworkGenerationResult {
     std::shared_ptr<const NetworkModel> model;
     std::uint64_t model_revision = 1;
 };
+
 struct RegisteredNetwork {
     DuctNetwork network;
     std::optional<NetworkGenerationResult> generation;
@@ -35,6 +37,9 @@ struct RegisteredNetwork {
     std::optional<GeometryOutputSettings> geometry_settings = std::nullopt;
     std::shared_ptr<const NetworkModel> model;
     std::uint64_t model_revision = 1;
-    [[nodiscard]] bool consistent() const { return missing_source_handles.empty(); }
+
+    [[nodiscard]] bool consistent() const {
+        return missing_source_handles.empty();
+    }
 };
 } // namespace dsd::application

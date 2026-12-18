@@ -3,12 +3,17 @@
 #include <variant>
 
 namespace dsd::application {
-struct HorizontalDuctAxis { std::string level_id; };
+struct HorizontalDuctAxis {
+    std::string level_id;
+};
+
 struct VerticalDuctAxis {
     std::string riser_id, upper_connection_id, lower_connection_id;
-    double upper_floor_mm=0, lower_floor_mm=0;
+    double upper_floor_mm = 0, lower_floor_mm = 0;
 };
+
 using DuctAxis = std::variant<HorizontalDuctAxis, VerticalDuctAxis>;
+
 struct DuctInfo {
     std::string id;
     int component_id;
@@ -20,12 +25,14 @@ struct DuctInfo {
     DuctAxis axis = HorizontalDuctAxis{};
     std::optional<double> cod_elevation = std::nullopt; // Resolved after sizing, independent of CAD Z.
 };
+
 struct EquipmentInfo {
     BlockInfo block;
     std::size_t upstream_duct;
     bool at_duct_end;
     std::optional<double> absolute_neck_elevation = std::nullopt;
 };
+
 struct NetworkTopology {
     std::vector<DuctInfo> ducts; // Parent before child; the first duct is the root.
     std::vector<EquipmentInfo> air_terminals;
@@ -34,9 +41,10 @@ struct NetworkTopology {
 // Draft editing follows each junction once so an unwanted loop-closing
 // connection can be excluded. Analysis and generation keep strict rejection.
 enum class TopologyLoopPolicy { Reject, StopAtVisitedJunction };
+
 class TopologyAnalyzer {
 public:
     [[nodiscard]] NetworkTopology analyze(const DuctNetwork &network,
-        TopologyLoopPolicy loop_policy = TopologyLoopPolicy::Reject) const;
+                                          TopologyLoopPolicy loop_policy = TopologyLoopPolicy::Reject) const;
 };
 } // namespace dsd::application

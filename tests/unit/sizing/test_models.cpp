@@ -7,8 +7,8 @@
 
 namespace dsd::sizing::test {
 namespace {
-static_assert(!std::is_assignable_v<decltype((std::declval<SizingContext&>().flow)), double>);
-static_assert(!std::is_assignable_v<decltype((std::declval<DuctDimension&>().width)), int>);
+static_assert(!std::is_assignable_v<decltype((std::declval<SizingContext &>().flow)), double>);
+static_assert(!std::is_assignable_v<decltype((std::declval<DuctDimension &>().width)), int>);
 
 class InvalidSizingInput : public ::testing::TestWithParam<double> {};
 
@@ -17,9 +17,10 @@ TEST_P(InvalidSizingInput, RejectsFlowAndPreferredWidth) {
     EXPECT_THROW((void)(SizingContext{100, GetParam()}), std::invalid_argument);
 }
 
-INSTANTIATE_TEST_SUITE_P(NonPositiveOrNonFinite, InvalidSizingInput, ::testing::Values(
-    0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
-    std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()));
+INSTANTIATE_TEST_SUITE_P(NonPositiveOrNonFinite, InvalidSizingInput,
+                         ::testing::Values(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()));
 
 TEST(SizingModels, KeepsUnitsAndOptionalWidth) {
     const SizingContext root{1000};

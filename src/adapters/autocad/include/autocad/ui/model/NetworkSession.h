@@ -1,12 +1,12 @@
 #pragma once
 #include "application/duct_network.hpp"
 #include "application/network_analyzer.hpp"
-#include "autocad/ui/platform/Mfc.h"
 #include "autocad/ui/model/NetworkAnalysisPresentation.h"
+#include "autocad/ui/platform/Mfc.h"
 
 struct NetworkDraft {
     CString name, system = L"Supply Air";
-    dsd::application::NetworkFlowSource flowSource=dsd::application::NetworkFlowSource::AirTerminals;
+    dsd::application::NetworkFlowSource flowSource = dsd::application::NetworkFlowSource::AirTerminals;
     CString minimum = L"100", maximum = L"2000", increment = L"25", aspect = L"2.0";
     CString sizingMethod = L"Equal Friction", headLoss = L"0.1", velocity = L"1000";
     CString material = L"Galvanized Steel", roughness = L"0.21336";
@@ -15,6 +15,7 @@ struct NetworkDraft {
     CString segmentCount = L"--", totalFlow = L"--", status = L"Configured";
     int id = 0;
 };
+
 struct NetworkDraftSession {
     NetworkDraft form;
     std::unique_ptr<dsd::application::DuctNetwork> network;
@@ -24,11 +25,12 @@ struct NetworkDraftSession {
     bool busy = false;
     CString message = L"Select a root line or straight polyline to discover a network.";
 };
+
 namespace NetworkSession {
-std::vector<NetworkDraft>& Drafts();
-int& NextId();
-NetworkDraftSession& Current();
-void UpdateForm(const NetworkDraft& form, bool copy_calculated_flows=false);
+std::vector<NetworkDraft> &Drafts();
+int &NextId();
+NetworkDraftSession &Current();
+void UpdateForm(const NetworkDraft &form, bool copy_calculated_flows = false);
 void RefreshFlowSummary();
 void Attach(HWND window);
 void Detach(HWND window);
@@ -40,7 +42,7 @@ bool CanRegister();
 void AnalyzeCurrent();
 void RegisterCurrent();
 void EditRegistered(size_t index);
-void DeleteRegistered(const std::string& id);
+void DeleteRegistered(const std::string &id);
 void ResetDraft();
 void Reset();
 } // namespace NetworkSession

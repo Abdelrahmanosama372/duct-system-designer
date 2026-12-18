@@ -1,5 +1,5 @@
-#include "sizing_fixture.hpp"
 #include "sizing/equal_velocity.hpp"
+#include "sizing_fixture.hpp"
 
 #include <limits>
 
@@ -34,8 +34,7 @@ TEST_F(SizingTest, ImpossibleRequestsDoNotEnlargePreferredWidth) {
     EXPECT_THROW((void)sizer.size_duct(SizingContext{1000000}), NoSolutionWithinBounds);
     EXPECT_THROW((void)sizer.size_duct(SizingContext{1000, 10}), NoSolutionWithinBounds);
     EXPECT_THROW((void)sizer.size_duct(SizingContext{1000000, 100}), NoSolutionWithinBounds);
-    EXPECT_THROW((void)sizer.size_duct(SizingContext{std::numeric_limits<double>::max()}),
-                 NoSolutionWithinBounds);
+    EXPECT_THROW((void)sizer.size_duct(SizingContext{std::numeric_limits<double>::max()}), NoSolutionWithinBounds);
 }
 
 TEST_F(SizingTest, VelocityTargetIsMandatory) {
@@ -61,8 +60,7 @@ TEST_P(VelocityFlowTest, ActualImperialVelocityMeetsTarget) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(FlowRange, VelocityFlowTest,
-                         ::testing::Values(10.0, 100.0, 500.0, 1000.0, 5000.0, 15000.0));
+INSTANTIATE_TEST_SUITE_P(FlowRange, VelocityFlowTest, ::testing::Values(10.0, 100.0, 500.0, 1000.0, 5000.0, 15000.0));
 
 } // namespace
 } // namespace dsd::sizing::test

@@ -3,6 +3,7 @@
 
 namespace dsd::application {
 enum class FrictionVelocityInput { HeadLoss, Velocity };
+
 struct FrictionVelocityResult {
     // Legacy UI fields: requested loss for HeadLoss input, theoretical loss for Velocity input.
     // velocity_fpm always denotes the sizing/input velocity, never the rounded-diameter velocity.
@@ -25,8 +26,8 @@ struct FrictionVelocityConfiguration {
 // Continuous sizing and rounded-diameter display results are intentionally separate.
 class FrictionVelocityService {
 public:
-    [[nodiscard]] FrictionVelocityResult convert(const DuctNetwork& network,
-        NetworkSizingConfiguration settings, FrictionVelocityInput input, double value,
-        const FrictionVelocityConfiguration& conversion = {}) const;
+    [[nodiscard]] FrictionVelocityResult convert(const DuctNetwork &network, NetworkSizingConfiguration settings,
+                                                 FrictionVelocityInput input, double value,
+                                                 const FrictionVelocityConfiguration &conversion = {}) const;
 };
 } // namespace dsd::application

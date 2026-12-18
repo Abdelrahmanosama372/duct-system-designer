@@ -1,5 +1,5 @@
-#include "test_helpers.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
+#include "test_helpers.hpp"
 #include <stdexcept>
 #include <utility>
 
@@ -13,9 +13,9 @@ TEST(SheetMetalNodeTest, RejectsNullComponent) {
 TEST(SheetMetalNodeTest, AttachingChildSharesOwnershipAndSetsWeakParent) {
     auto root = duct_node(0);
     auto child = duct_node(1);
-    auto* child_address = child.get();
+    auto *child_address = child.get();
 
-    auto& attached = root->add_child(child);
+    auto &attached = root->add_child(child);
 
     EXPECT_TRUE(child);
     EXPECT_EQ(&attached, child_address);
@@ -40,7 +40,7 @@ TEST(SheetMetalNodeTest, RejectsNullChild) {
 
 TEST(SheetMetalNodeTest, RejectsSelfAttachmentWithoutChangingLinks) {
     auto root = duct_node(0);
-    auto* original = root.get();
+    auto *original = root.get();
     EXPECT_THROW(root->add_child(root), std::invalid_argument);
     ASSERT_EQ(root.get(), original);
     EXPECT_TRUE(root->children().empty());
@@ -49,8 +49,8 @@ TEST(SheetMetalNodeTest, RejectsSelfAttachmentWithoutChangingLinks) {
 
 TEST(SheetMetalNodeTest, RejectsAncestorAttachmentWithoutChangingLinks) {
     auto root = duct_node(0);
-    auto& child = root->add_child(duct_node(1));
-    auto* original = root.get();
+    auto &child = root->add_child(duct_node(1));
+    auto *original = root.get();
 
     EXPECT_THROW(child.add_child(root), std::invalid_argument);
 
@@ -61,12 +61,11 @@ TEST(SheetMetalNodeTest, RejectsAncestorAttachmentWithoutChangingLinks) {
 
 TEST(SheetMetalNodeTest, InsertionPreservesSiblingOrderAndParentLinks) {
     auto root = duct_node(0);
-    auto& child = root->add_child(duct_node(1));
-    auto& sibling = root->add_child(duct_node(2));
-    auto reducer = std::make_shared<SheetMetalNode>(
-        std::make_unique<RectangularReducer>(3, 100, pressure, material));
+    auto &child = root->add_child(duct_node(1));
+    auto &sibling = root->add_child(duct_node(2));
+    auto reducer = std::make_shared<SheetMetalNode>(std::make_unique<RectangularReducer>(3, 100, pressure, material));
 
-    auto& inserted = root->insert_between(child, reducer);
+    auto &inserted = root->insert_between(child, reducer);
 
     EXPECT_TRUE(reducer);
     ASSERT_EQ(root->children().size(), 2);
@@ -93,7 +92,7 @@ TEST(SheetMetalNodeTest, RejectsInsertionForAnUnrelatedChild) {
 
 TEST(SheetMetalNodeTest, RejectsNonemptyIntermediateWithoutChangingTree) {
     auto root = duct_node(0);
-    auto& child = root->add_child(duct_node(1));
+    auto &child = root->add_child(duct_node(1));
     auto intermediate = duct_node(2);
     intermediate->add_child(duct_node(3));
 
@@ -107,7 +106,7 @@ TEST(SheetMetalNodeTest, RejectsNonemptyIntermediateWithoutChangingTree) {
 
 TEST(SheetMetalNodeTest, RejectsNullIntermediateWithoutChangingTree) {
     auto root = duct_node(0);
-    auto& child = root->add_child(duct_node(1));
+    auto &child = root->add_child(duct_node(1));
     EXPECT_THROW(root->insert_between(child, nullptr), std::invalid_argument);
     EXPECT_EQ(child.parent().lock().get(), root.get());
     EXPECT_EQ(root->children().front().get(), &child);
@@ -178,7 +177,7 @@ TEST(SheetMetalNodeTest, RejectsUnmanagedParentBeforeChangingChildLinks) {
 
 TEST(SheetMetalNodeTest, RejectsAlreadyAttachedIntermediateWithoutChangingEitherParent) {
     auto root = duct_node(0);
-    auto& child = root->add_child(duct_node(1));
+    auto &child = root->add_child(duct_node(1));
     auto other_parent = duct_node(2);
     auto intermediate = duct_node(3);
     other_parent->add_child(intermediate);

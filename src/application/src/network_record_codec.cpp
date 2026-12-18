@@ -15,15 +15,24 @@
 namespace dsd::application::persistence {
 namespace {
 constexpr std::size_t MaxBytes = 64 * 1024 * 1024, MaxItems = 1000000;
+
 template <class T> struct Vector : std::false_type {};
+
 template <class T, class A> struct Vector<std::vector<T, A>> : std::true_type {};
+
 template <class T> struct Array : std::false_type {};
+
 template <class T, std::size_t N> struct Array<std::array<T, N>> : std::true_type {};
+
 template <class T> struct Optional : std::false_type {};
+
 template <class T> struct Optional<std::optional<T>> : std::true_type {};
+
 template <class T> struct Map : std::false_type {};
+
 template <class K, class V, class C, class A> struct Map<std::map<K, V, C, A>> : std::true_type {};
 template <class A, class T> void fields(A &, T &);
+
 std::vector<std::uint32_t> codepoints(const std::wstring &text) {
     std::vector<std::uint32_t> result;
     for (std::size_t i = 0; i < text.size(); ++i) {
@@ -44,6 +53,7 @@ std::vector<std::uint32_t> codepoints(const std::wstring &text) {
     }
     return result;
 }
+
 std::wstring wide(const std::vector<std::uint32_t> &points) {
     std::wstring result;
     for (auto c : points) {
@@ -61,15 +71,21 @@ std::wstring wide(const std::vector<std::uint32_t> &points) {
     }
     return result;
 }
+
 class Writer {
-  public:
+public:
     static constexpr bool reading = false;
     std::string bytes;
-    template <class... T> void operator()(T &...x) { (value(x), ...); }
+
+    template <class... T> void operator()(T &...x) {
+        (value(x), ...);
+    }
+
     void scalar(std::uint64_t x) {
         for (int i = 0; i < 8; ++i)
             bytes.push_back(static_cast<char>((x >> (8 * i)) & 255));
     }
+
     template <class T> void value(T &x) {
         using U = std::remove_cv_t<T>;
         if constexpr (std::is_enum_v<U>)
@@ -108,6 +124,7 @@ class Writer {
             fields(*this, x);
     }
 };
+
 template <class T> T empty_value() {
     if constexpr (std::is_same_v<T, geometry::Line> || std::is_same_v<T, geometry::Primitive2D>)
         return geometry::Line{{}, {}};
@@ -120,26 +137,32 @@ template <class T> T empty_value() {
     else
         return T{};
 }
+
 class Reader {
     std::string_view bytes_;
     std::size_t position_ = 0;
 
-  public:
+public:
     static constexpr bool reading = true;
+
     explicit Reader(std::string_view bytes) : bytes_(bytes) {
         if (bytes.size() > MaxBytes)
             throw std::invalid_argument("Persistent record exceeds size limit");
     }
-    template <class... T> void operator()(T &...x) { (value(x), ...); }
+
+    template <class... T> void operator()(T &...x) {
+        (value(x), ...);
+    }
+
     std::uint64_t scalar() {
         if (bytes_.size() - position_ < 8)
             throw std::invalid_argument("Truncated persistent record");
         std::uint64_t x = 0;
         for (int i = 0; i < 8; ++i)
-            x |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes_[position_++]))
-                 << (8 * i);
+            x |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes_[position_++])) << (8 * i);
         return x;
     }
+
     std::size_t count() {
         const auto n = scalar();
         if (n > MaxItems || n > (bytes_.size() - position_) / 8)
@@ -148,10 +171,12 @@ class Reader {
             throw std::invalid_argument("Truncated persistent collection");
         return static_cast<std::size_t>(n);
     }
+
     void finish() const {
         if (position_ != bytes_.size())
             throw std::invalid_argument("Unexpected trailing persistent data");
     }
+
     template <class T> void value(T &x) {
         if constexpr (std::is_enum_v<T>) {
             int v{};
@@ -217,15 +242,16 @@ class Reader {
             fields(*this, x);
     }
 };
+
 using namespace ductsystem;
+
 struct ComponentRecord {
     int kind = 0, id = 0;
     double flow = 0;
     PressureLevel pressure{};
     Material material{};
     std::optional<std::size_t> parent;
-    std::optional<double> width, height, length, inlet_width, inlet_height, outlet_width,
-        outlet_height;
+    std::optional<double> width, height, length, inlet_width, inlet_height, outlet_width, outlet_height;
     std::optional<int> reference, branch;
     double angle = 0;
     double outlet_rotation = 0;
@@ -236,6 +262,7 @@ struct ComponentRecord {
     ElbowPurpose purpose = ElbowPurpose::Run;
     TakeoffOrientation takeoff_orientation = TakeoffOrientation::Horizontal;
 };
+
 struct SystemRecord {
     std::string name;
     Material material{};
@@ -244,6 +271,7 @@ struct SystemRecord {
     double takeoff = 0, reducer = 0, radius = 0;
     std::vector<ComponentRecord> components;
 };
+
 SystemRecord capture(const DuctSystem &system) {
     const auto &c = system.config();
     SystemRecord out{system.system_name(),
@@ -301,52 +329,51 @@ SystemRecord capture(const DuctSystem &system) {
     }
     return out;
 }
+
 std::shared_ptr<const DuctSystem> restore(const SystemRecord &record) {
     std::vector<std::shared_ptr<SheetMetalNode>> nodes;
     std::set<int> ids;
     for (const auto &r : record.components) {
-        if (!ids.insert(r.id).second ||
-            (nodes.empty() ? r.parent.has_value() : !r.parent || *r.parent >= nodes.size()))
+        if (!ids.insert(r.id).second || (nodes.empty() ? r.parent.has_value() : !r.parent || *r.parent >= nodes.size()))
             throw std::invalid_argument("Invalid persistent component tree");
         std::unique_ptr<SheetMetalComponent> component;
         switch (r.kind) {
         case 0:
-            component = std::make_unique<RectangularDuct>(r.id, r.flow, r.pressure, r.material,
-                                                          r.width, r.height, r.length, r.reference);
+            component = std::make_unique<RectangularDuct>(r.id, r.flow, r.pressure, r.material, r.width, r.height,
+                                                          r.length, r.reference);
             break;
         case 1:
-            component = std::make_unique<RectangularElbow>(
-                r.id, r.flow, r.pressure, r.material, r.angle, r.width, r.height, r.orientation);
+            component = std::make_unique<RectangularElbow>(r.id, r.flow, r.pressure, r.material, r.angle, r.width,
+                                                           r.height, r.orientation);
             break;
         case 2:
-            component = std::make_unique<RectangularShoeTakeoff>(r.id, r.flow, r.pressure,
-                                                                 r.material, r.side, r.width,
+            component = std::make_unique<RectangularShoeTakeoff>(r.id, r.flow, r.pressure, r.material, r.side, r.width,
                                                                  r.height, r.branch, r.length);
             break;
         case 3:
-            component = std::make_unique<RectangularReducer>(
-                r.id, r.flow, r.pressure, r.material, r.width, r.height, r.inlet_width,
-                r.inlet_height, r.outlet_width, r.outlet_height, r.length);
+            component = std::make_unique<RectangularReducer>(r.id, r.flow, r.pressure, r.material, r.width, r.height,
+                                                             r.inlet_width, r.inlet_height, r.outlet_width,
+                                                             r.outlet_height, r.length);
             break;
         case 4:
-            component = std::make_unique<RectangularEndcap>(r.id, r.flow, r.pressure, r.material,
-                                                            r.width, r.height);
+            component = std::make_unique<RectangularEndcap>(r.id, r.flow, r.pressure, r.material, r.width, r.height);
             break;
         default:
             throw std::invalid_argument("Unknown persistent component kind");
         }
-        auto& rectangle = dynamic_cast<RectangularSheetMetalComponent&>(*component);
+        auto &rectangle = dynamic_cast<RectangularSheetMetalComponent &>(*component);
         rectangle.elevation = r.elevation;
         if (auto *reducer = dynamic_cast<RectangularReducer *>(component.get()))
             reducer->outlet_rotation = r.outlet_rotation;
         rectangle.plan_visible = r.plan_visible;
-        if (auto* elbow = dynamic_cast<RectangularElbow*>(component.get())) {
+        if (auto *elbow = dynamic_cast<RectangularElbow *>(component.get())) {
             if (r.purpose != ElbowPurpose::Run && r.purpose != ElbowPurpose::Terminal)
                 throw std::invalid_argument("Invalid saved elbow purpose");
             elbow->purpose = r.purpose;
         }
-        if (auto* shoe = dynamic_cast<RectangularShoeTakeoff*>(component.get())) {
-            if (r.takeoff_orientation != TakeoffOrientation::Horizontal && r.takeoff_orientation != TakeoffOrientation::Downward)
+        if (auto *shoe = dynamic_cast<RectangularShoeTakeoff *>(component.get())) {
+            if (r.takeoff_orientation != TakeoffOrientation::Horizontal &&
+                r.takeoff_orientation != TakeoffOrientation::Downward)
                 throw std::invalid_argument("Invalid saved takeoff orientation");
             shoe->orientation = r.takeoff_orientation;
         }
@@ -359,11 +386,10 @@ std::shared_ptr<const DuctSystem> restore(const SystemRecord &record) {
         throw std::invalid_argument("Empty persistent component tree");
     return std::make_shared<const DuctSystem>(
         record.name, DuctFittingTree{nodes[0]},
-        DuctSystemConfig{record.material,
-                         record.pressure,
-                         {record.takeoff, record.reducer, record.radius},
-                         record.type});
+        DuctSystemConfig{
+            record.material, record.pressure, {record.takeoff, record.reducer, record.radius}, record.type});
 }
+
 template <class A, class T> void fields(A &a, T &x) {
     using U = std::remove_cv_t<T>;
     if constexpr (std::is_same_v<U, geometry::Point>) {
@@ -404,24 +430,20 @@ template <class A, class T> void fields(A &a, T &x) {
     else if constexpr (std::is_same_v<U, SourcePiece>)
         a(x.source_id, x.vertex_index);
     else if constexpr (std::is_same_v<U, NetworkProcessingOptions>)
-        a(x.connection_tolerance_mm, x.angle_threshold_degrees, x.visualization_width_mm,
-          x.visualization_end_inset_mm, x.block_visualization_offset_mm,
-          x.visualization_text_height_mm, x.visualization_text_offset_mm,
+        a(x.connection_tolerance_mm, x.angle_threshold_degrees, x.visualization_width_mm, x.visualization_end_inset_mm,
+          x.block_visualization_offset_mm, x.visualization_text_height_mm, x.visualization_text_offset_mm,
           x.minimum_segment_length_mm);
     else if constexpr (std::is_same_v<U, NetworkSizingConfiguration>)
-        a(x.method, x.minimum_mm, x.maximum_mm, x.increment_mm, x.aspect_ratio,
-          x.head_loss_in_wg_per_100ft, x.velocity_fpm, x.roughness_mm, x.air_density_kg_m3,
-          x.dynamic_viscosity_pa_s);
+        a(x.method, x.minimum_mm, x.maximum_mm, x.increment_mm, x.aspect_ratio, x.head_loss_in_wg_per_100ft,
+          x.velocity_fpm, x.roughness_mm, x.air_density_kg_m3, x.dynamic_viscosity_pa_s);
     else if constexpr (std::is_same_v<U, DuctNetwork>) {
-        a(x.id, x.name, x.system_type, x.flow_source, x.material, x.sizing, x.root, x.lines,
-          x.air_terminal_block_names, x.damper_block_name, x.segmented_lines_infos, x.excluded_spans,
-          x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
-          x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
+        a(x.id, x.name, x.system_type, x.flow_source, x.material, x.sizing, x.root, x.lines, x.air_terminal_block_names,
+          x.damper_block_name, x.segmented_lines_infos, x.excluded_spans, x.segmented_lines_vis_rectangles,
+          x.air_terminal_blocks_infos, x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index, x.multi_level);
-    }
-    else if constexpr (std::is_same_v<U, LevelNetwork>)
-        a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name,
-          x.floor_elevation_mm, x.boundary_handle);
+    } else if constexpr (std::is_same_v<U, LevelNetwork>)
+        a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name, x.floor_elevation_mm,
+          x.boundary_handle);
     else if constexpr (std::is_same_v<U, RiserConnection>)
         a(x.id, x.level_id, x.source_handle); // Rebind the indicator outline from its source.
     else if constexpr (std::is_same_v<U, RiserSpan>)
@@ -433,43 +455,40 @@ template <class A, class T> void fields(A &a, T &x) {
     else if constexpr (std::is_same_v<U, HorizontalDuctAxis>)
         a(x.level_id);
     else if constexpr (std::is_same_v<U, VerticalDuctAxis>)
-        a(x.riser_id, x.upper_connection_id, x.lower_connection_id,
-          x.upper_floor_mm, x.lower_floor_mm);
+        a(x.riser_id, x.upper_connection_id, x.lower_connection_id, x.upper_floor_mm, x.lower_floor_mm);
     else if constexpr (std::is_same_v<U, DuctAxis>) {
         bool vertical = std::holds_alternative<VerticalDuctAxis>(x);
         a(vertical);
         if constexpr (A::reading) {
-            if (vertical) x = VerticalDuctAxis{};
-            else x = HorizontalDuctAxis{};
+            if (vertical)
+                x = VerticalDuctAxis{};
+            else
+                x = HorizontalDuctAxis{};
         }
-        std::visit([&](auto& axis) { a(axis); }, x);
-    }
-    else if constexpr (std::is_same_v<U, DuctInfo>)
-        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children,
-          x.cod_elevation, x.axis);
+        std::visit([&](auto &axis) { a(axis); }, x);
+    } else if constexpr (std::is_same_v<U, DuctInfo>)
+        a(x.id, x.component_id, x.line, x.flow, x.width, x.height, x.parent, x.children, x.cod_elevation, x.axis);
     else if constexpr (std::is_same_v<U, EquipmentInfo>)
         // These placements belong to the derived model, not the original source block.
-        a(x.block, x.upstream_duct, x.at_duct_end, x.absolute_neck_elevation,
-          x.block.raw_block.insertion, x.block.raw_block.rotation);
+        a(x.block, x.upstream_duct, x.at_duct_end, x.absolute_neck_elevation, x.block.raw_block.insertion,
+          x.block.raw_block.rotation);
     else if constexpr (std::is_same_v<U, NetworkTopology>)
         a(x.ducts, x.air_terminals, x.dampers);
     else if constexpr (std::is_same_v<U, AnnotationSettings>)
-        a(x.flow, x.dimensions, x.bod, x.text_height_mm, x.offset_mm, x.placement, x.layer,
-          x.text_style);
+        a(x.flow, x.dimensions, x.bod, x.text_height_mm, x.offset_mm, x.placement, x.layer, x.text_style);
     else if constexpr (std::is_same_v<U, DuctAnnotation>)
         a(x.item_id, x.component_id, x.anchor, x.rotation, x.attachment, x.lines);
     else if constexpr (std::is_same_v<U, AnnotationGenerationResult>)
         a(x.network_id, x.source_revision, x.geometry_revision, x.settings, x.annotations);
     else if constexpr (std::is_same_v<U, ComponentRecord>)
-        a(x.kind, x.id, x.flow, x.pressure, x.material, x.parent, x.width, x.height, x.length,
-          x.inlet_width, x.inlet_height, x.outlet_width, x.outlet_height, x.reference, x.branch,
-          x.angle, x.orientation, x.side, x.elevation, x.plan_visible, x.purpose,
-          x.takeoff_orientation, x.outlet_rotation);
+        a(x.kind, x.id, x.flow, x.pressure, x.material, x.parent, x.width, x.height, x.length, x.inlet_width,
+          x.inlet_height, x.outlet_width, x.outlet_height, x.reference, x.branch, x.angle, x.orientation, x.side,
+          x.elevation, x.plan_visible, x.purpose, x.takeoff_orientation, x.outlet_rotation);
     else if constexpr (std::is_same_v<U, ElevationProfile>) {
         a(x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch);
-        if constexpr (A::reading) x = ElevationProfile{x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch};
-    }
-    else if constexpr (std::is_same_v<U, SystemRecord>)
+        if constexpr (A::reading)
+            x = ElevationProfile{x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch};
+    } else if constexpr (std::is_same_v<U, SystemRecord>)
         a(x.name, x.material, x.pressure, x.type, x.takeoff, x.reducer, x.radius, x.components);
     else if constexpr (std::is_same_v<U, std::shared_ptr<const DuctSystem>>) {
         bool has = static_cast<bool>(x);
@@ -486,14 +505,13 @@ template <class A, class T> void fields(A &a, T &x) {
         if constexpr (A::reading)
             x = restore(r);
     } else if constexpr (std::is_same_v<U, NetworkGenerationResult>)
-        a(x.network_id, x.source_revision, x.system, x.topology, x.geometry, x.item_components,
-          x.geometry_revision, x.annotations, x.model_revision);
+        a(x.network_id, x.source_revision, x.system, x.topology, x.geometry, x.item_components, x.geometry_revision,
+          x.annotations, x.model_revision);
     else if constexpr (std::is_same_v<U, RegisteredNetwork>) {
-        a(x.network, x.generation, x.revision, x.geometry_revision, x.annotation_settings,
-          x.geometry_settings, x.model, x.model_revision);
+        a(x.network, x.generation, x.revision, x.geometry_revision, x.annotation_settings, x.geometry_settings, x.model,
+          x.model_revision);
         if constexpr (A::reading) {
-            if (x.generation && x.generation->system && x.model &&
-                x.generation->model_revision == x.model_revision &&
+            if (x.generation && x.generation->system && x.model && x.generation->model_revision == x.model_revision &&
                 x.model->matches_fittings(x.generation->system->config().fittings)) {
                 x.generation->model = x.model;
                 x.generation->system = x.model->system;
@@ -521,33 +539,29 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.centerlines, x.duct_layer, x.centerline_layer, x.takeoff_length_mm, x.reducer_length_mm,
           x.elbow_inside_radius_ratio);
     else if constexpr (std::is_same_v<U, LayerDefinition>)
-        a(x.name, x.linetype, x.color, x.off, x.frozen, x.locked, x.rgb, x.true_color, x.lineweight,
-          x.transparency, x.pattern_length, x.dashes);
+        a(x.name, x.linetype, x.color, x.off, x.frozen, x.locked, x.rgb, x.true_color, x.lineweight, x.transparency,
+          x.pattern_length, x.dashes);
     else if constexpr (std::is_same_v<U, TextStyleDefinition>)
-        a(x.name, x.font_file, x.big_font_file, x.height, x.width_factor, x.oblique_angle,
-          x.vertical, x.flags);
+        a(x.name, x.font_file, x.big_font_file, x.height, x.width_factor, x.oblique_angle, x.vertical, x.flags);
     else if constexpr (std::is_same_v<U, EntityDefinition>)
-        a(x.handle, x.group, x.kind, x.layer, x.style, x.linetype, x.color, x.rgb, x.true_color,
-          x.transparency, x.transparency_by_layer, x.transparency_by_block, x.visible, x.points,
-          x.bulges, x.closed, x.text, x.text_height, x.text_width, x.rotation, x.attachment,
-          x.linetype_scale, x.pattern_length, x.dashes, x.boundary_handle, x.hatch_pattern,
-          x.hatch_scale, x.hatch_angle, x.tag_app, x.tag_strings, x.component_id);
+        a(x.handle, x.group, x.kind, x.layer, x.style, x.linetype, x.color, x.rgb, x.true_color, x.transparency,
+          x.transparency_by_layer, x.transparency_by_block, x.visible, x.points, x.bulges, x.closed, x.text,
+          x.text_height, x.text_width, x.rotation, x.attachment, x.linetype_scale, x.pattern_length, x.dashes,
+          x.boundary_handle, x.hatch_pattern, x.hatch_scale, x.hatch_angle, x.tag_app, x.tag_strings, x.component_id);
     else if constexpr (std::is_same_v<U, NetworkRecord>)
-        a(x.registered, x.space_handle, x.visualization_fields.flow,
-          x.visualization_fields.dimensions, x.visualization_fields.bod, x.visualization_visible,
-          x.show_segments, x.entities);
+        a(x.registered, x.space_handle, x.visualization_fields.flow, x.visualization_fields.dimensions,
+          x.visualization_fields.bod, x.visualization_visible, x.show_segments, x.entities);
     else if constexpr (std::is_same_v<U, BuildingLevel>)
-        a(x.id,x.name,x.elevation_mm,x.boundary_handle);
+        a(x.id, x.name, x.elevation_mm, x.boundary_handle);
     else if constexpr (std::is_same_v<U, ProjectInformation>) {
-        a(x.project_name, x.project_number, x.building_name, x.project_address, x.client_name,
-          x.organization_name, x.author, x.level_name, x.drawing_number, x.revision,
-          x.additional_information, x.building_levels);
-    }
-    else if constexpr (std::is_same_v<U, DrawingHeader>)
+        a(x.project_name, x.project_number, x.building_name, x.project_address, x.client_name, x.organization_name,
+          x.author, x.level_name, x.drawing_number, x.revision, x.additional_information, x.building_levels);
+    } else if constexpr (std::is_same_v<U, DrawingHeader>)
         a(x.project, x.next_network_id);
     else
         static_assert(sizeof(U) == 0, "Missing persistence schema");
 }
+
 std::uint64_t checksum(std::string_view bytes) {
     std::uint64_t hash = 14695981039346656037ULL;
     for (unsigned char byte : bytes) {
@@ -556,6 +570,7 @@ std::uint64_t checksum(std::string_view bytes) {
     }
     return hash;
 }
+
 template <class T> std::string encode(T value) {
     Writer writer;
     std::string magic = "DSD-NOD";
@@ -566,6 +581,7 @@ template <class T> std::string encode(T value) {
         throw std::invalid_argument("Persistent record exceeds size limit");
     return writer.bytes;
 }
+
 template <class T> T decode(std::string_view data) {
     if (data.size() < 8 || data.size() > MaxBytes)
         throw std::invalid_argument("Invalid persistent record size");
@@ -584,54 +600,53 @@ template <class T> T decode(std::string_view data) {
     return value;
 }
 } // namespace
+
 std::string NetworkRecordCodec::encode_network(const NetworkRecord &record) {
     return encode(record);
 }
+
 NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
     auto record = decode<NetworkRecord>(data);
     if (record.registered.network.id.empty())
         throw std::invalid_argument("Persistent network ID is empty");
     const auto &network = record.registered.network;
-    if (network.system_type != NetworkSystemType::Supply &&
-        network.system_type != NetworkSystemType::Return &&
+    if (network.system_type != NetworkSystemType::Supply && network.system_type != NetworkSystemType::Return &&
         network.system_type != NetworkSystemType::Exhaust)
         throw std::invalid_argument("Invalid saved system type");
-    if(network.flow_source!=NetworkFlowSource::AirTerminals && network.flow_source!=NetworkFlowSource::ManualDuctFlows)
+    if (network.flow_source != NetworkFlowSource::AirTerminals &&
+        network.flow_source != NetworkFlowSource::ManualDuctFlows)
         throw std::invalid_argument("Invalid saved flow source");
-    if (network.material != NetworkMaterial::GalvanizedSteel &&
-        network.material != NetworkMaterial::StainlessSteel &&
-        network.material != NetworkMaterial::Aluminum &&
-        network.material != NetworkMaterial::CarbonSteel)
+    if (network.material != NetworkMaterial::GalvanizedSteel && network.material != NetworkMaterial::StainlessSteel &&
+        network.material != NetworkMaterial::Aluminum && network.material != NetworkMaterial::CarbonSteel)
         throw std::invalid_argument("Invalid saved material");
     {
         std::set<std::wstring> names;
-        for(const auto& name:network.air_terminal_block_names)
-            if(name.empty() || !names.insert(name).second)
+        for (const auto &name : network.air_terminal_block_names)
+            if (name.empty() || !names.insert(name).second)
                 throw std::invalid_argument("Invalid saved air terminal block types");
     }
     if (network.multi_level) {
         // Validate saved references against saved elevations, not today's project settings.
         std::vector<BuildingLevel> snapshots;
-        for (const auto& level : network.multi_level->levels)
-            snapshots.push_back({level.level_id,
-                std::wstring(level.level_id.begin(), level.level_id.end()),
-                level.floor_elevation_mm, level.boundary_handle});
+        for (const auto &level : network.multi_level->levels)
+            snapshots.push_back({level.level_id, std::wstring(level.level_id.begin(), level.level_id.end()),
+                                 level.floor_elevation_mm, level.boundary_handle});
         validate_multi_level_definition(*network.multi_level, snapshots);
     }
     std::set<std::string> ids;
     for (const auto &segment : network.segmented_lines_infos)
         if (segment.id.empty() || !ids.insert(segment.id).second)
             throw std::invalid_argument("Invalid saved segment IDs");
-    for(const auto& span:network.excluded_spans)
-        if(span.source.source_id.empty() || span.raw_line.length()<=0)
+    for (const auto &span : network.excluded_spans)
+        if (span.source.source_id.empty() || span.raw_line.length() <= 0)
             throw std::invalid_argument("Invalid saved branch exclusion span");
     for (const auto &entity : record.entities) {
         const wchar_t *app = entity.group == OutputGroup::Geometry        ? L"DSD_GEOMETRY"
                              : entity.group == OutputGroup::Visualization ? L"DSD_NETWORK_VIS"
                              : entity.group == OutputGroup::Annotation    ? L"DSD_DUCT_ANNOTATIONS"
                                                                           : L"";
-        if (entity.tag_app.empty() || entity.handle.empty() || entity.layer.name.empty() ||
-            entity.tag_app != app || entity.tag_strings.empty() ||
+        if (entity.tag_app.empty() || entity.handle.empty() || entity.layer.name.empty() || entity.tag_app != app ||
+            entity.tag_strings.empty() ||
             entity.tag_strings.front() != std::wstring(network.id.begin(), network.id.end()))
             throw std::invalid_argument("Invalid saved entity ownership");
         switch (entity.kind) {
@@ -649,8 +664,7 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
                 throw std::invalid_argument("Invalid saved text");
             break;
         case EntityKind::Hatch:
-            if (entity.boundary_handle.empty() || entity.hatch_pattern.empty() ||
-                entity.hatch_scale <= 0)
+            if (entity.boundary_handle.empty() || entity.hatch_pattern.empty() || entity.hatch_scale <= 0)
                 throw std::invalid_argument("Invalid saved hatch");
             break;
         default:
@@ -664,15 +678,19 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         record.registered.annotation_settings->validate();
     return record;
 }
+
 std::string NetworkRecordCodec::encode_header(const DrawingHeader &header) {
-    if(header.project)validate_building_levels(header.project->building_levels);
+    if (header.project)
+        validate_building_levels(header.project->building_levels);
     return encode(header);
 }
+
 DrawingHeader NetworkRecordCodec::decode_header(std::string_view data) {
     auto header = decode<DrawingHeader>(data);
     if (header.next_network_id <= 0)
         throw std::invalid_argument("Invalid persistent network counter");
-    if(header.project)validate_building_levels(header.project->building_levels);
+    if (header.project)
+        validate_building_levels(header.project->building_levels);
     return header;
 }
 } // namespace dsd::application::persistence

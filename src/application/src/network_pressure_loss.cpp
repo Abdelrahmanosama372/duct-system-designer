@@ -2,6 +2,7 @@
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
 #include "ductsystem/visitors/pressure_loss_calculator.hpp"
 #include <algorithm>
+
 namespace dsd::application {
 std::map<int, std::string> network_route_endpoints(const NetworkModel &model) {
     std::map<int, std::string> endpoints;
@@ -10,40 +11,36 @@ std::map<int, std::string> network_route_endpoints(const NetworkModel &model) {
         const auto &ids = model.item_components.at(terminal.block.id);
         std::optional<int> endpoint;
         for (const auto *node : nodes) {
-            if (!node->children().empty() ||
-                dynamic_cast<const ductsystem::RectangularEndcap *>(&node->component()))
+            if (!node->children().empty() || dynamic_cast<const ductsystem::RectangularEndcap *>(&node->component()))
                 continue;
             const int component = node->component().id;
             if (std::find(ids.begin(), ids.end(), component) == ids.end())
                 continue;
             if (endpoint)
-                throw std::invalid_argument(terminal.block.id +
-                                            ": ambiguous terminal neck endpoint");
+                throw std::invalid_argument(terminal.block.id + ": ambiguous terminal neck endpoint");
             endpoint = component;
         }
         if (!endpoint || !endpoints.emplace(*endpoint, terminal.block.id).second)
-            throw std::invalid_argument(terminal.block.id +
-                                        ": terminal neck endpoint is missing or shared");
+            throw std::invalid_argument(terminal.block.id + ": terminal neck endpoint is missing or shared");
     }
     // Manual networks may end at a duct without a modelled air terminal.
-    for (std::size_t index=0;index<model.topology.ducts.size();++index) {
-        const auto& duct=model.topology.ducts[index];
+    for (std::size_t index = 0; index < model.topology.ducts.size(); ++index) {
+        const auto &duct = model.topology.ducts[index];
         if (!duct.children.empty())
             continue;
-        const bool has_terminal = std::any_of(
-            model.topology.air_terminals.begin(), model.topology.air_terminals.end(),
-            [&](const auto &terminal) {
-                return terminal.at_duct_end &&
-                       terminal.upstream_duct == index;
-            });
+        const bool has_terminal =
+            std::any_of(model.topology.air_terminals.begin(), model.topology.air_terminals.end(),
+                        [&](const auto &terminal) { return terminal.at_duct_end && terminal.upstream_duct == index; });
         if (!has_terminal)
             endpoints.emplace(duct.component_id, duct.id);
     }
     return endpoints;
 }
-NetworkPressureLossResult DsdApplication::calculate_network_pressure_loss(
-    const std::string &id, const pressureloss::PressureLossTablesManager &tables,
-    pressureloss::PressureLossTableOverrides overrides) const {
+
+NetworkPressureLossResult
+DsdApplication::calculate_network_pressure_loss(const std::string &id,
+                                                const pressureloss::PressureLossTablesManager &tables,
+                                                pressureloss::PressureLossTableOverrides overrides) const {
     const auto &record = registered_network_record(id);
     if (!record.consistent())
         throw std::invalid_argument("Network has missing source entities");

@@ -9,15 +9,14 @@ struct RectangularElbow : RectangularDuctFitting {
     ElbowOrientation orientation;
     ElbowPurpose purpose = ElbowPurpose::Run; // Terminal elbows retain the centered plan rectangle.
 
-    RectangularElbow(int id, double flow, PressureLevel pressure_level, Material material,
-                     double angle, std::optional<double> width = std::nullopt,
-                     std::optional<double> height = std::nullopt,
+    RectangularElbow(int id, double flow, PressureLevel pressure_level, Material material, double angle,
+                     std::optional<double> width = std::nullopt, std::optional<double> height = std::nullopt,
                      ElbowOrientation orientation = ElbowOrientation::Horizontal);
 
     [[nodiscard]] std::optional<double> inside_radius(double ratio) const;
     [[nodiscard]] std::optional<double> centerline_radius(double ratio) const;
-    void accept(SheetMetalComponentVisitor& visitor) override;
-    void accept(SheetMetalComponentConstVisitor& visitor) const override;
+    void accept(SheetMetalComponentVisitor &visitor) override;
+    void accept(SheetMetalComponentConstVisitor &visitor) const override;
 };
 
 } // namespace dsd::ductsystem

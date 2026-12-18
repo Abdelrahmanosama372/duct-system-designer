@@ -1,16 +1,15 @@
 #include "application/network_selection.hpp"
 #include <set>
 #include <stdexcept>
+
 namespace dsd::application {
-NetworkSelectionGroup select_visualizations_on_level(const DuctNetwork &network,
-                                                     const std::string &anchor_id) {
+NetworkSelectionGroup select_visualizations_on_level(const DuctNetwork &network, const std::string &anchor_id) {
     const VisualizationRectangle *anchor = nullptr;
     const std::vector<VisualizationRectangle> *rectangles = nullptr;
     for (const auto *candidates :
          {&network.segmented_lines_vis_rectangles, &network.air_terminals_blocks_vis_rectangles}) {
-        const auto found =
-            std::find_if(candidates->begin(), candidates->end(),
-                         [&](const auto &rectangle) { return rectangle.id == anchor_id; });
+        const auto found = std::find_if(candidates->begin(), candidates->end(),
+                                        [&](const auto &rectangle) { return rectangle.id == anchor_id; });
         if (found != candidates->end()) {
             anchor = &*found;
             rectangles = candidates;
@@ -45,8 +44,8 @@ NetworkSelectionGroup select_visualizations_on_level(const DuctNetwork &network,
     const auto append = [&](const auto &rectangle) {
         if (rectangle.type != anchor->type || !supported_item(rectangle))
             return;
-        if (network.multi_level && (!levels.contains(rectangle.item_id) ||
-                                    levels.at(rectangle.item_id) != levels.at(anchor->item_id)))
+        if (network.multi_level &&
+            (!levels.contains(rectangle.item_id) || levels.at(rectangle.item_id) != levels.at(anchor->item_id)))
             return;
         if (visual_ids.insert(rectangle.id).second)
             result.visualization_ids.push_back(rectangle.id);

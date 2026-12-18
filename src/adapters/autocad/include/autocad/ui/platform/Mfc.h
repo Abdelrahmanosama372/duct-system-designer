@@ -2,9 +2,9 @@
 #ifndef _AFXEXT
 #define _AFXEXT
 #endif
-#include <afxwin.h>
-#include <afxext.h>
 #include <afxcmn.h>
+#include <afxext.h>
+#include <afxwin.h>
 #include <algorithm>
 #include <array>
 #include <cmath>

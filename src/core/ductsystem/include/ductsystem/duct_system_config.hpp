@@ -11,8 +11,8 @@ struct DuctSystemConfig {
     const FittingSizingConfig fittings;
     const SystemType system_type;
 
-    DuctSystemConfig(Material material, PressureLevel pressure_level,
-                     FittingSizingConfig fittings, SystemType system_type);
+    DuctSystemConfig(Material material, PressureLevel pressure_level, FittingSizingConfig fittings,
+                     SystemType system_type);
 };
 
 } // namespace dsd::ductsystem

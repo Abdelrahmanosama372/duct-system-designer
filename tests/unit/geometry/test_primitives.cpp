@@ -60,8 +60,8 @@ TEST(GeometryPrimitivesTest, RejectsNonFiniteCoordinatesAndAngles) {
 
 TEST(GeometryRepresentationTest, TransformsOutlineAndSkeletonWithoutMutatingNormalizedGeometry) {
     const GeometricRepresentation original{9,
-        {Line{{0, -10}, {100, -10}}, Arc{{1, 0}, {}, std::numbers::pi / 2}},
-        {Line{{0, 0}, {100, 0}, LineType::CenterLine}}};
+                                           {Line{{0, -10}, {100, -10}}, Arc{{1, 0}, {}, std::numbers::pi / 2}},
+                                           {Line{{0, 0}, {100, 0}, LineType::CenterLine}}};
     const auto placed = original.transformed({{10, 20}, std::numbers::pi / 2});
     EXPECT_EQ(placed.component_id, 9);
     expect_line(std::get<Line>(placed.primitives[0]), {20, 20}, {20, 120});

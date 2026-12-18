@@ -6,24 +6,24 @@
 #include <set>
 
 namespace dsd::application {
-NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
-                                                    TopologyLoopPolicy policy) const {
-    if (!network.multi_level || !network.root || network.root->vertices.size()<2)
+NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network, TopologyLoopPolicy policy) const {
+    if (!network.multi_level || !network.root || network.root->vertices.size() < 2)
         throw std::invalid_argument("Multi-level root is missing");
     detail::validate(network.options);
     const auto tolerance = network.options.connection_tolerance_mm;
+
     struct Edge {
         DuctInfo info;
         std::size_t a, b;
     };
+
     std::vector<Edge> edges;
     std::vector<geometry::Point> ports;
     std::map<std::string, std::size_t> by_id;
     std::map<std::string, std::string> membership;
     std::map<std::string, const LevelNetwork *> levels;
     for (const auto &level : network.multi_level->levels) {
-        if (!std::isfinite(level.floor_elevation_mm) ||
-            !levels.emplace(level.level_id, &level).second)
+        if (!std::isfinite(level.floor_elevation_mm) || !levels.emplace(level.level_id, &level).second)
             throw std::invalid_argument("Invalid or duplicate participating level");
         for (const auto &id : level.item_ids)
             if (!membership.emplace(id, level.level_id).second)
@@ -31,8 +31,7 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
         std::vector<const LineInfo *> segments;
         std::vector<geometry::Point> points;
         for (const auto &segment : network.segmented_lines_infos)
-            if (std::find(level.item_ids.begin(), level.item_ids.end(), segment.id) !=
-                level.item_ids.end()) {
+            if (std::find(level.item_ids.begin(), level.item_ids.end(), segment.id) != level.item_ids.end()) {
                 segments.push_back(&segment);
                 points.push_back(segment.raw_line.start);
                 points.push_back(segment.raw_line.end);
@@ -46,31 +45,26 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
             const auto &s = *segments[i];
             if (s.id.empty() || !by_id.emplace(s.id, edges.size()).second)
                 throw std::invalid_argument("Duplicate duct ID");
-            auto w = positive_metadata_value(s.metadata, "width"),
-                 h = positive_metadata_value(s.metadata, "height");
+            auto w = positive_metadata_value(s.metadata, "width"), h = positive_metadata_value(s.metadata, "height");
             if (!w || !h) {
                 w.reset();
                 h.reset();
             }
             const auto a = base + clusters.ids[2 * i], b = base + clusters.ids[2 * i + 1];
-            DuctInfo info{s.id,
-                          0,
-                          {ports[a], ports[b]},
-                          positive_metadata_value(s.metadata, "flow").value_or(0),
-                          w,
-                          h,
-                          {},
-                          {}};
+            DuctInfo info{s.id, 0, {ports[a], ports[b]}, positive_metadata_value(s.metadata, "flow").value_or(0), w, h,
+                          {},   {}};
             info.axis = HorizontalDuctAxis{level.level_id};
             edges.push_back({std::move(info), a, b});
         }
     }
     if (by_id.size() != network.segmented_lines_infos.size())
         throw std::invalid_argument("Duct is missing level membership");
+
     struct Attachment {
         std::size_t port;
         const RiserConnection *connection;
     };
+
     std::map<std::string, Attachment> attachments;
     for (const auto &riser : network.multi_level->risers) {
         for (const auto &connection : riser.connections) {
@@ -80,15 +74,14 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
                     local.push_back(s);
             const auto [id, endpoint] = connection_attachment(connection, local, tolerance);
             const auto &edge = edges.at(by_id.at(id));
-            const auto port =
-                detail::distance(ports[edge.a], endpoint) <= tolerance ? edge.a : edge.b;
+            const auto port = detail::distance(ports[edge.a], endpoint) <= tolerance ? edge.a : edge.b;
             if (!attachments.emplace(connection.id, Attachment{port, &connection}).second)
                 throw std::invalid_argument("Duplicate riser connection ID");
         }
         for (const auto &span : riser.spans) {
-            const auto belongs=[&](const std::string& id) {
-                return std::any_of(riser.connections.begin(),riser.connections.end(),
-                    [&](const auto& connection){return connection.id==id;});
+            const auto belongs = [&](const std::string &id) {
+                return std::any_of(riser.connections.begin(), riser.connections.end(),
+                                   [&](const auto &connection) { return connection.id == id; });
             };
             if (span.id.empty() || !belongs(span.upper_connection_id) || !belongs(span.lower_connection_id))
                 throw std::invalid_argument("A span must reference two connections of its own riser");
@@ -98,8 +91,7 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
             const double to = levels.at(lower.connection->level_id)->floor_elevation_mm;
             if (from <= to)
                 throw std::invalid_argument("Risers must feed from higher to lower levels");
-            auto w = positive_metadata_value(span.inputs, "width"),
-                 h = positive_metadata_value(span.inputs, "height");
+            auto w = positive_metadata_value(span.inputs, "width"), h = positive_metadata_value(span.inputs, "height");
             if (!w || !h) {
                 w.reset();
                 h.reset();
@@ -114,8 +106,7 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
                           h,
                           {},
                           {}};
-            info.axis = VerticalDuctAxis{riser.id, span.upper_connection_id,
-                                         span.lower_connection_id, from, to};
+            info.axis = VerticalDuctAxis{riser.id, span.upper_connection_id, span.lower_connection_id, from, to};
             edges.push_back({std::move(info), upper.port, lower.port});
         }
     }
@@ -125,9 +116,10 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
         incident[edges[i].b].push_back(i);
     }
     std::set<std::string> equipment_ids;
-    const auto validate_equipment=[&](const auto& blocks) {
-        for (const auto& block:blocks)
-            if (block.id.empty() || by_id.contains(block.id) || !membership.contains(block.id) || !equipment_ids.insert(block.id).second)
+    const auto validate_equipment = [&](const auto &blocks) {
+        for (const auto &block : blocks)
+            if (block.id.empty() || by_id.contains(block.id) || !membership.contains(block.id) ||
+                !equipment_ids.insert(block.id).second)
                 throw std::invalid_argument("Equipment requires unique IDs and level membership");
     };
     validate_equipment(network.air_terminal_blocks_infos);
@@ -142,25 +134,25 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
             if (incident[port].size() != 1)
                 continue;
             const bool occupied = std::any_of(
-                network.air_terminal_blocks_infos.begin(), network.air_terminal_blocks_infos.end(),
-                [&](const auto &b) {
+                network.air_terminal_blocks_infos.begin(), network.air_terminal_blocks_infos.end(), [&](const auto &b) {
                     return membership.at(b.id) == membership.at(segment.id) &&
                            detail::distance(b.raw_block.insertion, ports[port]) <= tolerance;
                 });
             if (occupied)
                 continue;
-            if (!inlet ||
-                detail::distance(ports[port], network.root->vertices.front()) <= tolerance)
+            if (!inlet || detail::distance(ports[port], network.root->vertices.front()) <= tolerance)
                 inlet = port;
         }
     }
     if (!inlet)
         throw std::invalid_argument("Root needs a free endpoint");
     NetworkTopology result;
+
     struct Visit {
         std::size_t port;
         std::optional<std::size_t> parent;
     };
+
     std::deque<Visit> pending{{*inlet, {}}};
     std::set<std::size_t> visited, used;
     std::map<std::size_t, std::size_t> incoming;
@@ -180,13 +172,11 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network,
             const auto &edge = edges[index];
             const auto next = edge.a == port ? edge.b : edge.a;
             if (std::holds_alternative<VerticalDuctAxis>(edge.info.axis) && edge.a != port)
-                throw std::invalid_argument(
-                    "Only highest-level downward riser feeds are supported");
+                throw std::invalid_argument("Only highest-level downward riser feeds are supported");
             auto info = edge.info;
             info.component_id = static_cast<int>(result.ducts.size());
             info.parent = parent;
-            info.line = {ports[port], ports[next], geometry::LineType::CenterLine,
-                         info.component_id};
+            info.line = {ports[port], ports[next], geometry::LineType::CenterLine, info.component_id};
             if (parent)
                 result.ducts[*parent].children.push_back(result.ducts.size());
             pending.push_back({next, result.ducts.size()});

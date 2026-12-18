@@ -9,57 +9,46 @@
 namespace dsd::application::test {
 namespace {
 DuctNetwork consecutive(double first = 2000, double second = 2000, double turn = 0) {
-    auto n = draft(
-        {path("A", {{0, 0}, {first, 0}}),
-         path("B", {{first, 0}, {first + second * std::cos(turn), second * std::sin(turn)}})});
+    auto n = draft({path("A", {{0, 0}, {first, 0}}),
+                    path("B", {{first, 0}, {first + second * std::cos(turn), second * std::sin(turn)}})});
     n.name = L"Analysis fixture";
     n.segmented_lines_infos = {
         {"DUCT-001",
          {{0, 0}, {first, 0}},
-         {{"flow", "0"},
-          {"width", "400"},
-          {"height", "200"},
-          {"elevation", "3000"},
-          {"elevation_reference", "COD"}},
+         {{"flow", "0"}, {"width", "400"}, {"height", "200"}, {"elevation", "3000"}, {"elevation_reference", "COD"}},
          {{"A", 0}}},
         {"DUCT-002",
          {{first, 0}, {first + second * std::cos(turn), second * std::sin(turn)}},
-         {{"flow", "0"},
-          {"width", "400"},
-          {"height", "200"},
-          {"elevation", "3000"},
-          {"elevation_reference", "COD"}},
+         {{"flow", "0"}, {"width", "400"}, {"height", "200"}, {"elevation", "3000"}, {"elevation_reference", "COD"}},
          {{"B", 0}}}};
     n.network_ids_tree.root_id = "DUCT-001";
-    n.network_ids_tree.parents = {
-        {"DUCT-001", {}}, {"DUCT-002", "DUCT-001"}, {"AT-001", "DUCT-002"}};
-    n.air_terminal_blocks_infos = {
-        {"AT-001",
-         block("T", L"Terminal", n.segmented_lines_infos.back().raw_line.end),
-         {{"flow", "0"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}}};
+    n.network_ids_tree.parents = {{"DUCT-001", {}}, {"DUCT-002", "DUCT-001"}, {"AT-001", "DUCT-002"}};
+    n.air_terminal_blocks_infos = {{"AT-001",
+                                    block("T", L"Terminal", n.segmented_lines_infos.back().raw_line.end),
+                                    {{"flow", "0"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}}};
     return n;
 }
-bool has_issue(const NetworkAnalysisResult &result, const std::string &id,
-               const std::string &text) {
+
+bool has_issue(const NetworkAnalysisResult &result, const std::string &id, const std::string &text) {
     return std::any_of(result.issues.begin(), result.issues.end(), [&](const auto &issue) {
         return issue.item_id == id && issue.message.find(text) != std::string::npos;
     });
 }
+
 void elevation(DuctNetwork &n, std::size_t index, double value) {
     n.segmented_lines_infos[index].metadata["elevation"] = std::to_string(value);
 }
+
 TEST(TerminalNeckAnalysis, RequiresBothPositiveFiniteDimensionsForEveryEndAndInlineTerminal) {
     auto network = consecutive();
     network.air_terminal_blocks_infos.push_back(
-        {"AT-002", block("INLINE", L"Other terminal", {2000, 0}),
+        {"AT-002",
+         block("INLINE", L"Other terminal", {2000, 0}),
          {{"flow", "0"}, {"elevation", "1000"}, {"width", "200.5"}, {"height", "150.25"}}});
     const auto original = network.air_terminal_blocks_infos;
     std::map<NetworkAnalysisCheck, NetworkAnalysisCheckState> states;
-    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network, [&](auto check, auto state) {
-        states[check] = state;
-    }).ok());
-    EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions),
-              NetworkAnalysisCheckState::Passed);
+    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network, [&](auto check, auto state) { states[check] = state; }).ok());
+    EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions), NetworkAnalysisCheckState::Passed);
     for (std::size_t i = 0; i < original.size(); ++i) {
         EXPECT_EQ(network.air_terminal_blocks_infos[i].metadata, original[i].metadata);
         for (const auto *key : {"width", "height"}) {
@@ -67,21 +56,19 @@ TEST(TerminalNeckAnalysis, RequiresBothPositiveFiniteDimensionsForEveryEndAndInl
                 SCOPED_TRACE(original[i].id + " " + key + "=" + value);
                 auto invalid = network;
                 invalid.air_terminal_blocks_infos[i].metadata[key] = value;
-                const auto result = NetworkAnalyzer{}.analyze(invalid, [&](auto check, auto state) {
-                    states[check] = state;
-                });
+                const auto result =
+                    NetworkAnalyzer{}.analyze(invalid, [&](auto check, auto state) { states[check] = state; });
                 ASSERT_EQ(result.issues.size(), 1);
                 EXPECT_TRUE(has_issue(result, original[i].id, "neck width and height"));
-                EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions),
-                          NetworkAnalysisCheckState::Failed);
+                EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions), NetworkAnalysisCheckState::Failed);
             }
             auto missing = network;
             missing.air_terminal_blocks_infos[i].metadata.erase(key);
-            EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(missing), original[i].id,
-                                  "neck width and height"));
+            EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(missing), original[i].id, "neck width and height"));
         }
     }
 }
+
 TEST(TerminalNeckAnalysis, RegistrationIsBlockedUntilNeckDimensionsAreProvided) {
     auto network = consecutive();
     network.air_terminal_blocks_infos[0].metadata.erase("width");
@@ -96,21 +83,24 @@ TEST(TerminalNeckAnalysis, RegistrationIsBlockedUntilNeckDimensionsAreProvided) 
     EXPECT_EQ(application.registered_network(network.id).air_terminal_blocks_infos[0].metadata,
               network.air_terminal_blocks_infos[0].metadata);
 }
+
 TEST(NetworkAnalysisRules, TerminalCoverageIsMandatoryEvenWithExplicitFlowsAndDimensions) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.air_terminal_blocks_infos.clear();
     for (auto &segment : n.segmented_lines_infos)
         segment.metadata["flow"] = "500";
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-002", "must end at an air terminal"));
 }
+
 TEST(NetworkAnalysisRules, APositiveInlineTerminalDoesNotCoverAnUnterminatedLeaf) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.air_terminal_blocks_infos[0].raw_block.insertion = {2000, 0};
     n.air_terminal_blocks_infos[0].metadata["flow"] = "500";
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-002", "must end at an air terminal"));
 }
+
 TEST(NetworkAnalysisRules, ManualModeAllowsIncompleteTerminalFlowsWhenEverySegmentHasSizingInputs) {
     for (const auto *value : {"0", "-1", "nan", "inf", "none", ""}) {
         auto n = consecutive();
@@ -118,15 +108,16 @@ TEST(NetworkAnalysisRules, ManualModeAllowsIncompleteTerminalFlowsWhenEverySegme
         EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok()) << value;
     }
 }
+
 TEST(NetworkAnalysisRules, ManualModeRejectsSegmentsWithoutFlowOrDimensions) {
     auto n = consecutive();
     n.segmented_lines_infos[0].metadata["width"] = "AC";
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "Provide positive flow"));
 }
-TEST(NetworkAnalysisRules,
-     TerminalFlowsOverrideSegmentFlowsWithoutChangingTheDraftAndGenerateSuccessfully) {
+
+TEST(NetworkAnalysisRules, TerminalFlowsOverrideSegmentFlowsWithoutChangingTheDraftAndGenerateSuccessfully) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     for (auto &segment : n.segmented_lines_infos) {
         segment.metadata["width"] = segment.metadata["height"] = "AC";
         segment.metadata["flow"] = "0";
@@ -147,18 +138,20 @@ TEST(NetworkAnalysisRules,
     EXPECT_DOUBLE_EQ(network_total_flow(n), 500);
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
 }
+
 TEST(NetworkInputResolution, SumsBranchAndInlineTerminalDemandsExactlyOnceTowardTheRoot) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.segmented_lines_infos.push_back(
         {"DUCT-003", {{2000, 0}, {2000, 2000}}, n.segmented_lines_infos[0].metadata, {{"C", 0}}});
     n.air_terminal_blocks_infos[0].metadata["flow"] = "200";
-    n.air_terminal_blocks_infos.push_back({"AT-002",
-                                           block("T2", L"Terminal", {2000, 2000}),
-                                           {{"flow", "300"}, {"elevation", "1000"},
-                                            {"width", "200"}, {"height", "150"}}});
     n.air_terminal_blocks_infos.push_back(
-        {"AT-003", block("T3", L"Terminal", {2000, 0}),
+        {"AT-002",
+         block("T2", L"Terminal", {2000, 2000}),
+         {{"flow", "300"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
+    n.air_terminal_blocks_infos.push_back(
+        {"AT-003",
+         block("T3", L"Terminal", {2000, 0}),
          {{"flow", "50"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
     auto topology = TopologyAnalyzer{}.analyze(n);
     ASSERT_TRUE(NetworkInputResolver{}.resolve_terminal_flows(topology));
@@ -173,13 +166,12 @@ TEST(NetworkInputResolution, SumsBranchAndInlineTerminalDemandsExactlyOnceToward
     EXPECT_FALSE(NetworkInputResolver{}.resolve_terminal_flows(topology));
     EXPECT_DOUBLE_EQ(topology.ducts[0].flow, 123);
 }
+
 TEST(NetworkAnalysisRules, MissingZeroNegativeNonfiniteAndMalformedElevationsFail) {
     for (const auto *value : {"0", "-1", "nan", "inf", "3000mm", ""}) {
         auto n = consecutive();
         n.segmented_lines_infos[0].metadata["elevation"] = value;
-        EXPECT_TRUE(
-            has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "positive finite elevation"))
-            << value;
+        EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "positive finite elevation")) << value;
     }
     auto n = consecutive();
     n.segmented_lines_infos[0].metadata.erase("elevation");
@@ -188,9 +180,10 @@ TEST(NetworkAnalysisRules, MissingZeroNegativeNonfiniteAndMalformedElevationsFai
     n.segmented_lines_infos[0].metadata["elevation_reference"] = "TOP";
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "reference"));
 }
+
 TEST(NetworkAnalysisRules, ConvertsAutomaticBODUsingTheTemporarilySizedHeight) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.air_terminal_blocks_infos[0].metadata["flow"] = "500";
     for (auto &segment : n.segmented_lines_infos) {
         segment.metadata["width"] = segment.metadata["height"] = "AC";
@@ -205,6 +198,7 @@ TEST(NetworkAnalysisRules, ConvertsAutomaticBODUsingTheTemporarilySizedHeight) {
     ASSERT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
     EXPECT_EQ(n.segmented_lines_infos[0].metadata.at("width"), "AC");
 }
+
 TEST(NetworkAnalysisRules, BODIsConvertedToCODBeforeComparingAdjacentDucts) {
     auto n = consecutive();
     n.segmented_lines_infos[0].metadata["elevation_reference"] = "BOD";
@@ -216,16 +210,17 @@ TEST(NetworkAnalysisRules, BODIsConvertedToCODBeforeComparingAdjacentDucts) {
     elevation(n, 0, 3000);
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "matching flows"));
 }
+
 TEST(NetworkAnalysisRules, MinimumLengthUsesReconstructedXYAndAllowsTheBoundaryWithinTolerance) {
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(consecutive(400, 400)).ok());
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(consecutive(400 - 0.5e-6, 400)).ok());
-    EXPECT_TRUE(
-        has_issue(NetworkAnalyzer{}.analyze(consecutive(399.9, 2000)), "DUCT-001", "shorter"));
+    EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(consecutive(399.9, 2000)), "DUCT-001", "shorter"));
     auto n = consecutive(399, 2000);
     n.segmented_lines_infos[0].raw_line.start.z = -10000;
     n.segmented_lines_infos[0].raw_line.end.z = 10000;
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "shorter"));
 }
+
 TEST(NetworkAnalysisRules, DifferentCODRejectsDifferentKnownFlowsEvenWhenTheEnvelopeFits) {
     auto n = consecutive();
     elevation(n, 1, 5000);
@@ -235,6 +230,7 @@ TEST(NetworkAnalysisRules, DifferentCODRejectsDifferentKnownFlowsEvenWhenTheEnve
     n.segmented_lines_infos[1].metadata["flow"] = "100.0000001";
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
 }
+
 TEST(NetworkAnalysisRules, DifferentDimensionsRejectElevationChangesWithEqualOrUnavailableFlows) {
     for (const auto *flow : {"0", "100"}) {
         auto n = consecutive();
@@ -242,8 +238,7 @@ TEST(NetworkAnalysisRules, DifferentDimensionsRejectElevationChangesWithEqualOrU
         for (auto &segment : n.segmented_lines_infos)
             segment.metadata["flow"] = flow;
         n.segmented_lines_infos[1].metadata["width"] = "450";
-        EXPECT_TRUE(
-            has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "matching duct dimensions"));
+        EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-001", "matching duct dimensions"));
     }
     auto n = consecutive();
     elevation(n, 1, 5000);
@@ -251,7 +246,9 @@ TEST(NetworkAnalysisRules, DifferentDimensionsRejectElevationChangesWithEqualOrU
     n.segmented_lines_infos[0].metadata["flow"] = "100";
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
 }
+
 class OffsetEnvelopeTest : public ::testing::TestWithParam<std::tuple<double, double, double>> {};
+
 TEST_P(OffsetEnvelopeTest, ChecksMinimumVerticalAndBothHalfHorizontalRequirements) {
     NetworkAnalysisConfig config;
     const auto [degrees, vertical, half_horizontal] = GetParam();
@@ -276,11 +273,13 @@ TEST_P(OffsetEnvelopeTest, ChecksMinimumVerticalAndBothHalfHorizontalRequirement
     descent.segmented_lines_infos[0].metadata.swap(descent.segmented_lines_infos[1].metadata);
     EXPECT_TRUE(analyzer.analyze(descent).ok());
 }
+
 // Independently evaluated boundaries for W=800, H=400, R=W, straight length=400.
 INSTANTIATE_TEST_SUITE_P(SupportedAngles, OffsetEnvelopeTest,
                          ::testing::Values(std::tuple{30., 467.9491924311228, 673.2050807568877},
                                            std::tuple{45., 868.6291501015239, 848.528137423857},
                                            std::tuple{90., 2400., 1000.}));
+
 TEST(NetworkAnalysisRules, TriesEverySupportedAngleAndChecksConnectionsThatTurnInXY) {
     auto n = consecutive(2000, 2000, std::numbers::pi / 2);
     elevation(n, 1, 3400);
@@ -289,33 +288,34 @@ TEST(NetworkAnalysisRules, TriesEverySupportedAngleAndChecksConnectionsThatTurnI
     EXPECT_FALSE(NetworkAnalyzer(only90).analyze(n).ok());
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
 }
+
 TEST(NetworkAnalysisRules, BranchConnectionsAreCheckedUsingTheirResolvedFlows) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.segmented_lines_infos.push_back(
         {"DUCT-003", {{2000, 0}, {2000, 2000}}, n.segmented_lines_infos[0].metadata, {{"C", 0}}});
     n.air_terminal_blocks_infos[0].metadata["flow"] = "200";
     n.air_terminal_blocks_infos.push_back(
-        {"AT-002", block("T2", L"Terminal", {2000, 2000}),
+        {"AT-002",
+         block("T2", L"Terminal", {2000, 2000}),
          {{"flow", "300"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
     elevation(n, 2, 5000);
     const auto result = NetworkAnalyzer{}.analyze(n);
     ASSERT_EQ(result.issues.size(), 1);
-    EXPECT_TRUE(has_issue(result, "DUCT-001",
-                          "DUCT-003: different COD elevations require matching flows"));
+    EXPECT_TRUE(has_issue(result, "DUCT-001", "DUCT-003: different COD elevations require matching flows"));
 }
+
 TEST(NetworkAnalysisRules, ReportsMissingDependenciesWithoutInventingOffsetFailures) {
     auto n = consecutive();
     n.segmented_lines_infos[0].metadata["height"] = "AC";
     std::map<NetworkAnalysisCheck, NetworkAnalysisCheckState> states;
-    const auto result =
-        NetworkAnalyzer{}.analyze(n, [&](auto check, auto state) { states[check] = state; });
+    const auto result = NetworkAnalyzer{}.analyze(n, [&](auto check, auto state) { states[check] = state; });
     EXPECT_FALSE(result.ok());
     EXPECT_EQ(states.at(NetworkAnalysisCheck::SegmentInputs), NetworkAnalysisCheckState::Failed);
-    EXPECT_EQ(states.at(NetworkAnalysisCheck::ElevationTransitions),
-              NetworkAnalysisCheckState::NotRun);
+    EXPECT_EQ(states.at(NetworkAnalysisCheck::ElevationTransitions), NetworkAnalysisCheckState::NotRun);
     EXPECT_EQ(result.issues.size(), 1);
 }
+
 TEST(NetworkAnalysisRules, ConfigurationIsAdjustableAndValidatedAtConstruction) {
     NetworkAnalysisConfig config;
     config.minimum_segment_length_mm = 500;
@@ -326,6 +326,7 @@ TEST(NetworkAnalysisRules, ConfigurationIsAdjustableAndValidatedAtConstruction) 
     config.offset_angles_degrees = {180};
     EXPECT_THROW((void)NetworkAnalyzer(config), std::invalid_argument);
 }
+
 TEST(TerminalElevationAnalysis, RequiresPositiveNeckElevationEvenWithExplicitDuctDimensions) {
     for (const auto *value : {"0", "-1", "nan", "inf", "", "1000mm"}) {
         auto n = consecutive();
@@ -336,6 +337,7 @@ TEST(TerminalElevationAnalysis, RequiresPositiveNeckElevationEvenWithExplicitDuc
     n.air_terminal_blocks_infos[0].metadata.erase("elevation");
     EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "AT-001", "positive finite"));
 }
+
 TEST(TerminalElevationAnalysis, UsesDuctBODAndWidthWithEqualityAndNumericalTolerance) {
     auto n = consecutive();
     auto &terminal = n.air_terminal_blocks_infos[0].metadata;
@@ -355,22 +357,24 @@ TEST(TerminalElevationAnalysis, UsesDuctBODAndWidthWithEqualityAndNumericalToler
     n.segmented_lines_infos[1].metadata["elevation_reference"] = "BOD";
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
 }
+
 TEST(TerminalElevationAnalysis, ChecksInlineTerminalsUsingTheirOwnUpstreamDuctDimensions) {
     auto n = consecutive();
     n.segmented_lines_infos[0].metadata["width"] = "500";
-    n.air_terminal_blocks_infos.push_back({"AT-002",
-                                           block("INLINE", L"Terminal", {2000, 0}),
-                                           {{"flow", "0"}, {"elevation", "2000"},
-                                            {"width", "200"}, {"height", "150"}}});
+    n.air_terminal_blocks_infos.push_back(
+        {"AT-002",
+         block("INLINE", L"Terminal", {2000, 0}),
+         {{"flow", "0"}, {"elevation", "2000"}, {"width", "200"}, {"height", "150"}}});
     EXPECT_TRUE(NetworkAnalyzer{}.analyze(n).ok());
     n.air_terminal_blocks_infos[1].metadata["elevation"] = "2100";
     const auto result = NetworkAnalyzer{}.analyze(n);
     ASSERT_EQ(result.issues.size(), 1);
     EXPECT_TRUE(has_issue(result, "AT-002", "DUCT-001"));
 }
+
 TEST(TerminalElevationAnalysis, UsesTemporarySizingAndTheConfiguredRadiusAndStraightLength) {
     auto n = consecutive();
-    n.flow_source=NetworkFlowSource::AirTerminals;
+    n.flow_source = NetworkFlowSource::AirTerminals;
     n.air_terminal_blocks_infos[0].metadata["flow"] = "500";
     for (auto &segment : n.segmented_lines_infos)
         segment.metadata["width"] = segment.metadata["height"] = "AC";

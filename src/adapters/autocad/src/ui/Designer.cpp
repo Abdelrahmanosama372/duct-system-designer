@@ -2,46 +2,63 @@
 #include "autocad/ui/panels/PanelFactory.h"
 #include "autocad/ui/style/PaletteStyle.h"
 #include <array>
+
 namespace {
-void DuctLog(const wchar_t* message){OutputDebugStringW(message);OutputDebugStringW(L"\n");}
-static CAdUiPaletteSet* gPaletteSet=nullptr;
-using Factory=std::unique_ptr<CAdUiPalette>(*)();
-constexpr std::array<Factory,6> factories={MakeProjectInformationPanel,MakeNetworkPanel,MakePropertiesPanel,MakeDrawingGenerationPanel,MakeAnalysisPanel,MakeReportsPanel};
-constexpr std::array<const wchar_t*,6> titles={L"Project Information",L"Network",L"Properties",L"Drawing Generation",L"Analysis",L"BOQ & Reports"};
-std::array<std::unique_ptr<CAdUiPalette>,6> pages;
-bool CreatePanel(DuctUi::Panel id)
-{
-    const auto index=static_cast<size_t>(id);
-    pages[index]=factories[index]();
-    if(!pages[index]->Create(WS_CHILD|WS_VISIBLE,titles[index],gPaletteSet,0)) {pages[index].reset();return false;}
-    if(gPaletteSet->AddPalette(pages[index].get())<0) {pages[index]->DestroyWindow();pages[index].reset();return false;}
-    return true;
-}
-void DestroyPanel(DuctUi::Panel id)
-{
-    const auto index=static_cast<size_t>(id);
-    if(id==DuctUi::Panel::Network)DisconnectNetworkPanel();
-    auto& page=pages[index];if(!page)return;
-    if(gPaletteSet && gPaletteSet->GetTabIndex(page.get())>=0)gPaletteSet->RemovePalette(page.get());
-    if(::IsWindow(page->GetSafeHwnd()))page->DestroyWindow();page.reset();
+void DuctLog(const wchar_t *message) {
+    OutputDebugStringW(message);
+    OutputDebugStringW(L"\n");
 }
 
+static CAdUiPaletteSet *gPaletteSet = nullptr;
+using Factory = std::unique_ptr<CAdUiPalette> (*)();
+constexpr std::array<Factory, 6> factories = {MakeProjectInformationPanel, MakeNetworkPanel,  MakePropertiesPanel,
+                                              MakeDrawingGenerationPanel,  MakeAnalysisPanel, MakeReportsPanel};
+constexpr std::array<const wchar_t *, 6> titles = {L"Project Information", L"Network",  L"Properties",
+                                                   L"Drawing Generation",  L"Analysis", L"BOQ & Reports"};
+std::array<std::unique_ptr<CAdUiPalette>, 6> pages;
+
+bool CreatePanel(DuctUi::Panel id) {
+    const auto index = static_cast<size_t>(id);
+    pages[index] = factories[index]();
+    if (!pages[index]->Create(WS_CHILD | WS_VISIBLE, titles[index], gPaletteSet, 0)) {
+        pages[index].reset();
+        return false;
+    }
+    if (gPaletteSet->AddPalette(pages[index].get()) < 0) {
+        pages[index]->DestroyWindow();
+        pages[index].reset();
+        return false;
+    }
+    return true;
+}
+
+void DestroyPanel(DuctUi::Panel id) {
+    const auto index = static_cast<size_t>(id);
+    if (id == DuctUi::Panel::Network)
+        DisconnectNetworkPanel();
+    auto &page = pages[index];
+    if (!page)
+        return;
+    if (gPaletteSet && gPaletteSet->GetTabIndex(page.get()) >= 0)
+        gPaletteSet->RemovePalette(page.get());
+    if (::IsWindow(page->GetSafeHwnd()))
+        page->DestroyWindow();
+    page.reset();
+}
 
 // ============================================================
 // Create palette set
 // ============================================================
 
-static bool CreateDesignerPalette()
-{
+static bool CreateDesignerPalette() {
     if (gPaletteSet != nullptr)
         return true;
 
     DuctLog(L"Creating palette set");
 
-    CFrameWnd* pFrame = acedGetAcadFrame();
+    CFrameWnd *pFrame = acedGetAcadFrame();
 
-    if (!pFrame)
-    {
+    if (!pFrame) {
         DuctLog(L"ERROR: AutoCAD frame is null");
         return false;
     }
@@ -54,19 +71,9 @@ static bool CreateDesignerPalette()
     CRect rect(0, 0, 540, 780);
 
     // Create hidden; FloatControlBar supplies the movable, resizable outer frame.
-    if (!gPaletteSet->Create(
-        _T("DUCT SYSTEM DESIGNER"),
-        WS_CHILD |
-        WS_CLIPCHILDREN |
-        WS_CLIPSIBLINGS |
-        CBRS_TOP |
-        CBRS_SIZE_DYNAMIC,
-        rect,
-        pFrame,
-        PSS_PROPERTIES_MENU |
-        PSS_CLOSE_BUTTON |
-        PSS_SNAP))
-    {
+    if (!gPaletteSet->Create(L"DUCT SYSTEM DESIGNER",
+                             WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | CBRS_TOP | CBRS_SIZE_DYNAMIC, rect, pFrame,
+                             PSS_PROPERTIES_MENU | PSS_CLOSE_BUTTON | PSS_SNAP)) {
         DuctLog(L"ERROR: Palette set creation failed");
 
         delete gPaletteSet;
@@ -75,7 +82,7 @@ static bool CreateDesignerPalette()
         return false;
     }
 
-    if(!PaletteStyle::Apply(*gPaletteSet))
+    if (!PaletteStyle::Apply(*gPaletteSet))
         DuctLog(L"Modern Dark palette frame styling unavailable");
 
     // Peer tabs appear in the designer workflow order.
@@ -100,19 +107,14 @@ static bool CreateDesignerPalette()
 
     gPaletteSet->EnableDocking(CBRS_ALIGN_ANY);
 
-    gPaletteSet->SetBarStyle(
-        gPaletteSet->GetBarStyle() |
-        CBRS_SIZE_DYNAMIC
-    );
+    gPaletteSet->SetBarStyle(gPaletteSet->GetBarStyle() | CBRS_SIZE_DYNAMIC);
 
     gPaletteSet->SetActivePalette(0);
 
     {
-        CRuntimeClass* floatingClass =
-            AdUiGetRegisteredPaletteSetFloatingFrameClass();
+        CRuntimeClass *floatingClass = AdUiGetRegisteredPaletteSetFloatingFrameClass();
 
-        if (!floatingClass)
-        {
+        if (!floatingClass) {
             DuctLog(L"ERROR: Palette floating frame class is unavailable");
             goto failure;
         }
@@ -126,7 +128,7 @@ static bool CreateDesignerPalette()
 
         // AutoCAD palettes require their registered floating frame class.
         // Restore the previous class for other AutoCAD control bars.
-        CRuntimeClass* previousClass = AdUiSetFloatingFrameClass(floatingClass);
+        CRuntimeClass *previousClass = AdUiSetFloatingFrameClass(floatingClass);
         DuctLog(L"Before FloatControlBar");
         pFrame->FloatControlBar(gPaletteSet, origin, CBRS_ALIGN_TOP);
         DuctLog(L"After FloatControlBar");
@@ -148,8 +150,7 @@ failure:
 
     DuctLog(L"ERROR: Palette initialization failed");
 
-    if (gPaletteSet)
-    {
+    if (gPaletteSet) {
         gPaletteSet->DestroyWindow();
 
         delete gPaletteSet;
@@ -160,29 +161,24 @@ failure:
     return false;
 }
 
-
 // ============================================================
 // Show palette
 // ============================================================
 
-static void ShowDesignerPalette()
-{
+static void ShowDesignerPalette() {
     // Extension DLL: retain the host MFC state and switch only resources.
     CAcModuleResourceOverride resources;
 
     DuctLog(L"ShowDesignerPalette called");
 
-    if (!CreateDesignerPalette())
-    {
-        acutPrintf(
-            _T("\n[Duct System] Failed to create palette.")
-        );
+    if (!CreateDesignerPalette()) {
+        acutPrintf(L"\n[Duct System] Failed to create palette.");
 
         return;
     }
 
     // Let MFC update both the control bar and its floating frame.
-    CFrameWnd* pFrame = acedGetAcadFrame();
+    CFrameWnd *pFrame = acedGetAcadFrame();
     if (!pFrame)
         return;
 
@@ -191,7 +187,7 @@ static void ShowDesignerPalette()
     DuctLog(L"After ShowControlBar");
 
     DuctLog(L"Before bringing floating frame to top");
-    if (CFrameWnd* floatingFrame = gPaletteSet->GetParentFrame())
+    if (CFrameWnd *floatingFrame = gPaletteSet->GetParentFrame())
         floatingFrame->BringWindowToTop();
     DuctLog(L"After bringing floating frame to top");
 
@@ -200,30 +196,29 @@ static void ShowDesignerPalette()
     // All designer pages share this movable and dockable palette set.
 }
 
-
 // ============================================================
 // Hide palette
 // ============================================================
 
-static void HideDesignerPalette()
-{
+static void HideDesignerPalette() {
     // Extension DLL: retain the host MFC state and switch only resources.
     CAcModuleResourceOverride resources;
 
-    CFrameWnd* pFrame = acedGetAcadFrame();
+    CFrameWnd *pFrame = acedGetAcadFrame();
     if (gPaletteSet && pFrame)
         pFrame->ShowControlBar(gPaletteSet, FALSE, FALSE);
 }
 
-
-static void HideNetworkPalette(){if(gPaletteSet)gPaletteSet->SetActivePalette(0);}
+static void HideNetworkPalette() {
+    if (gPaletteSet)
+        gPaletteSet->SetActivePalette(0);
+}
 
 // ============================================================
 // Cleanup
 // ============================================================
 
-static void DestroyDesignerPalette()
-{
+static void DestroyDesignerPalette() {
     DuctLog(L"Destroying palette");
     DestroyPanel(DuctUi::Panel::ProjectInformation);
     DestroyPanel(DuctUi::Panel::Reports);
@@ -232,8 +227,7 @@ static void DestroyDesignerPalette()
     DestroyPanel(DuctUi::Panel::Properties);
     DestroyPanel(DuctUi::Panel::Network);
 
-    if (gPaletteSet)
-    {
+    if (gPaletteSet) {
         if (::IsWindow(gPaletteSet->GetSafeHwnd()))
             gPaletteSet->DestroyWindow();
 
@@ -245,16 +239,27 @@ static void DestroyDesignerPalette()
     DuctLog(L"Palette cleanup completed");
 }
 
-
-
 } // namespace
-void DuctUi::Show(){ShowDesignerPalette();}
-void DuctUi::Hide(){HideDesignerPalette();}
-void DuctUi::SelectProjectInformation(){HideNetworkPalette();}
-void DuctUi::Shutdown(){DestroyDesignerPalette();}
-void DuctUi::Show(Panel panel)
-{
+
+void DuctUi::Show() {
     ShowDesignerPalette();
-    const auto index=static_cast<size_t>(panel);
-    if(gPaletteSet && index<pages.size() && pages[index])gPaletteSet->SetActivePalette(pages[index].get());
+}
+
+void DuctUi::Hide() {
+    HideDesignerPalette();
+}
+
+void DuctUi::SelectProjectInformation() {
+    HideNetworkPalette();
+}
+
+void DuctUi::Shutdown() {
+    DestroyDesignerPalette();
+}
+
+void DuctUi::Show(Panel panel) {
+    ShowDesignerPalette();
+    const auto index = static_cast<size_t>(panel);
+    if (gPaletteSet && index < pages.size() && pages[index])
+        gPaletteSet->SetActivePalette(pages[index].get());
 }

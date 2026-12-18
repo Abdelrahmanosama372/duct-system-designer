@@ -1,14 +1,14 @@
 #include "autocad/database/GeneratedGeometry.h"
-#include "geometry/plan_paths.hpp"
 #include "PersistenceDatabase.h"
-#include "autocad/database/PersistentDrawingEntities.h"
 #include "autocad/database/AnnotationWriter.h"
+#include "autocad/database/PersistentDrawingEntities.h"
 #include "autocad/ui/platform/ObjectArx.h"
 #include "dbcolor.h"
 #include "dbents.h"
 #include "dbpl.h"
 #include "dbsymtb.h"
 #include "dbtrans.h"
+#include "geometry/plan_paths.hpp"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -18,14 +18,18 @@ namespace Autocad::GeneratedGeometry {
 namespace {
 using namespace dsd::geometry;
 constexpr const wchar_t *appName = L"DSD_GEOMETRY";
+
 struct DisplayedNetwork {
     std::vector<AcDbObjectId> geometry, annotations;
 };
+
 std::map<std::string, DisplayedNetwork> displayed;
+
 void check(Acad::ErrorStatus status, const char *message) {
     if (status != Acad::eOk)
         throw std::runtime_error(message);
 }
+
 class Transaction {
     AcDbTransactionManager &manager_;
     bool active_ = true;
@@ -35,10 +39,12 @@ public:
         if (!manager_.startTransaction())
             throw std::runtime_error("Could not start geometry transaction");
     }
+
     ~Transaction() {
         if (active_)
             manager_.abortTransaction();
     }
+
     template <class T> T *get(AcDbObjectId id, AcDb::OpenMode mode = AcDb::kForRead) {
         AcDbObject *object = nullptr;
         check(manager_.getObject(object, id, mode), "Could not access generated geometry");
@@ -47,8 +53,8 @@ public:
             throw std::runtime_error("Unexpected drawing object type");
         return result;
     }
-    template <class T>
-    T *add(std::unique_ptr<T> object, AcDbObjectId &id, AcDbBlockTableRecord &owner) {
+
+    template <class T> T *add(std::unique_ptr<T> object, AcDbObjectId &id, AcDbBlockTableRecord &owner) {
         check(owner.appendAcDbEntity(id, object.get()), "Could not append generated geometry");
         auto *result = object.release(); // Database now owns it, including on abort.
         const auto status = manager_.addNewlyCreatedDBRObject(result, true);
@@ -58,13 +64,14 @@ public:
         }
         return result;
     }
+
     void commit() {
         check(manager_.endTransaction(), "Could not commit generated geometry");
         active_ = false;
     }
 };
-AcDbObjectId layer(AcDbDatabase &database, Transaction &transaction, const std::wstring &name,
-                   short color) {
+
+AcDbObjectId layer(AcDbDatabase &database, Transaction &transaction, const std::wstring &name, short color) {
     auto *table = transaction.get<AcDbLayerTable>(database.layerTableId(), AcDb::kForWrite);
     AcDbObjectId id;
     if (table->has(name.c_str())) {
@@ -83,6 +90,7 @@ AcDbObjectId layer(AcDbDatabase &database, Transaction &transaction, const std::
     }
     return id;
 }
+
 AcDbObjectId ensure_center_linetype(AcDbDatabase &database) {
     const auto find = [&]() {
         AcDbLinetypeTable *table = nullptr;
@@ -105,6 +113,7 @@ AcDbObjectId ensure_center_linetype(AcDbDatabase &database) {
         throw std::runtime_error("CENTER linetype was not loaded");
     return id;
 }
+
 void register_app(AcDbDatabase &database, Transaction &transaction) {
     auto *table = transaction.get<AcDbRegAppTable>(database.regAppTableId(), AcDb::kForWrite);
     if (table->has(appName))
@@ -115,16 +124,17 @@ void register_app(AcDbDatabase &database, Transaction &transaction) {
     check(table->add(id, record.get()), "Could not register geometry application");
     record.release()->close();
 }
+
 void tag(AcDbEntity &entity, const std::string &network, int component) {
     const std::wstring id(network.begin(), network.end());
-    resbuf *data = acutBuildList(1001, appName, 1000, id.c_str(), 1071,
-                                 static_cast<Adesk::Int32>(component), 0);
+    resbuf *data = acutBuildList(1001, appName, 1000, id.c_str(), 1071, static_cast<Adesk::Int32>(component), 0);
     if (!data)
         throw std::bad_alloc{};
     const auto status = entity.setXData(data);
     acutRelRb(data);
     check(status, "Could not identify generated component");
 }
+
 std::unique_ptr<AcDbPolyline> path_polyline(const PlanPath &path, double scale) {
     const auto count = path.edges.size() + (path.closed ? 0 : 1);
     auto poly = std::make_unique<AcDbPolyline>(static_cast<unsigned>(count));
@@ -134,8 +144,7 @@ std::unique_ptr<AcDbPolyline> path_polyline(const PlanPath &path, double scale) 
               "Could not build component path");
     if (!path.closed) {
         const auto end = path.edges.back().end;
-        check(poly->addVertexAt(vertex, {end.x / scale, end.y / scale}),
-              "Could not finish component path");
+        check(poly->addVertexAt(vertex, {end.x / scale, end.y / scale}), "Could not finish component path");
     }
     poly->setClosed(path.closed);
     return poly;
@@ -147,20 +156,20 @@ void erase(Transaction &transaction, const std::vector<AcDbObjectId> &entities) 
             check(transaction.get<AcDbEntity>(*it, AcDb::kForWrite)->erase(),
                   "Could not remove previous generated geometry");
 }
+
 std::string key(const dsd::application::DuctNetwork &network) {
     return network.document_key + ":" + network.id;
 }
 } // namespace
-void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
-             const dsd::application::DuctNetwork &network,
-             const dsd::application::NetworkGenerationResult &result,
-             const NetworkActions::GeometryRequest &request) {
+
+void Replace(AcDbDatabase &database, AcDbObjectId space, double scale, const dsd::application::DuctNetwork &network,
+             const dsd::application::NetworkGenerationResult &result, const NetworkActions::GeometryRequest &request) {
     auto &previous = displayed[key(network)];
     std::vector<AcDbObjectId> created;
     Transaction transaction{database};
     const auto ductLayer = layer(database, transaction, request.duct_layer, network.color_index);
-    const bool withCenterlines = request.representation ==
-        NetworkActions::GeometryRepresentation::OutlineWithCenterlines;
+    const bool withCenterlines =
+        request.representation == NetworkActions::GeometryRepresentation::OutlineWithCenterlines;
     AcDbObjectId centerlineLayer, centerLinetype;
     if (withCenterlines) {
         centerLinetype = ensure_center_linetype(database);
@@ -169,7 +178,8 @@ void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
     register_app(database, transaction);
     auto *owner = transaction.get<AcDbBlockTableRecord>(space, AcDb::kForWrite);
     for (const auto &[id, representation] : result.geometry) {
-        if (representation.primitives.empty()) continue;
+        if (representation.primitives.empty())
+            continue;
         const auto append = [&](auto entity, AcDbObjectId outputLayer, AcDbObjectId linetype) {
             entity->setDatabaseDefaults(&database);
             check(entity->setLayer(outputLayer), "Could not set generated entity layer");
@@ -179,23 +189,21 @@ void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
             created.push_back(entityId);
             tag(*added, network.id, id);
         };
-        for (const auto& path:trace_plan_paths(representation)) {
-            if (path.edges.size()==1 && path.edges.front().bulge==0) {
-                const auto& edge=path.edges.front();
-                append(std::make_unique<AcDbLine>(
-                    AcGePoint3d{edge.start.x/scale,edge.start.y/scale,0},
-                    AcGePoint3d{edge.end.x/scale,edge.end.y/scale,0}),
-                    ductLayer,database.continuousLinetype());
+        for (const auto &path : trace_plan_paths(representation)) {
+            if (path.edges.size() == 1 && path.edges.front().bulge == 0) {
+                const auto &edge = path.edges.front();
+                append(std::make_unique<AcDbLine>(AcGePoint3d{edge.start.x / scale, edge.start.y / scale, 0},
+                                                  AcGePoint3d{edge.end.x / scale, edge.end.y / scale, 0}),
+                       ductLayer, database.continuousLinetype());
             } else {
-                append(path_polyline(path,scale),ductLayer,database.continuousLinetype());
+                append(path_polyline(path, scale), ductLayer, database.continuousLinetype());
             }
         }
         if (withCenterlines) {
             for (const auto &line : representation.layout_skeleton)
-                append(std::make_unique<AcDbLine>(
-                    AcGePoint3d{line.start.x / scale, line.start.y / scale, 0},
-                    AcGePoint3d{line.end.x / scale, line.end.y / scale, 0}),
-                    centerlineLayer, centerLinetype);
+                append(std::make_unique<AcDbLine>(AcGePoint3d{line.start.x / scale, line.start.y / scale, 0},
+                                                  AcGePoint3d{line.end.x / scale, line.end.y / scale, 0}),
+                       centerlineLayer, centerLinetype);
         }
     }
     std::vector<AcDbObjectId> annotations;
@@ -207,6 +215,7 @@ void Replace(AcDbDatabase &database, AcDbObjectId space, double scale,
     previous.geometry.swap(created);
     previous.annotations.swap(annotations);
 }
+
 void Remove(AcDbDatabase &database, const dsd::application::DuctNetwork &network) {
     const auto found = displayed.find(key(network));
     if (found == displayed.end())
@@ -217,25 +226,29 @@ void Remove(AcDbDatabase &database, const dsd::application::DuctNetwork &network
     transaction.commit();
     displayed.erase(found);
 }
-void ReplaceAnnotations(AcDbDatabase& database, AcDbObjectId space, double scale,
-    const dsd::application::DuctNetwork& network,
-    const dsd::application::AnnotationGenerationResult& result) {
-    auto& previous = displayed[key(network)];
+
+void ReplaceAnnotations(AcDbDatabase &database, AcDbObjectId space, double scale,
+                        const dsd::application::DuctNetwork &network,
+                        const dsd::application::AnnotationGenerationResult &result) {
+    auto &previous = displayed[key(network)];
     Transaction transaction{database};
-    auto* owner = transaction.get<AcDbBlockTableRecord>(space, AcDb::kForWrite);
+    auto *owner = transaction.get<AcDbBlockTableRecord>(space, AcDb::kForWrite);
     auto created = AnnotationWriter::Append(database, *owner, scale, result);
     erase(transaction, previous.annotations);
     transaction.commit();
     previous.annotations.swap(created);
 }
-void RemoveAnnotations(AcDbDatabase& database, const dsd::application::DuctNetwork& network) {
+
+void RemoveAnnotations(AcDbDatabase &database, const dsd::application::DuctNetwork &network) {
     const auto found = displayed.find(key(network));
-    if (found == displayed.end()) return;
+    if (found == displayed.end())
+        return;
     Transaction transaction{database};
     erase(transaction, found->second.annotations);
     transaction.commit();
     found->second.annotations.clear();
 }
+
 bool IsGenerated(const AcDbEntity &entity) {
     auto *data = entity.xData(appName);
     if (!data)
@@ -243,17 +256,22 @@ bool IsGenerated(const AcDbEntity &entity) {
     acutRelRb(data);
     return true;
 }
+
 void ForgetDocument(const std::string &prefix) {
     std::erase_if(displayed, [&](const auto &item) { return item.first.starts_with(prefix); });
 }
-void Clear() { displayed.clear(); }
+
+void Clear() {
+    displayed.clear();
+}
 } // namespace Autocad::GeneratedGeometry
 
-void Autocad::GeneratedGeometry::ForgetNetwork(const dsd::application::DuctNetwork& network) {
+void Autocad::GeneratedGeometry::ForgetNetwork(const dsd::application::DuctNetwork &network) {
     displayed.erase(key(network));
 }
-void Autocad::GeneratedGeometry::AdoptPersistentEntities(
-    AcDbDatabase &database, const dsd::application::persistence::NetworkRecord &record) {
+
+void Autocad::GeneratedGeometry::AdoptPersistentEntities(AcDbDatabase &database,
+                                                         const dsd::application::persistence::NetworkRecord &record) {
     auto &output = displayed[key(record.registered.network)];
     output.geometry.clear();
     output.annotations.clear();

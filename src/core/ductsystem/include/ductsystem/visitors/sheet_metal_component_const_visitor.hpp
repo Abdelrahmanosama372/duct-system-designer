@@ -1,12 +1,14 @@
 #pragma once
+
 namespace dsd::ductsystem {
 struct RectangularDuct;
 struct RectangularElbow;
 struct RectangularShoeTakeoff;
 struct RectangularReducer;
 struct RectangularEndcap;
+
 class SheetMetalComponentConstVisitor {
-  public:
+public:
     virtual ~SheetMetalComponentConstVisitor() = default;
     virtual void visit_rectangular_duct(const RectangularDuct &) = 0;
     virtual void visit_rectangular_elbow(const RectangularElbow &) = 0;

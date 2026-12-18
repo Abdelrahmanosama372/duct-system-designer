@@ -107,8 +107,7 @@ TEST_F(DuctSizerConfigTest, AcceptsIntegerLimitAsAnExactGridSize) {
     EXPECT_EQ(config.maximum_duct_dimension, std::numeric_limits<int>::max());
 }
 
-class InvalidPositiveIntegerTest : public DuctSizerConfigTest,
-    public ::testing::WithParamInterface<int> {};
+class InvalidPositiveIntegerTest : public DuctSizerConfigTest, public ::testing::WithParamInterface<int> {};
 
 TEST_P(InvalidPositiveIntegerTest, RejectsSizeIncrement) {
     size_increment = GetParam();
@@ -135,21 +134,21 @@ TEST_P(InvalidPositiveIntegerTest, RejectsFrictionFactorSolverIterationLimit) {
     EXPECT_THROW((void)make_config(), std::invalid_argument);
 }
 
-INSTANTIATE_TEST_SUITE_P(ConfigValidation, InvalidPositiveIntegerTest,
-    ::testing::Values(0, -1), [](const ::testing::TestParamInfo<int>& info) {
-        return info.param == 0 ? "Zero" : "Negative";
-    });
+INSTANTIATE_TEST_SUITE_P(ConfigValidation, InvalidPositiveIntegerTest, ::testing::Values(0, -1),
+                         [](const ::testing::TestParamInfo<int> &info) {
+                             return info.param == 0 ? "Zero" : "Negative";
+                         });
 
-std::string invalid_number_name(const ::testing::TestParamInfo<double>& info) {
-    if (std::isnan(info.param)) return "NaN";
+std::string invalid_number_name(const ::testing::TestParamInfo<double> &info) {
+    if (std::isnan(info.param))
+        return "NaN";
     if (std::isinf(info.param)) {
         return info.param > 0 ? "PositiveInfinity" : "NegativeInfinity";
     }
     return info.param == 0 ? "Zero" : "Negative";
 }
 
-class InvalidPositiveNumberTest : public DuctSizerConfigTest,
-    public ::testing::WithParamInterface<double> {};
+class InvalidPositiveNumberTest : public DuctSizerConfigTest, public ::testing::WithParamInterface<double> {};
 
 TEST_P(InvalidPositiveNumberTest, RejectsAspectRatio) {
     aspect_ratio = GetParam();
@@ -187,13 +186,12 @@ TEST_P(InvalidPositiveNumberTest, RejectsFrictionTolerance) {
 }
 
 INSTANTIATE_TEST_SUITE_P(ConfigValidation, InvalidPositiveNumberTest,
-    ::testing::Values(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity(),
-                     -std::numeric_limits<double>::infinity()),
-    invalid_number_name);
+                         ::testing::Values(0.0, -1.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()),
+                         invalid_number_name);
 
-class InvalidRoughnessTest : public DuctSizerConfigTest,
-    public ::testing::WithParamInterface<double> {};
+class InvalidRoughnessTest : public DuctSizerConfigTest, public ::testing::WithParamInterface<double> {};
 
 TEST_P(InvalidRoughnessTest, RejectsNegativeOrNonFiniteRoughness) {
     roughness = GetParam();
@@ -201,10 +199,10 @@ TEST_P(InvalidRoughnessTest, RejectsNegativeOrNonFiniteRoughness) {
 }
 
 INSTANTIATE_TEST_SUITE_P(ConfigValidation, InvalidRoughnessTest,
-    ::testing::Values(-1.0, std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity(),
-                     -std::numeric_limits<double>::infinity()),
-    invalid_number_name);
+                         ::testing::Values(-1.0, std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()),
+                         invalid_number_name);
 
 } // namespace
 } // namespace dsd::sizing::test

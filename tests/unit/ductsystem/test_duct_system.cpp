@@ -1,5 +1,5 @@
-#include "test_helpers.hpp"
 #include "ductsystem/duct_system.hpp"
+#include "test_helpers.hpp"
 #include <stdexcept>
 #include <utility>
 
@@ -23,20 +23,19 @@ TEST_P(SystemTypeTest, ConstructsNamedSystemWithOwnedTreeAndConfiguration) {
     EXPECT_EQ(system.level_order_traversal().front(), &system.dftree().root());
 }
 
-INSTANTIATE_TEST_SUITE_P(SupportedTypes, SystemTypeTest,
-    ::testing::Values(SystemType::Supply, SystemType::Return));
+INSTANTIATE_TEST_SUITE_P(SupportedTypes, SystemTypeTest, ::testing::Values(SystemType::Supply, SystemType::Return));
 
 TEST(DuctSystemTest, DelegatesBothTraversalsToItsTree) {
     auto root = duct_node(0);
-    auto& first = root->add_child(duct_node(1));
+    auto &first = root->add_child(duct_node(1));
     root->add_child(duct_node(2));
     first.add_child(duct_node(3));
-    DuctSystem system{"Supply", DuctFittingTree{std::move(root)},
-                      {material, pressure, {150, 300, 1.5}, SystemType::Supply}};
+    DuctSystem system{
+        "Supply", DuctFittingTree{std::move(root)}, {material, pressure, {150, 300, 1.5}, SystemType::Supply}};
 
     EXPECT_EQ(system.level_order_traversal(), system.dftree().level_order_traversal());
     EXPECT_EQ(system.preorder_traversal(), system.dftree().preorder_traversal());
-    const auto& const_system = system;
+    const auto &const_system = system;
     EXPECT_EQ(const_system.level_order_traversal(), const_system.dftree().level_order_traversal());
     EXPECT_EQ(const_system.preorder_traversal(), const_system.dftree().preorder_traversal());
 }

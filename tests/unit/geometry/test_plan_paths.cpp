@@ -1,9 +1,10 @@
 #include "geometry/plan_paths.hpp"
 #include "test_geometry_helpers.hpp"
-#include <numbers>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
+
 namespace dsd::geometry::test {
 namespace {
 void add_riser_symbol(GeometricRepresentation &representation, Point offset) {
@@ -15,6 +16,7 @@ void add_riser_symbol(GeometricRepresentation &representation, Point offset) {
     representation.primitives.push_back(Line{corners[0], corners[2]});
     representation.primitives.push_back(Line{corners[1], corners[3]});
 }
+
 TEST(PlanPathsTest, SeparatesFloorRectanglesAndCrossesWithoutJoiningDistantSymbols) {
     GeometricRepresentation representation{42, {}, {}};
     add_riser_symbol(representation, {0, 0});
@@ -37,11 +39,10 @@ TEST(PlanPathsTest, SeparatesFloorRectanglesAndCrossesWithoutJoiningDistantSymbo
     EXPECT_EQ(representation.component_id, 42);
     EXPECT_EQ(representation.primitives.size(), 12);
 }
+
 TEST(PlanPathsTest, ReversesArcBulgesWhenConnectingAnUnorderedOutline) {
     GeometricRepresentation representation{
-        1,
-        {Line{{0, 0}, {1, 0}}, Arc{{0, 1}, {0, 0}, -std::numbers::pi / 2}, Line{{0, 1}, {0, 0}}},
-        {}};
+        1, {Line{{0, 0}, {1, 0}}, Arc{{0, 1}, {0, 0}, -std::numbers::pi / 2}, Line{{0, 1}, {0, 0}}}, {}};
     const auto paths = trace_plan_paths(representation);
     ASSERT_EQ(paths.size(), 1);
     EXPECT_TRUE(paths[0].closed);
@@ -50,6 +51,7 @@ TEST(PlanPathsTest, ReversesArcBulgesWhenConnectingAnUnorderedOutline) {
     expect_point(paths[0].edges[1].start, {1, 0});
     expect_point(paths[0].edges[1].end, {0, 1});
 }
+
 TEST(PlanPathsTest, KeepsSignedCurvedElbowOutlinesAsSingleClosedPaths) {
     RectangularGeometricRepresentationBuilder builder{{150, 300, 1.5}, ductsystem::SystemType::Supply};
     for (const auto angle : {std::numbers::pi / 2, -std::numbers::pi / 2}) {
@@ -64,12 +66,11 @@ TEST(PlanPathsTest, KeepsSignedCurvedElbowOutlinesAsSingleClosedPaths) {
                   2);
     }
 }
+
 TEST(PlanPathsTest, SupportsEmptyGeometryAndIndependentOpenLinesAndArcs) {
     EXPECT_TRUE(trace_plan_paths({1, {}, {}}).empty());
-    GeometricRepresentation representation{1,
-                                           {Line{{0, 0}, {100, 0}}, Line{{200, 0}, {300, 0}},
-                                            Arc{{1000, 0}, {900, 0}, std::numbers::pi / 2}},
-                                           {}};
+    GeometricRepresentation representation{
+        1, {Line{{0, 0}, {100, 0}}, Line{{200, 0}, {300, 0}}, Arc{{1000, 0}, {900, 0}, std::numbers::pi / 2}}, {}};
     const auto paths = trace_plan_paths(representation);
     ASSERT_EQ(paths.size(), 3);
     for (const auto &path : paths) {
@@ -78,12 +79,12 @@ TEST(PlanPathsTest, SupportsEmptyGeometryAndIndependentOpenLinesAndArcs) {
     }
     EXPECT_NEAR(paths.back().edges[0].bulge, std::tan(std::numbers::pi / 8), 1e-12);
 }
+
 TEST(PlanPathsTest, UsesXYConnectivityAndProjectsSourceZOutOfOutputPaths) {
-    GeometricRepresentation representation{1,
-                                           {Line{{0, 0, 10}, {100, 0, 20}},
-                                            Line{{100, 0, -30}, {100, 100, 40}},
-                                            Line{{100, 100, 50}, {0, 0, -60}}},
-                                           {}};
+    GeometricRepresentation representation{
+        1,
+        {Line{{0, 0, 10}, {100, 0, 20}}, Line{{100, 0, -30}, {100, 100, 40}}, Line{{100, 100, 50}, {0, 0, -60}}},
+        {}};
     const auto paths = trace_plan_paths(representation);
     ASSERT_EQ(paths.size(), 1);
     EXPECT_TRUE(paths[0].closed);

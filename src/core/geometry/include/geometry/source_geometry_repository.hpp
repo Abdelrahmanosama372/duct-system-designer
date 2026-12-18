@@ -9,7 +9,7 @@ namespace dsd::geometry {
 class SourceGeometryRepository {
 public:
     explicit SourceGeometryRepository(std::map<int, Line> lines);
-    [[nodiscard]] const Line& get_line(int component_id) const;
+    [[nodiscard]] const Line &get_line(int component_id) const;
 
 private:
     const std::map<int, Line> lines_;

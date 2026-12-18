@@ -1,5 +1,6 @@
 #pragma once
 #include "application/network_persistence.hpp"
+
 namespace Autocad::Persistence {
 void Initialize();
 void Shutdown();

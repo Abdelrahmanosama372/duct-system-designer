@@ -23,10 +23,19 @@ public:
     int friction_factor_solver_max_iterations = 80;
 
     DuctSizerConfig make_config() const {
-        return {size_increment, minimum_duct_dimension, maximum_duct_dimension,
-                aspect_ratio, air_density, dynamic_viscosity, roughness,
-                required_velocity, required_head_loss, diameter_tolerance_mm,
-                dimension_solver_max_iterations, friction_tolerance, friction_factor_solver_max_iterations};
+        return {size_increment,
+                minimum_duct_dimension,
+                maximum_duct_dimension,
+                aspect_ratio,
+                air_density,
+                dynamic_viscosity,
+                roughness,
+                required_velocity,
+                required_head_loss,
+                diameter_tolerance_mm,
+                dimension_solver_max_iterations,
+                friction_tolerance,
+                friction_factor_solver_max_iterations};
     }
 };
 

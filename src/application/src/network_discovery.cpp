@@ -5,15 +5,15 @@
 
 namespace dsd::application {
 using namespace detail;
-std::vector<SourcePath> NetworkDiscovery::discover(const SourcePath& root,
-                                                   const std::vector<SourcePath>& candidates,
-                                                   const NetworkProcessingOptions& options) const {
+
+std::vector<SourcePath> NetworkDiscovery::discover(const SourcePath &root, const std::vector<SourcePath> &candidates,
+                                                   const NetworkProcessingOptions &options) const {
     validate(options);
     if (root.has_curves)
         throw std::invalid_argument("Curved polylines are not supported");
     std::vector<SourcePath> paths{root};
     std::set<std::string> ids{root.source_id};
-    for (const auto& path : candidates) {
+    for (const auto &path : candidates) {
         if (path.layer == root.layer && ids.insert(path.source_id).second)
             paths.push_back(path);
     }
@@ -39,12 +39,12 @@ std::vector<SourcePath> NetworkDiscovery::discover(const SourcePath& root,
             }
     }
     std::vector<SourcePath> result;
-    for (const auto& path : paths)
+    for (const auto &path : paths)
         if (found.contains(path.source_id)) {
             if (path.has_curves)
                 throw std::invalid_argument("Connected network contains a curved polyline");
             auto flattened = path;
-            for (auto& vertex : flattened.vertices)
+            for (auto &vertex : flattened.vertices)
                 vertex = Point{vertex.x, vertex.y};
             result.push_back(std::move(flattened));
         }

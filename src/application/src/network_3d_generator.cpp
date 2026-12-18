@@ -16,15 +16,14 @@ std::optional<std::pair<double, double>> face_size(const Metadata &metadata) {
     const auto split = it->second.find_first_of("xX");
     if (split == std::string::npos)
         return {};
-    Metadata dimensions{{"width", it->second.substr(0, split)},
-                        {"height", it->second.substr(split + 1)}};
-    auto w = positive_metadata_value(dimensions, "width"),
-         h = positive_metadata_value(dimensions, "height");
+    Metadata dimensions{{"width", it->second.substr(0, split)}, {"height", it->second.substr(split + 1)}};
+    auto w = positive_metadata_value(dimensions, "width"), h = positive_metadata_value(dimensions, "height");
     if (!w || !h)
         return {};
     return std::pair{*w, *h};
 }
 } // namespace
+
 Model3DExport DsdApplication::prepare_3d_export(const std::vector<std::string> &ids,
                                                 const Model3DContent &content) const {
     if (ids.empty())
@@ -42,6 +41,7 @@ Model3DExport DsdApplication::prepare_3d_export(const std::vector<std::string> &
         throw std::invalid_argument("The selected networks contain no exportable components");
     return result;
 }
+
 std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &record,
                                                        const Model3DContent &content) const {
     if (!content.any())
@@ -49,9 +49,8 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
     if (!record.consistent())
         throw std::invalid_argument(record.network.id + ": missing source entities");
     if (!record.model || !record.model->system)
-        throw std::invalid_argument(
-            record.network.id +
-            ": shared duct-system model is missing; register the network again");
+        throw std::invalid_argument(record.network.id +
+                                    ": shared duct-system model is missing; register the network again");
     const auto &model = *record.model;
     const auto &network = record.network;
     const auto layer = record.geometry_settings && !record.geometry_settings->duct_layer.empty()
@@ -62,8 +61,8 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
     std::map<int, bool> ducts;
     std::map<int, std::string> owners;
     for (const auto *node : model.system->preorder_traversal())
-        ducts.emplace(node->component().id, dynamic_cast<const ductsystem::RectangularDuct *>(
-                                                &node->component()) != nullptr);
+        ducts.emplace(node->component().id,
+                      dynamic_cast<const ductsystem::RectangularDuct *>(&node->component()) != nullptr);
     // Prefer specific terminal ownership over the terminal's shared source
     // component list.
     for (const auto &[id, components] : model.item_components)
@@ -77,8 +76,8 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
     for (const auto &solid : visitor.representations()) {
         if (ducts.at(solid.component_id) ? !content.ducts : !content.fittings)
             continue;
-        result.push_back({network.id, owners.at(solid.component_id), solid.component_id, layer,
-                          network.color_index, false, solid.definition});
+        result.push_back({network.id, owners.at(solid.component_id), solid.component_id, layer, network.color_index,
+                          false, solid.definition});
     }
     if (content.air_terminals) {
         std::int64_t next = 0;
@@ -93,21 +92,21 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
             const auto &block = terminal.block.raw_block;
             const auto width = positive_metadata_value(terminal.block.metadata, "width");
             const auto height = positive_metadata_value(terminal.block.metadata, "height");
-            const auto elevation = terminal.absolute_neck_elevation ? terminal.absolute_neck_elevation : positive_metadata_value(terminal.block.metadata, "elevation");
+            const auto elevation = terminal.absolute_neck_elevation
+                                       ? terminal.absolute_neck_elevation
+                                       : positive_metadata_value(terminal.block.metadata, "elevation");
             if (!width || !height || !elevation)
-                throw std::invalid_argument(
-                    terminal.block.id + ": terminal neck dimensions and elevation are required");
+                throw std::invalid_argument(terminal.block.id +
+                                            ": terminal neck dimensions and elevation are required");
             if (next > std::numeric_limits<int>::max())
                 throw std::invalid_argument("3D component ID limit exceeded");
             const auto frame = geometry::ComponentPlacement3D::from_angles(
-                {block.insertion.x, block.insertion.y, *elevation},
-                block.rotation - std::numbers::pi / 2, -std::numbers::pi / 2);
+                {block.insertion.x, block.insertion.y, *elevation}, block.rotation - std::numbers::pi / 2,
+                -std::numbers::pi / 2);
             result.push_back(
-                {network.id, terminal.block.id, static_cast<int>(next++), layer,
-                 network.color_index, true,
-                 geometry::LoftedSolid{
-                     geometry::rectangular_section(frame, *width, *height),
-                     geometry::rectangular_section(frame, face->first, face->second, 50)}});
+                {network.id, terminal.block.id, static_cast<int>(next++), layer, network.color_index, true,
+                 geometry::LoftedSolid{geometry::rectangular_section(frame, *width, *height),
+                                       geometry::rectangular_section(frame, face->first, face->second, 50)}});
         }
     }
     return result;

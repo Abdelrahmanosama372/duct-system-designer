@@ -1,16 +1,18 @@
 #include "pressureloss/table_loaders.hpp"
 #include <set>
 #include <yaml-cpp/yaml.h>
+
 namespace dsd::pressureloss {
 namespace {
 TableAxis axis(const YAML::Node &node) {
-    return {node["name"].as<std::string>(), node["unit"].as<std::string>(),
-            node["values"].as<std::vector<double>>()};
+    return {node["name"].as<std::string>(), node["unit"].as<std::string>(), node["values"].as<std::vector<double>>()};
 }
+
 void version(const YAML::Node &root) {
     if (root["schema_version"].as<int>() != 1)
         throw std::invalid_argument("Unsupported pressure-loss YAML schema");
 }
+
 ComponentType component_type(const std::string &value) {
     if (value == "elbow")
         return ComponentType::Elbow;
@@ -20,12 +22,14 @@ ComponentType component_type(const std::string &value) {
         return ComponentType::ShoeTakeoff;
     throw std::invalid_argument("Unknown configured pressure-loss component: " + value);
 }
+
 ductsystem::SystemType system_type(const std::string &value) {
     if (value == "supply")
         return ductsystem::SystemType::Supply;
     throw std::invalid_argument("Only supply pressure-loss tables are supported");
 }
 } // namespace
+
 TableDefinition YamlTableLoader::load(const std::filesystem::path &path) const {
     try {
         const auto root = YAML::LoadFile(path.string());
@@ -53,6 +57,7 @@ TableDefinition YamlTableLoader::load(const std::filesystem::path &path) const {
         throw std::invalid_argument(path.string() + ": " + error.what());
     }
 }
+
 void PressureLossTableConfig::validate() const {
     if (tables.empty() || selections.empty())
         throw std::invalid_argument("Pressure-loss table configuration is empty");
@@ -69,6 +74,7 @@ void PressureLossTableConfig::validate() const {
                 throw std::invalid_argument("Unknown or duplicate optional table: " + id);
     }
 }
+
 PressureLossTableConfig YamlTableConfigLoader::load(const std::filesystem::path &path) const {
     try {
         const auto root = YAML::LoadFile(path.string());
@@ -78,8 +84,7 @@ PressureLossTableConfig YamlTableConfigLoader::load(const std::filesystem::path 
             throw std::invalid_argument("Expected tables mapping and selections sequence");
         for (const auto &entry : root["tables"]) {
             const auto id = entry.first.as<std::string>();
-            if (!result.tables.emplace(id, path.parent_path() / entry.second.as<std::string>())
-                     .second)
+            if (!result.tables.emplace(id, path.parent_path() / entry.second.as<std::string>()).second)
                 throw std::invalid_argument("Duplicate table ID: " + id);
         }
         for (const auto &entry : root["selections"]) {

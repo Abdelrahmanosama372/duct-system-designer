@@ -1,6 +1,7 @@
 #pragma once
 #include "application/duct_network.hpp"
 #include <stdexcept>
+
 namespace dsd::application {
 // Horizontal segments and vertical spans share the same editable duct inputs.
 template <class Network> decltype(auto) duct_metadata(Network &network, const std::string &id) {

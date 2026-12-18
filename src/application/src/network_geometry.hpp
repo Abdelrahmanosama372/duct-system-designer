@@ -8,16 +8,19 @@
 namespace dsd::application::detail {
 using geometry::Point;
 constexpr double epsilon = 1e-8;
+
 struct Edge {
     Point a, b;
     SourcePiece source;
 };
 
-inline double distance(const Point& a, const Point& b) { return std::hypot(a.x - b.x, a.y - b.y); }
-inline void validate(const NetworkProcessingOptions& o) {
-    for (double value : {o.connection_tolerance_mm, o.angle_threshold_degrees,
-                         o.visualization_width_mm, o.visualization_end_inset_mm,
-                         o.block_visualization_offset_mm, o.minimum_segment_length_mm,
+inline double distance(const Point &a, const Point &b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+inline void validate(const NetworkProcessingOptions &o) {
+    for (double value : {o.connection_tolerance_mm, o.angle_threshold_degrees, o.visualization_width_mm,
+                         o.visualization_end_inset_mm, o.block_visualization_offset_mm, o.minimum_segment_length_mm,
                          o.visualization_text_height_mm, o.visualization_text_offset_mm}) {
         if (!std::isfinite(value) || value <= 0)
             throw std::invalid_argument("Network options must be positive and finite");
@@ -25,15 +28,16 @@ inline void validate(const NetworkProcessingOptions& o) {
     if (o.angle_threshold_degrees > 180)
         throw std::invalid_argument("Invalid angle threshold");
 }
-inline std::vector<Edge> edges(const std::vector<SourcePath>& paths) {
+
+inline std::vector<Edge> edges(const std::vector<SourcePath> &paths) {
     std::vector<Edge> result;
-    for (const auto& path : paths) {
+    for (const auto &path : paths) {
         if (path.vertices.size() < 2)
             throw std::invalid_argument("Source path requires at least two vertices");
         const std::size_t count = path.vertices.size() - 1 + (path.closed ? 1 : 0);
         for (std::size_t i = 0; i < count; ++i) {
-            const auto& a = path.vertices[i];
-            const auto& b = path.vertices[(i + 1) % path.vertices.size()];
+            const auto &a = path.vertices[i];
+            const auto &b = path.vertices[(i + 1) % path.vertices.size()];
             if (distance(a, b) <= epsilon)
                 continue;
             result.push_back({Point{a.x, a.y}, Point{b.x, b.y}, {path.source_id, i}});
@@ -41,16 +45,17 @@ inline std::vector<Edge> edges(const std::vector<SourcePath>& paths) {
     }
     return result;
 }
-inline std::optional<double> projection(const Point& p, const Edge& edge, double tolerance) {
+
+inline std::optional<double> projection(const Point &p, const Edge &edge, double tolerance) {
     const double dx = edge.b.x - edge.a.x, dy = edge.b.y - edge.a.y;
     const double length2 = dx * dx + dy * dy;
-    const double t =
-        std::clamp(((p.x - edge.a.x) * dx + (p.y - edge.a.y) * dy) / length2, 0.0, 1.0);
+    const double t = std::clamp(((p.x - edge.a.x) * dx + (p.y - edge.a.y) * dy) / length2, 0.0, 1.0);
     if (distance(p, {edge.a.x + t * dx, edge.a.y + t * dy}) > tolerance)
         return std::nullopt;
     return t;
 }
-inline Point point_at(const Edge& edge, double t) {
+
+inline Point point_at(const Edge &edge, double t) {
     return {edge.a.x + t * (edge.b.x - edge.a.x), edge.a.y + t * (edge.b.y - edge.a.y)};
 }
 
@@ -62,7 +67,7 @@ struct EdgeJunction {
 // Parameters on both finite edges, including endpoint gaps within tolerance.
 // Parallel/collinear edges have no unique crossing; their endpoint connections
 // continue to be handled separately.
-inline std::optional<EdgeJunction> junction(const Edge& a, const Edge& b, double tolerance) {
+inline std::optional<EdgeJunction> junction(const Edge &a, const Edge &b, double tolerance) {
     const double first_length = distance(a.a, a.b), second_length = distance(b.a, b.b);
     const double rx = (a.b.x - a.a.x) / first_length;
     const double ry = (a.b.y - a.a.y) / first_length;
@@ -74,8 +79,7 @@ inline std::optional<EdgeJunction> junction(const Edge& a, const Edge& b, double
     const double dx = b.a.x - a.a.x, dy = b.a.y - a.a.y;
     const double first_offset = (dx * sy - dy * sx) / determinant;
     const double second_offset = (dx * ry - dy * rx) / determinant;
-    if (first_offset >= 0 && first_offset <= first_length && second_offset >= 0 &&
-        second_offset <= second_length)
+    if (first_offset >= 0 && first_offset <= first_length && second_offset >= 0 && second_offset <= second_length)
         return EdgeJunction{first_offset / first_length, second_offset / second_length};
 
     // A near T-junction is measured by perpendicular endpoint distance, not
@@ -91,10 +95,9 @@ inline std::optional<EdgeJunction> junction(const Edge& a, const Edge& b, double
     return std::nullopt;
 }
 
-inline bool connected(const Edge& a, const Edge& b, double tolerance) {
-    return distance(a.a, b.a) <= tolerance || distance(a.a, b.b) <= tolerance ||
-           distance(a.b, b.a) <= tolerance || distance(a.b, b.b) <= tolerance ||
-           junction(a, b, tolerance).has_value();
+inline bool connected(const Edge &a, const Edge &b, double tolerance) {
+    return distance(a.a, b.a) <= tolerance || distance(a.a, b.b) <= tolerance || distance(a.b, b.a) <= tolerance ||
+           distance(a.b, b.b) <= tolerance || junction(a, b, tolerance).has_value();
 }
 
 struct PointClusters {
@@ -102,7 +105,7 @@ struct PointClusters {
     std::size_t count = 0;
 };
 
-inline PointClusters cluster_points(const std::vector<Point>& points, double tolerance) {
+inline PointClusters cluster_points(const std::vector<Point> &points, double tolerance) {
     std::vector<std::size_t> parents(points.size());
     for (std::size_t i = 0; i < parents.size(); ++i)
         parents[i] = i;

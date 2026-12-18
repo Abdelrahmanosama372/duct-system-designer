@@ -1,10 +1,10 @@
 #pragma once
 
-#include "geometry/block.hpp"
 #include "application/multi_level_network.hpp"
 #include "application/network_sizing_configuration.hpp"
-#include <array>
+#include "geometry/block.hpp"
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -121,14 +121,13 @@ struct DuctNetwork {
     std::optional<MultiLevelDefinition> multi_level = std::nullopt;
 };
 
-inline bool matches_air_terminal(const DuctNetwork& network, const std::wstring& name) {
-    const auto& names = network.air_terminal_block_names;
+inline bool matches_air_terminal(const DuctNetwork &network, const std::wstring &name) {
+    const auto &names = network.air_terminal_block_names;
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
-inline constexpr std::array<short, 12> NetworkColorPool{11,  31,  51,  71,  91,  111,
-                                                        131, 151, 171, 191, 211, 231};
+inline constexpr std::array<short, 12> NetworkColorPool{11, 31, 51, 71, 91, 111, 131, 151, 171, 191, 211, 231};
 
-std::string network_item_id(const std::string& prefix, std::size_t number);
+std::string network_item_id(const std::string &prefix, std::size_t number);
 
 } // namespace dsd::application
