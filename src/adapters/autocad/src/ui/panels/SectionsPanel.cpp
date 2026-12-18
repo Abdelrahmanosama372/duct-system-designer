@@ -4,358 +4,588 @@
 #include <cwctype>
 
 namespace {
-const wchar_t* ViewName(int type) {
-    static const wchar_t* names[]={L"3D",L"Plan",L"Elevation"};
-    return names[std::clamp(type,0,2)];
+const wchar_t *ViewName(int type) {
+  static const wchar_t *names[] = {L"3D", L"Plan", L"Elevation"};
+  return names[std::clamp(type, 0, 2)];
 }
-CString ViewTitle(int id) {CString value;value.Format(L"View %02d",id);return value;}
+CString ViewTitle(int id) {
+  CString value;
+  value.Format(L"View %02d", id);
+  return value;
 }
-BEGIN_MESSAGE_MAP(AnalysisSectionsPage,ScrollPage)
-    ON_WM_CREATE()
-    ON_WM_ERASEBKGND()
+} // namespace
+BEGIN_MESSAGE_MAP(AnalysisSectionsPage, ScrollPage)
+ON_WM_CREATE()
+ON_WM_ERASEBKGND()
 END_MESSAGE_MAP()
 
 int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);
-    if(ScrollPage::OnCreate(cs)==-1)return -1;
-    ReferenceTypography();
-    Label(L"Sections",SC_TITLE,true).SetFont(&m_title);
-    static_cast<UiHeading*>(GetDlgItem(SC_TITLE))->SetPlainTitle();
-    Label(L"Section management · UI preview",SC_SUBTITLE);
-    Label(L"Section workflow",SC_WORKFLOW_LABEL);
-    auto& manual=static_cast<UiButton&>(Control<CButton>(L"Manual Sections",BS_PUSHBUTTON,SC_WORKFLOW_MANUAL));
-    manual.SetIcon(UiButton::Icon::Scissors);manual.SetChoiceDescription(L"Create section drawings.");
-    auto& clash=static_cast<UiButton&>(Control<CButton>(L"Clash Investigation",BS_PUSHBUTTON,SC_WORKFLOW_CLASH));
-    clash.SetIcon(UiButton::Icon::AlertTriangle);clash.SetChoiceDescription(L"Inspect selected clashes.");
-    // Match the existing network level cards: a scoped tonal lift for nested saved cards.
-    m_savedCardStyle=UiStyle::Colors(m_hWnd);
-    m_savedCardStyle.background=m_savedCardStyle.section;
-    m_savedCardStyle.section=m_savedCardStyle.elevated==CLR_INVALID?
-        UiStyle::Blend(m_savedCardStyle.section,m_savedCardStyle.bright,3):m_savedCardStyle.elevated;
-    m_savedCardStyle.card=m_savedCardStyle.section;
-    m_savedActionStyle=m_savedCardStyle;
-    m_savedActionStyle.elevated=UiStyle::Colors(m_hWnd).input;
-    Label(L"",SC_NOTICE);
-    auto begin=m_controls.size();
-    Label(L"Saved sections",SC_SAVED,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_SAVED))->SetNumber(1);
-    Label(L"",SC_COUNT).ModifyStyle(SS_LEFT,SS_RIGHT|SS_CENTERIMAGE);
-    Control<CButton>(L"+ Create New Section",BS_PUSHBUTTON,SC_CREATE);
-    for(auto i=begin;i<m_controls.size();++i)m_manualControls.push_back(m_controls[i].get());
-    begin=m_controls.size();
-    Control<CButton>(L"← New Manual Section",BS_PUSHBUTTON,SC_BACK);
-    Label(L"Section information",SC_INFORMATION,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_INFORMATION))->SetNumber(1);
-    Label(L"Section Name",SC_NAME_LABEL);
-    auto& name=static_cast<UiEdit&>(Control<CEdit>(L"",ES_AUTOHSCROLL,SC_NAME));
-    name.SetLimitText(80);name.SetPlaceholder(L"e.g. Section C-C");
-    Label(L"Section definition",SC_DEFINITION,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_DEFINITION))->SetNumber(2);
-    Label(L"Cut Line",SC_CUT_LABEL).SetFont(&m_cardTitle);
-    Label(L"Select a line in the drawing.\nIts length defines the section width.",SC_CUT_HELP);
-    static_cast<UiButton&>(Control<CButton>(L"+ Select Cut Line",BS_PUSHBUTTON,SC_CUT))
-        .SetActionColors(UiStyle::SecondaryAction);
-    Label(L"No cut line selected",SC_CUT_STATUS);
-    Label(L"View direction",SC_DIRECTION_LABEL).SetFont(&m_cardTitle);
-    Label(L"Choose one of the two opposing direction markers on the cut line.",SC_DIRECTION_HELP);
-    auto& first=static_cast<UiButton&>(Control<CButton>(L"← Direction 1",BS_PUSHBUTTON,SC_DIRECTION_ONE));
-    first.SetIconWithText(UiButton::Icon::None);
-    auto& second=static_cast<UiButton&>(Control<CButton>(L"Direction 2 →",BS_PUSHBUTTON,SC_DIRECTION_TWO));
-    second.SetIconWithText(UiButton::Icon::None);
-    static_cast<UiButton&>(Control<CButton>(L"Cancel",BS_PUSHBUTTON,SC_CANCEL))
-        .SetActionColors(UiStyle::SecondaryAction);
-    static_cast<UiButton&>(Control<CButton>(L"Generate Section",BS_PUSHBUTTON,SC_GENERATE_SECTION))
-        .SetRole(UiStyle::ButtonRole::Generation);
-    static_cast<UiButton*>(GetDlgItem(SC_GENERATE_SECTION))->SetActionColors(UiStyle::GenerationAction);
-    for(auto i=begin;i<m_controls.size();++i)m_formControls.push_back(m_controls[i].get());
-    begin=m_controls.size();
-    Label(L"Selected clash",SC_CLASH_HEADING,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_CLASH_HEADING))->SetNumber(1);
-    Label(m_clashId,SC_CLASH_ID).SetFont(&m_cardTitle);
-    auto category=std::make_unique<UiStatusBadge>();
-    if(!category->Create(m_clashType,WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,CRect(0,0,1,1),this,SC_CLASH_TYPE))AfxThrowResourceException();
-    category->SetFont(&m_font);category->SetOutlined(UiStyle::Colors(m_hWnd).amber);
-    m_controls.push_back(std::move(category));
-    Label(m_networks,SC_NETWORKS);
-    Label(L"Required clearance",SC_REQUIRED_LABEL);Label(L"150 mm",SC_REQUIRED);
-    Label(L"Actual clearance",SC_ACTUAL_LABEL);Label(m_actual,SC_ACTUAL);
-    Control<CButton>(L"Focus Clash",BS_PUSHBUTTON,SC_FOCUS);
-    Label(L"Investigation view",SC_VIEW_HEADING,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_VIEW_HEADING))->SetNumber(2);
-    Label(L"Configure the view before generating.",SC_VIEW_HELP);
-    const UINT choices[]={SC_VIEW_3D,SC_VIEW_PLAN,SC_VIEW_ELEVATION};
-    const wchar_t* titles[]={L"3D View",L"Plan View",L"Elevation View"};
-    const wchar_t* descriptions[]={L"Inspect spatial relationships.",L"Inspect the clash from above.",L"Inspect the clash from the side."};
-    for(int i=0;i<3;++i) {
-        auto& choice=static_cast<UiButton&>(Control<CButton>(titles[i],BS_PUSHBUTTON,choices[i]));
-        choice.SetChoiceDescription(descriptions[i]);choice.SetCompactChoice();
-    }
-    static_cast<UiButton&>(Control<CButton>(L"+ Generate View",BS_PUSHBUTTON,SC_GENERATE_VIEW))
-        .SetRole(UiStyle::ButtonRole::Generation);
-    Label(L"Generated views",SC_VIEWS_HEADING,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_VIEWS_HEADING))->SetNumber(3);
-    Label(L"",SC_VIEWS_COUNT).ModifyStyle(SS_LEFT,SS_RIGHT|SS_CENTERIMAGE);
-    for(auto i=begin;i<m_controls.size();++i)m_clashControls.push_back(m_controls[i].get());
-    Label(L"",SC_EMPTY);
-    for(UINT id:{SC_SUBTITLE,SC_CUT_HELP,SC_DIRECTION_HELP,SC_VIEW_HELP,SC_NETWORKS,SC_COUNT,SC_VIEWS_COUNT,SC_EMPTY})
-        UiStyle::TextColor(*GetDlgItem(id),UiStyle::Colors(m_hWnd).muted);
-    m_dynamicStart=m_controls.size();
-    m_layoutReady=true;BuildCards();RefreshControls(true);return 0;
+  UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
+  if (ScrollPage::OnCreate(cs) == -1)
+    return -1;
+  ReferenceTypography();
+  Label(L"Sections", SC_TITLE, true).SetFont(&m_title);
+  static_cast<UiHeading *>(GetDlgItem(SC_TITLE))->SetPlainTitle();
+  Label(L"Section management · UI preview", SC_SUBTITLE);
+  Label(L"Section workflow", SC_WORKFLOW_LABEL);
+  auto &manual = static_cast<UiButton &>(
+      Control<CButton>(L"Manual Sections", BS_PUSHBUTTON, SC_WORKFLOW_MANUAL));
+  manual.SetIcon(UiButton::Icon::Scissors);
+  manual.SetChoiceDescription(L"Create section drawings.");
+  auto &clash = static_cast<UiButton &>(Control<CButton>(
+      L"Clash Investigation", BS_PUSHBUTTON, SC_WORKFLOW_CLASH));
+  clash.SetIcon(UiButton::Icon::AlertTriangle);
+  clash.SetChoiceDescription(L"Inspect selected clashes.");
+  // Match the existing network level cards: a scoped tonal lift for nested
+  // saved cards.
+  m_savedCardStyle = UiStyle::Colors(m_hWnd);
+  m_savedCardStyle.background = m_savedCardStyle.section;
+  m_savedCardStyle.section =
+      m_savedCardStyle.elevated == CLR_INVALID
+          ? UiStyle::Blend(m_savedCardStyle.section, m_savedCardStyle.bright, 3)
+          : m_savedCardStyle.elevated;
+  m_savedCardStyle.card = m_savedCardStyle.section;
+  m_savedActionStyle = m_savedCardStyle;
+  m_savedActionStyle.elevated = UiStyle::Colors(m_hWnd).input;
+  Label(L"", SC_NOTICE);
+  auto begin = m_controls.size();
+  Label(L"Saved sections", SC_SAVED, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_SAVED))->SetNumber(1);
+  Label(L"", SC_COUNT).ModifyStyle(SS_LEFT, SS_RIGHT | SS_CENTERIMAGE);
+  Control<CButton>(L"+ Create New Section", BS_PUSHBUTTON, SC_CREATE);
+  for (auto i = begin; i < m_controls.size(); ++i)
+    m_manualControls.push_back(m_controls[i].get());
+  begin = m_controls.size();
+  Control<CButton>(L"← New Manual Section", BS_PUSHBUTTON, SC_BACK);
+  Label(L"Section information", SC_INFORMATION, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_INFORMATION))->SetNumber(1);
+  Label(L"Section Name", SC_NAME_LABEL);
+  auto &name =
+      static_cast<UiEdit &>(Control<CEdit>(L"", ES_AUTOHSCROLL, SC_NAME));
+  name.SetLimitText(80);
+  name.SetPlaceholder(L"e.g. Section C-C");
+  Label(L"Section definition", SC_DEFINITION, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_DEFINITION))->SetNumber(2);
+  Label(L"Cut Line", SC_CUT_LABEL).SetFont(&m_cardTitle);
+  Label(L"Select a line in the drawing.\nIts length defines the section width.",
+        SC_CUT_HELP);
+  static_cast<UiButton &>(
+      Control<CButton>(L"+ Select Cut Line", BS_PUSHBUTTON, SC_CUT))
+      .SetActionColors(UiStyle::SecondaryAction);
+  Label(L"No cut line selected", SC_CUT_STATUS);
+  Label(L"View direction", SC_DIRECTION_LABEL).SetFont(&m_cardTitle);
+  Label(L"Choose one of the two opposing direction markers on the cut line.",
+        SC_DIRECTION_HELP);
+  auto &first = static_cast<UiButton &>(
+      Control<CButton>(L"← Direction 1", BS_PUSHBUTTON, SC_DIRECTION_ONE));
+  first.SetIconWithText(UiButton::Icon::None);
+  auto &second = static_cast<UiButton &>(
+      Control<CButton>(L"Direction 2 →", BS_PUSHBUTTON, SC_DIRECTION_TWO));
+  second.SetIconWithText(UiButton::Icon::None);
+  static_cast<UiButton &>(Control<CButton>(L"Cancel", BS_PUSHBUTTON, SC_CANCEL))
+      .SetActionColors(UiStyle::SecondaryAction);
+  static_cast<UiButton &>(
+      Control<CButton>(L"Generate Section", BS_PUSHBUTTON, SC_GENERATE_SECTION))
+      .SetRole(UiStyle::ButtonRole::Generation);
+  static_cast<UiButton *>(GetDlgItem(SC_GENERATE_SECTION))
+      ->SetActionColors(UiStyle::GenerationAction);
+  for (auto i = begin; i < m_controls.size(); ++i)
+    m_formControls.push_back(m_controls[i].get());
+  begin = m_controls.size();
+  Label(L"Selected clash", SC_CLASH_HEADING, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_CLASH_HEADING))->SetNumber(1);
+  Label(m_clashId, SC_CLASH_ID).SetFont(&m_cardTitle);
+  auto category = std::make_unique<UiStatusBadge>();
+  if (!category->Create(m_clashType, WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
+                        CRect(0, 0, 1, 1), this, SC_CLASH_TYPE))
+    AfxThrowResourceException();
+  category->SetFont(&m_font);
+  category->SetOutlined(UiStyle::Colors(m_hWnd).amber);
+  m_controls.push_back(std::move(category));
+  Label(m_networks, SC_NETWORKS);
+  Label(L"Required clearance", SC_REQUIRED_LABEL);
+  Label(L"150 mm", SC_REQUIRED);
+  Label(L"Actual clearance", SC_ACTUAL_LABEL);
+  Label(m_actual, SC_ACTUAL);
+  Control<CButton>(L"Focus Clash", BS_PUSHBUTTON, SC_FOCUS);
+  Label(L"Investigation view", SC_VIEW_HEADING, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_VIEW_HEADING))->SetNumber(2);
+  Label(L"Configure the view before generating.", SC_VIEW_HELP);
+  const UINT choices[] = {SC_VIEW_3D, SC_VIEW_PLAN, SC_VIEW_ELEVATION};
+  const wchar_t *titles[] = {L"3D View", L"Plan View", L"Elevation View"};
+  const wchar_t *descriptions[] = {L"Inspect spatial relationships.",
+                                   L"Inspect the clash from above.",
+                                   L"Inspect the clash from the side."};
+  for (int i = 0; i < 3; ++i) {
+    auto &choice = static_cast<UiButton &>(
+        Control<CButton>(titles[i], BS_PUSHBUTTON, choices[i]));
+    choice.SetChoiceDescription(descriptions[i]);
+    choice.SetCompactChoice();
+  }
+  static_cast<UiButton &>(
+      Control<CButton>(L"+ Generate View", BS_PUSHBUTTON, SC_GENERATE_VIEW))
+      .SetRole(UiStyle::ButtonRole::Generation);
+  Label(L"Generated views", SC_VIEWS_HEADING, true);
+  static_cast<UiHeading *>(GetDlgItem(SC_VIEWS_HEADING))->SetNumber(3);
+  Label(L"", SC_VIEWS_COUNT).ModifyStyle(SS_LEFT, SS_RIGHT | SS_CENTERIMAGE);
+  for (auto i = begin; i < m_controls.size(); ++i)
+    m_clashControls.push_back(m_controls[i].get());
+  Label(L"", SC_EMPTY);
+  for (UINT id : {SC_SUBTITLE, SC_CUT_HELP, SC_DIRECTION_HELP, SC_VIEW_HELP,
+                  SC_NETWORKS, SC_COUNT, SC_VIEWS_COUNT, SC_EMPTY})
+    UiStyle::TextColor(*GetDlgItem(id), UiStyle::Colors(m_hWnd).muted);
+  m_dynamicStart = m_controls.size();
+  m_layoutReady = true;
+  BuildCards();
+  RefreshControls(true);
+  return 0;
 }
 void AnalysisSectionsPage::BuildCards() {
-    while(m_controls.size()>m_dynamicStart) {
-        m_controls.back()->DestroyWindow();m_controls.pop_back();
+  while (m_controls.size() > m_dynamicStart) {
+    m_controls.back()->DestroyWindow();
+    m_controls.pop_back();
+  }
+  m_cards.clear();
+  const auto count = m_tab == 0 && !m_creating
+                         ? m_manual.size()
+                         : (m_tab == 1 ? m_views.size() : 0);
+  for (std::size_t i = 0; i < count; ++i) {
+    const UINT base = SC_CARD_FIRST + static_cast<UINT>(i) * 8;
+    Card card{base, base + 1, base + 2, base + 3, base + 4, base + 5};
+    const bool manual = m_tab == 0;
+    const bool confirming = manual && m_deleteSection == m_manual[i].id;
+    const auto first = m_controls.size();
+    Label(manual ? m_manual[i].name : ViewTitle(m_views[i].id), card.title)
+        .SetFont(&m_cardTitle);
+    const CString state =
+        manual
+            ? CString(L"Generated")
+            : CString(m_activeView == m_views[i].id ? L"Active" : L"Inactive");
+    auto badge = std::make_unique<UiStatusBadge>();
+    if (!badge->Create(state, WS_CHILD | WS_VISIBLE | SS_OWNERDRAW,
+                       CRect(0, 0, 1, 1), this, card.status))
+      AfxThrowResourceException();
+    badge->SetFont(&m_font);
+    m_controls.push_back(std::move(badge));
+    if (manual) {
+      Label(confirming ? CString(L"Remove this section from the preview list?")
+                       : m_manual[i].path,
+            card.path)
+          .ModifyStyle(0, SS_ENDELLIPSIS);
+      UiStyle::TextColor(*GetDlgItem(card.path),
+                         confirming ? UiStyle::Colors(m_hWnd).amber
+                                    : UiStyle::Colors(m_hWnd).muted);
+    } else {
+      CString description;
+      description.Format(L"%s view · Temporary", ViewName(m_views[i].type));
+      Label(description, card.path);
+      UiStyle::TextColor(*GetDlgItem(card.path), UiStyle::Colors(m_hWnd).muted);
     }
-    m_cards.clear();
-    const auto count=m_tab==0 && !m_creating?m_manual.size():(m_tab==1?m_views.size():0);
-    for(std::size_t i=0;i<count;++i) {
-        const UINT base=SC_CARD_FIRST+static_cast<UINT>(i)*8;
-        Card card{base,base+1,base+2,base+3,base+4,base+5};
-        const bool manual=m_tab==0;
-        const bool confirming=manual && m_deleteSection==m_manual[i].id;
-        const auto first=m_controls.size();
-        Label(manual?m_manual[i].name:ViewTitle(m_views[i].id),card.title).SetFont(&m_cardTitle);
-        const CString state=manual?CString(L"Generated"):
-            CString(m_activeView==m_views[i].id?L"Active":L"Inactive");
-        auto badge=std::make_unique<UiStatusBadge>();
-        if(!badge->Create(state,WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,CRect(0,0,1,1),this,card.status))AfxThrowResourceException();
-        badge->SetFont(&m_font);m_controls.push_back(std::move(badge));
-        if(manual) {
-            Label(confirming?CString(L"Remove this section from the preview list?"):m_manual[i].path,card.path)
-                .ModifyStyle(0,SS_ENDELLIPSIS);
-            UiStyle::TextColor(*GetDlgItem(card.path),confirming?UiStyle::Colors(m_hWnd).amber:UiStyle::Colors(m_hWnd).muted);
-        } else {
-            CString description;description.Format(L"%s view · Temporary",ViewName(m_views[i].type));
-            Label(description,card.path);UiStyle::TextColor(*GetDlgItem(card.path),UiStyle::Colors(m_hWnd).muted);
-        }
-        Control<CButton>(confirming?L"Keep":(manual?L"Open":L"Show"),BS_PUSHBUTTON,card.open);
-        if(manual) {
-            auto& regenerate=static_cast<UiButton&>(Control<CButton>(confirming?L"Remove":L"Regenerate",BS_PUSHBUTTON,card.regenerate));
-            if(confirming)regenerate.SetRole(UiStyle::ButtonRole::Removal);
-        }
-        auto& remove=static_cast<UiButton&>(Control<CButton>(manual?L"Delete section":L"Delete view",BS_PUSHBUTTON,card.remove));
-        remove.SetIcon(UiButton::Icon::Delete);remove.SetRole(UiStyle::ButtonRole::Removal);remove.SetRemovalHoverOnly(true);
-        if(manual)remove.SetActionColors(UiStyle::DestructiveAction);
-        if(confirming)remove.ShowWindow(SW_HIDE);
-        if(manual) {
-            for(auto control=first;control<m_controls.size();++control)UiStyle::SetVisualStyle(*m_controls[control],m_savedCardStyle);
-            for(UINT action:{card.open,card.regenerate}) {
-                auto* button=static_cast<UiButton*>(GetDlgItem(action));
-                UiStyle::SetVisualStyle(*button,m_savedActionStyle);
-                if(!confirming) {
-                    const bool open=action==card.open;
-                    button->SetActionColors(open?UiStyle::PrimaryAction:UiStyle::GenerationAction);
-                    button->SetIconWithText(open?UiButton::Icon::FolderOpen:UiButton::Icon::Refresh);
-                }
-            }
-        }
-        m_cards.push_back(card);
+    Control<CButton>(confirming ? L"Keep" : (manual ? L"Open" : L"Show"),
+                     BS_PUSHBUTTON, card.open);
+    if (manual) {
+      auto &regenerate = static_cast<UiButton &>(
+          Control<CButton>(confirming ? L"Remove" : L"Regenerate",
+                           BS_PUSHBUTTON, card.regenerate));
+      if (confirming)
+        regenerate.SetRole(UiStyle::ButtonRole::Removal);
     }
-    m_presentationReady=false;
+    auto &remove = static_cast<UiButton &>(
+        Control<CButton>(manual ? L"Delete section" : L"Delete view",
+                         BS_PUSHBUTTON, card.remove));
+    remove.SetIcon(UiButton::Icon::Delete);
+    remove.SetRole(UiStyle::ButtonRole::Removal);
+    remove.SetRemovalHoverOnly(true);
+    if (manual)
+      remove.SetActionColors(UiStyle::DestructiveAction);
+    if (confirming)
+      remove.ShowWindow(SW_HIDE);
+    if (manual) {
+      for (auto control = first; control < m_controls.size(); ++control)
+        UiStyle::SetVisualStyle(*m_controls[control], m_savedCardStyle);
+      for (UINT action : {card.open, card.regenerate}) {
+        auto *button = static_cast<UiButton *>(GetDlgItem(action));
+        UiStyle::SetVisualStyle(*button, m_savedActionStyle);
+        if (!confirming) {
+          const bool open = action == card.open;
+          button->SetActionColors(open ? UiStyle::PrimaryAction
+                                       : UiStyle::GenerationAction);
+          button->SetIconWithText(open ? UiButton::Icon::FolderOpen
+                                       : UiButton::Icon::Refresh);
+        }
+      }
+    }
+    m_cards.push_back(card);
+  }
+  m_presentationReady = false;
 }
 void AnalysisSectionsPage::RefreshControls(bool resetScroll) {
-    static_cast<UiButton*>(GetDlgItem(SC_WORKFLOW_MANUAL))->SetSelected(m_tab==0);
-    static_cast<UiButton*>(GetDlgItem(SC_WORKFLOW_CLASH))->SetSelected(m_tab==1);
-    const bool manual=m_tab==0 && !m_creating,form=m_tab==0 && m_creating;
-    for(auto* control:m_manualControls)control->ShowWindow(manual?SW_SHOW:SW_HIDE);
-    for(auto* control:m_formControls)control->ShowWindow(form?SW_SHOW:SW_HIDE);
-    for(auto* control:m_clashControls)control->ShowWindow(m_tab==1?SW_SHOW:SW_HIDE);
-    const bool empty=(manual && m_manual.empty()) || (m_tab==1 && m_views.empty());
-    GetDlgItem(SC_EMPTY)->ShowWindow(empty?SW_SHOW:SW_HIDE);
-    SetDlgItemText(SC_EMPTY,manual?L"No saved sections. Create a section to get started.":
-        L"No investigation views generated yet.\nChoose a view type above, then generate a view.");
-    CString count;count.Format(L"%02zu",m_manual.size());SetDlgItemText(SC_COUNT,count);
-    count.Format(L"%02zu",m_views.size());SetDlgItemText(SC_VIEWS_COUNT,count);
-    CString name;GetDlgItemText(SC_NAME,name);name.Trim();
-    GetDlgItem(SC_GENERATE_SECTION)->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction>=0);
-    SetDlgItemText(SC_CUT_STATUS,m_cutSelected?L"Cut line selected · LINE-001 (preview)":L"No cut line selected");
-    UiStyle::TextColor(*GetDlgItem(SC_CUT_STATUS),m_cutSelected?UiStyle::Colors(m_hWnd).success:UiStyle::Colors(m_hWnd).muted);
-    static_cast<UiButton*>(GetDlgItem(SC_CUT))->SetSelectionComplete(m_cutSelected);
-    SetDirection(m_direction);SelectViewType(m_viewType);
-    GetDlgItem(SC_NOTICE)->ShowWindow(m_noticeSuccess?SW_SHOW:SW_HIDE);
-    SetDlgItemText(SC_NOTICE,m_notice);
-    UiStyle::TextColor(*GetDlgItem(SC_NOTICE),m_noticeSuccess?UiStyle::Colors(m_hWnd).success:UiStyle::Colors(m_hWnd).muted);
-    if(resetScroll)m_scroll=0;
-    m_presentationReady=false;Relayout();
+  static_cast<UiButton *>(GetDlgItem(SC_WORKFLOW_MANUAL))
+      ->SetSelected(m_tab == 0);
+  static_cast<UiButton *>(GetDlgItem(SC_WORKFLOW_CLASH))
+      ->SetSelected(m_tab == 1);
+  const bool manual = m_tab == 0 && !m_creating,
+             form = m_tab == 0 && m_creating;
+  for (auto *control : m_manualControls)
+    control->ShowWindow(manual ? SW_SHOW : SW_HIDE);
+  for (auto *control : m_formControls)
+    control->ShowWindow(form ? SW_SHOW : SW_HIDE);
+  for (auto *control : m_clashControls)
+    control->ShowWindow(m_tab == 1 ? SW_SHOW : SW_HIDE);
+  const bool empty =
+      (manual && m_manual.empty()) || (m_tab == 1 && m_views.empty());
+  GetDlgItem(SC_EMPTY)->ShowWindow(empty ? SW_SHOW : SW_HIDE);
+  SetDlgItemText(SC_EMPTY,
+                 manual ? L"No saved sections. Create a section to get started."
+                        : L"No investigation views generated yet.\nChoose a "
+                          L"view type above, then generate a view.");
+  CString count;
+  count.Format(L"%02zu", m_manual.size());
+  SetDlgItemText(SC_COUNT, count);
+  count.Format(L"%02zu", m_views.size());
+  SetDlgItemText(SC_VIEWS_COUNT, count);
+  CString name;
+  GetDlgItemText(SC_NAME, name);
+  name.Trim();
+  GetDlgItem(SC_GENERATE_SECTION)
+      ->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction >= 0);
+  SetDlgItemText(SC_CUT_STATUS, m_cutSelected
+                                    ? L"Cut line selected · LINE-001 (preview)"
+                                    : L"No cut line selected");
+  UiStyle::TextColor(*GetDlgItem(SC_CUT_STATUS),
+                     m_cutSelected ? UiStyle::Colors(m_hWnd).success
+                                   : UiStyle::Colors(m_hWnd).muted);
+  static_cast<UiButton *>(GetDlgItem(SC_CUT))
+      ->SetSelectionComplete(m_cutSelected);
+  SetDirection(m_direction);
+  SelectViewType(m_viewType);
+  GetDlgItem(SC_NOTICE)->ShowWindow(m_noticeSuccess ? SW_SHOW : SW_HIDE);
+  SetDlgItemText(SC_NOTICE, m_notice);
+  UiStyle::TextColor(*GetDlgItem(SC_NOTICE),
+                     m_noticeSuccess ? UiStyle::Colors(m_hWnd).success
+                                     : UiStyle::Colors(m_hWnd).muted);
+  if (resetScroll)
+    m_scroll = 0;
+  m_presentationReady = false;
+  Relayout();
 }
-void AnalysisSectionsPage::Notify(const CString& message) {
-    m_notice=message;m_noticeSuccess=true;SetDlgItemText(SC_NOTICE,message);
-    UiStyle::TextColor(*GetDlgItem(SC_NOTICE),UiStyle::Colors(m_hWnd).success);
-    GetDlgItem(SC_NOTICE)->ShowWindow(SW_SHOW);
-    m_presentationReady=false;Relayout();
+void AnalysisSectionsPage::Notify(const CString &message) {
+  m_notice = message;
+  m_noticeSuccess = true;
+  SetDlgItemText(SC_NOTICE, message);
+  UiStyle::TextColor(*GetDlgItem(SC_NOTICE), UiStyle::Colors(m_hWnd).success);
+  GetDlgItem(SC_NOTICE)->ShowWindow(SW_SHOW);
+  m_presentationReady = false;
+  Relayout();
 }
 void AnalysisSectionsPage::SetDirection(int direction) {
-    m_direction=direction;
-    static_cast<UiButton*>(GetDlgItem(SC_DIRECTION_ONE))->SetSelected(direction==0);
-    static_cast<UiButton*>(GetDlgItem(SC_DIRECTION_TWO))->SetSelected(direction==1);
-    static_cast<UiButton*>(GetDlgItem(SC_DIRECTION_ONE))->SetActionColors(
-        direction==0?UiStyle::PrimaryAction:UiStyle::SecondaryAction);
-    static_cast<UiButton*>(GetDlgItem(SC_DIRECTION_TWO))->SetActionColors(
-        direction==1?UiStyle::PrimaryAction:UiStyle::SecondaryAction);
+  m_direction = direction;
+  static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_ONE))
+      ->SetSelected(direction == 0);
+  static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_TWO))
+      ->SetSelected(direction == 1);
+  static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_ONE))
+      ->SetActionColors(direction == 0 ? UiStyle::PrimaryAction
+                                       : UiStyle::SecondaryAction);
+  static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_TWO))
+      ->SetActionColors(direction == 1 ? UiStyle::PrimaryAction
+                                       : UiStyle::SecondaryAction);
 }
 void AnalysisSectionsPage::SelectViewType(int type) {
-    m_viewType=type;
-    const UINT choices[]={SC_VIEW_3D,SC_VIEW_PLAN,SC_VIEW_ELEVATION};
-    for(int i=0;i<3;++i) {
-        auto* button=static_cast<UiButton*>(GetDlgItem(choices[i]));
-        button->SetSelected(i==type);button->SetChoiceSummary(i==type?L"Selected":L"",L"");
-    }
+  m_viewType = type;
+  const UINT choices[] = {SC_VIEW_3D, SC_VIEW_PLAN, SC_VIEW_ELEVATION};
+  for (int i = 0; i < 3; ++i) {
+    auto *button = static_cast<UiButton *>(GetDlgItem(choices[i]));
+    button->SetSelected(i == type);
+    button->SetChoiceSummary(i == type ? L"Selected" : L"", L"");
+  }
 }
 void AnalysisSectionsPage::GenerateSection() {
-    CString name;GetDlgItemText(SC_NAME,name);name.Trim();
-    if(name.IsEmpty() || !m_cutSelected || m_direction<0)return;
-    CString file;
-    for(int i=0;i<name.GetLength();++i)file+=std::iswalnum(name[i]) || name[i]==L'-'?name[i]:L'_';
-    m_manual.push_back({m_nextSection++,name,L"Sections/"+file+L".dwg"});
-    m_creating=false;m_deleteSection.reset();BuildCards();
-    Notify(name+L" generated successfully (preview only).");RefreshControls(true);
-    GetDlgItem(SC_CREATE)->SetFocus();
+  CString name;
+  GetDlgItemText(SC_NAME, name);
+  name.Trim();
+  if (name.IsEmpty() || !m_cutSelected || m_direction < 0)
+    return;
+  CString file;
+  for (int i = 0; i < name.GetLength(); ++i)
+    file += std::iswalnum(name[i]) || name[i] == L'-' ? name[i] : L'_';
+  m_manual.push_back({m_nextSection++, name, L"Sections/" + file + L".dwg"});
+  m_creating = false;
+  m_deleteSection.reset();
+  BuildCards();
+  Notify(name + L" generated successfully (preview only).");
+  RefreshControls(true);
+  GetDlgItem(SC_CREATE)->SetFocus();
 }
-BOOL AnalysisSectionsPage::OnCommand(WPARAM wp,LPARAM lp) {
-    const UINT id=LOWORD(wp),code=HIWORD(wp);
-    if(code==EN_CHANGE && id==SC_NAME && !m_loading) {
-        CString name;GetDlgItemText(SC_NAME,name);name.Trim();
-        GetDlgItem(SC_GENERATE_SECTION)->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction>=0);return TRUE;
+BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
+  const UINT id = LOWORD(wp), code = HIWORD(wp);
+  if (code == EN_CHANGE && id == SC_NAME && !m_loading) {
+    CString name;
+    GetDlgItemText(SC_NAME, name);
+    name.Trim();
+    GetDlgItem(SC_GENERATE_SECTION)
+        ->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction >= 0);
+    return TRUE;
+  }
+  if (code != BN_CLICKED)
+    return ScrollPage::OnCommand(wp, lp);
+  if (id == SC_WORKFLOW_MANUAL || id == SC_WORKFLOW_CLASH) {
+    SelectWorkflow(id == SC_WORKFLOW_MANUAL ? 0 : 1);
+    return TRUE;
+  }
+  if (id == SC_CREATE) {
+    m_creating = true;
+    m_cutSelected = false;
+    m_direction = 1;
+    m_loading = true;
+    SetDlgItemText(SC_NAME, L"");
+    m_loading = false;
+    m_noticeSuccess = false;
+    m_notice = L"Enter a name, select a cut line, then choose a direction.";
+    BuildCards();
+    RefreshControls(true);
+    GetDlgItem(SC_NAME)->SetFocus();
+    return TRUE;
+  }
+  if (id == SC_BACK || id == SC_CANCEL) {
+    m_creating = false;
+    Notify(L"Section creation cancelled.");
+    m_noticeSuccess = false;
+    BuildCards();
+    RefreshControls(true);
+    GetDlgItem(SC_CREATE)->SetFocus();
+    return TRUE;
+  }
+  if (id == SC_CUT) {
+    m_cutSelected = true;
+    RefreshControls();
+    Notify(L"Cut line selected (preview only).");
+    return TRUE;
+  }
+  if (id == SC_DIRECTION_ONE || id == SC_DIRECTION_TWO) {
+    SetDirection(id == SC_DIRECTION_ONE ? 0 : 1);
+    RefreshControls();
+    return TRUE;
+  }
+  if (id == SC_GENERATE_SECTION) {
+    GenerateSection();
+    return TRUE;
+  }
+  if (id == SC_FOCUS) {
+    Notify(m_clashId + L" focused (preview only).");
+    return TRUE;
+  }
+  if (id >= SC_VIEW_3D && id <= SC_VIEW_ELEVATION) {
+    SelectViewType(id - SC_VIEW_3D);
+    return TRUE;
+  }
+  if (id == SC_GENERATE_VIEW) {
+    const int next = m_nextView++;
+    m_views.push_back({next, m_viewType});
+    m_activeView = next;
+    BuildCards();
+    Notify(ViewTitle(next) + L" generated (temporary preview).");
+    RefreshControls();
+    return TRUE;
+  }
+  for (std::size_t i = 0; i < m_cards.size(); ++i) {
+    const auto card = m_cards[i];
+    if (id != card.open && id != card.regenerate && id != card.remove)
+      continue;
+    if (m_tab == 0) {
+      const auto section = m_manual[i];
+      if (m_deleteSection == section.id) {
+        m_deleteSection.reset();
+        if (id == card.regenerate) {
+          m_manual.erase(m_manual.begin() + i);
+          Notify(section.name + L" removed from the preview list.");
+        } else
+          Notify(L"Section removal cancelled.");
+      } else if (id == card.remove)
+        m_deleteSection = section.id;
+      else
+        Notify(section.name + (id == card.open
+                                   ? L" opened (preview only)."
+                                   : L" regenerated (preview only)."));
+    } else {
+      const auto view = m_views[i];
+      if (id == card.remove) {
+        m_views.erase(m_views.begin() + i);
+        if (m_activeView == view.id)
+          m_activeView.reset();
+        Notify(ViewTitle(view.id) + L" deleted from the temporary preview.");
+      } else {
+        m_activeView = view.id;
+        Notify(ViewTitle(view.id) + L" is now active (preview only).");
+      }
     }
-    if(code!=BN_CLICKED)return ScrollPage::OnCommand(wp,lp);
-    if(id==SC_WORKFLOW_MANUAL || id==SC_WORKFLOW_CLASH) {SelectWorkflow(id==SC_WORKFLOW_MANUAL?0:1);return TRUE;}
-    if(id==SC_CREATE) {
-        m_creating=true;m_cutSelected=false;m_direction=1;m_loading=true;SetDlgItemText(SC_NAME,L"");m_loading=false;
-        m_noticeSuccess=false;m_notice=L"Enter a name, select a cut line, then choose a direction.";BuildCards();RefreshControls(true);GetDlgItem(SC_NAME)->SetFocus();return TRUE;
-    }
-    if(id==SC_BACK || id==SC_CANCEL) {
-        m_creating=false;Notify(L"Section creation cancelled.");m_noticeSuccess=false;BuildCards();RefreshControls(true);GetDlgItem(SC_CREATE)->SetFocus();return TRUE;
-    }
-    if(id==SC_CUT) {m_cutSelected=true;RefreshControls();Notify(L"Cut line selected (preview only).");return TRUE;}
-    if(id==SC_DIRECTION_ONE || id==SC_DIRECTION_TWO) {SetDirection(id==SC_DIRECTION_ONE?0:1);RefreshControls();return TRUE;}
-    if(id==SC_GENERATE_SECTION) {GenerateSection();return TRUE;}
-    if(id==SC_FOCUS) {Notify(m_clashId+L" focused (preview only).");return TRUE;}
-    if(id>=SC_VIEW_3D && id<=SC_VIEW_ELEVATION) {SelectViewType(id-SC_VIEW_3D);return TRUE;}
-    if(id==SC_GENERATE_VIEW) {
-        const int next=m_nextView++;m_views.push_back({next,m_viewType});m_activeView=next;
-        BuildCards();Notify(ViewTitle(next)+L" generated (temporary preview).");RefreshControls();return TRUE;
-    }
-    for(std::size_t i=0;i<m_cards.size();++i) {
-        const auto card=m_cards[i];
-        if(id!=card.open && id!=card.regenerate && id!=card.remove)continue;
-        if(m_tab==0) {
-            const auto section=m_manual[i];
-            if(m_deleteSection==section.id) {
-                m_deleteSection.reset();
-                if(id==card.regenerate) {m_manual.erase(m_manual.begin()+i);Notify(section.name+L" removed from the preview list.");}
-                else Notify(L"Section removal cancelled.");
-            } else if(id==card.remove)m_deleteSection=section.id;
-            else Notify(section.name+(id==card.open?L" opened (preview only).":L" regenerated (preview only)."));
-        } else {
-            const auto view=m_views[i];
-            if(id==card.remove) {
-                m_views.erase(m_views.begin()+i);
-                if(m_activeView==view.id)m_activeView.reset();
-                Notify(ViewTitle(view.id)+L" deleted from the temporary preview.");
-            } else {m_activeView=view.id;Notify(ViewTitle(view.id)+L" is now active (preview only).");}
-        }
-        BuildCards();RefreshControls();
-        GetDlgItem(m_tab==0?SC_CREATE:SC_GENERATE_VIEW)->SetFocus();return TRUE;
-    }
-    return ScrollPage::OnCommand(wp,lp);
+    BuildCards();
+    RefreshControls();
+    GetDlgItem(m_tab == 0 ? SC_CREATE : SC_GENERATE_VIEW)->SetFocus();
+    return TRUE;
+  }
+  return ScrollPage::OnCommand(wp, lp);
 }
 void AnalysisSectionsPage::SelectWorkflow(int tab) {
-    m_tab=tab;m_deleteSection.reset();m_noticeSuccess=false;
-    m_notice=m_tab==0?L"Create and manage manual section drawings.":
-        L"Investigation views are temporary and stay separate from manual sections.";
-    BuildCards();RefreshControls(true);
+  m_tab = tab;
+  m_deleteSection.reset();
+  m_noticeSuccess = false;
+  m_notice = m_tab == 0 ? L"Create and manage manual section drawings."
+                        : L"Investigation views are temporary and stay "
+                          L"separate from manual sections.";
+  BuildCards();
+  RefreshControls(true);
 }
-void AnalysisSectionsPage::LoadPreviewRegion(const DuctUi::Demo::Clash& clash) {
-    const bool changed=m_clashId!=clash.id;
-    m_clashId=clash.id;m_clashType=clash.type;
-    m_networks=CString(clash.first.system)+L"  ·  "+clash.second.system;
-    m_actual.Format(L"%.0f mm",clash.clearance);
-    if(changed){m_views.clear();m_activeView.reset();m_nextView=1;}
-    m_tab=1;
-    SetDlgItemText(SC_CLASH_ID,m_clashId);SetDlgItemText(SC_CLASH_TYPE,m_clashType);
-    SetDlgItemText(SC_NETWORKS,m_networks);SetDlgItemText(SC_ACTUAL,m_actual);
-    BuildCards();Notify(m_clashId+L" selected for investigation (preview only).");RefreshControls(true);
+void AnalysisSectionsPage::LoadPreviewRegion(const DuctUi::Demo::Clash &clash) {
+  const bool changed = m_clashId != clash.id;
+  m_clashId = clash.id;
+  m_clashType = clash.type;
+  m_networks = CString(clash.first.system) + L"  ·  " + clash.second.system;
+  m_actual.Format(L"%.0f mm", clash.clearance);
+  if (changed) {
+    m_views.clear();
+    m_activeView.reset();
+    m_nextView = 1;
+  }
+  m_tab = 1;
+  SetDlgItemText(SC_CLASH_ID, m_clashId);
+  SetDlgItemText(SC_CLASH_TYPE, m_clashType);
+  SetDlgItemText(SC_NETWORKS, m_networks);
+  SetDlgItemText(SC_ACTUAL, m_actual);
+  BuildCards();
+  Notify(m_clashId + L" selected for investigation (preview only).");
+  RefreshControls(true);
 }
-BOOL AnalysisSectionsPage::OnEraseBkgnd(CDC* dc) {
-    ScrollPage::OnEraseBkgnd(dc);
-    // These surfaces belong to the parent background. No opaque sibling windows
-    // can repaint over the card labels, status badges or action buttons.
-    for(const auto& frame:m_savedCardFrames) {
-        CRect rect(Px(frame.left),Px(LayoutY(frame.top))-m_scroll,
-                   Px(frame.right),Px(LayoutY(frame.bottom))-m_scroll);
-        UiStyle::Rounded(*dc,rect,m_savedCardStyle.card,
-            UiStyle::Blend(m_savedCardStyle.card,m_savedCardStyle.border,45),Px(12));
-    }
-    return TRUE;
+BOOL AnalysisSectionsPage::OnEraseBkgnd(CDC *dc) {
+  ScrollPage::OnEraseBkgnd(dc);
+  // These surfaces belong to the parent background. No opaque sibling windows
+  // can repaint over the card labels, status badges or action buttons.
+  for (const auto &frame : m_savedCardFrames) {
+    CRect rect(Px(frame.left), Px(LayoutY(frame.top)) - m_scroll,
+               Px(frame.right), Px(LayoutY(frame.bottom)) - m_scroll);
+    UiStyle::Rounded(
+        *dc, rect, m_savedCardStyle.card,
+        UiStyle::Blend(m_savedCardStyle.card, m_savedCardStyle.border, 45),
+        Px(12));
+  }
+  return TRUE;
 }
 void AnalysisSectionsPage::LayoutContent() {
-    const int full=PageWidth()-56,half=(full-12)/2;
-    // Use the same 12px separation as the existing network cards. Notifications
-    // live inside the workflow container, rather than reserving an empty gap.
-    const int noticeHeight=m_noticeSuccess?56:0;
-    const int bodyOffset=84+noticeHeight;
-    const auto place=[&](UINT id,int x,int y,int width,int height){Place(id,x,y+bodyOffset,width,height);};
-    m_sections.clear();m_savedCardFrames.clear();
-    m_sections.emplace_back(12,120,PageWidth()-12,308+noticeHeight);
-    const auto section=[&](int start,int end){m_sections.emplace_back(12,start+bodyOffset,PageWidth()-12,end+bodyOffset);};
-    const int cardTop=m_tab==0?288:1032;
-    int end=cardTop+static_cast<int>(m_cards.size())*160;
-    if(m_cards.empty())end+=72;
-    if(m_tab==0 && m_creating){section(284,434);section(446,842);}
-    else if(m_tab==0)section(236,end+68);
-    else {
-        section(236,528);section(540,972);
-        for(std::size_t i=0;i<m_cards.size();++i)section(cardTop+static_cast<int>(i)*160,cardTop+static_cast<int>(i)*160+148);
-    }
-    Place(SC_TITLE,28,20,full,44);Place(SC_SUBTITLE,28,76,full,32);
-    Place(SC_WORKFLOW_LABEL,28,132,full,24);
-    Place(SC_WORKFLOW_MANUAL,28,168,half,124);
-    Place(SC_WORKFLOW_CLASH,28+half+12,168,full-half-12,124);
-    Place(SC_NOTICE,28,308,full,44);
-    if(m_tab==0 && m_creating) {
-        place(SC_BACK,28,236,full,34);place(SC_INFORMATION,28,296,full,28);
-        place(SC_NAME_LABEL,28,342,full,24);place(SC_NAME,28,374,full,36);
-        place(SC_DEFINITION,28,458,full,28);place(SC_CUT_LABEL,28,502,full,24);
-        place(SC_CUT_HELP,28,534,full,44);place(SC_CUT,28,590,full,36);place(SC_CUT_STATUS,28,638,full,24);
-        place(SC_DIRECTION_LABEL,28,686,full,24);place(SC_DIRECTION_HELP,28,718,full,44);
-        place(SC_DIRECTION_ONE,28,774,half,44);place(SC_DIRECTION_TWO,28+half+12,774,full-half-12,44);
-        place(SC_CANCEL,28,866,half,40);place(SC_GENERATE_SECTION,28+half+12,866,full-half-12,40);
-        m_contentHeight=938+bodyOffset;return;
-    }
-    if(m_tab==0) {
-        place(SC_SAVED,28,248,full-52,28);place(SC_COUNT,28+full-52,248,52,28);
+  const int full = PageWidth() - 56, half = (full - 12) / 2;
+  // Use the same 12px separation as the existing network cards. Notifications
+  // live inside the workflow container, rather than reserving an empty gap.
+  const int noticeHeight = m_noticeSuccess ? 56 : 0;
+  const int bodyOffset = 84 + noticeHeight;
+  const auto place = [&](UINT id, int x, int y, int width, int height) {
+    Place(id, x, y + bodyOffset, width, height);
+  };
+  m_sections.clear();
+  m_savedCardFrames.clear();
+  m_sections.emplace_back(12, 120, PageWidth() - 12, 308 + noticeHeight);
+  const auto section = [&](int start, int end) {
+    m_sections.emplace_back(12, start + bodyOffset, PageWidth() - 12,
+                            end + bodyOffset);
+  };
+  const int cardTop = m_tab == 0 ? 288 : 1032;
+  int end = cardTop + static_cast<int>(m_cards.size()) * 160;
+  if (m_cards.empty())
+    end += 72;
+  if (m_tab == 0 && m_creating) {
+    section(284, 434);
+    section(446, 842);
+  } else if (m_tab == 0)
+    section(236, end + 68);
+  else {
+    section(236, 528);
+    section(540, 972);
+    for (std::size_t i = 0; i < m_cards.size(); ++i)
+      section(cardTop + static_cast<int>(i) * 160,
+              cardTop + static_cast<int>(i) * 160 + 148);
+  }
+  Place(SC_TITLE, 28, 20, full, 44);
+  Place(SC_SUBTITLE, 28, 76, full, 32);
+  Place(SC_WORKFLOW_LABEL, 28, 132, full, 24);
+  Place(SC_WORKFLOW_MANUAL, 28, 168, half, 124);
+  Place(SC_WORKFLOW_CLASH, 28 + half + 12, 168, full - half - 12, 124);
+  Place(SC_NOTICE, 28, 308, full, 44);
+  if (m_tab == 0 && m_creating) {
+    place(SC_BACK, 28, 236, full, 34);
+    place(SC_INFORMATION, 28, 296, full, 28);
+    place(SC_NAME_LABEL, 28, 342, full, 24);
+    place(SC_NAME, 28, 374, full, 36);
+    place(SC_DEFINITION, 28, 458, full, 28);
+    place(SC_CUT_LABEL, 28, 502, full, 24);
+    place(SC_CUT_HELP, 28, 534, full, 44);
+    place(SC_CUT, 28, 590, full, 36);
+    place(SC_CUT_STATUS, 28, 638, full, 24);
+    place(SC_DIRECTION_LABEL, 28, 686, full, 24);
+    place(SC_DIRECTION_HELP, 28, 718, full, 44);
+    place(SC_DIRECTION_ONE, 28, 774, half, 44);
+    place(SC_DIRECTION_TWO, 28 + half + 12, 774, full - half - 12, 44);
+    place(SC_CANCEL, 28, 866, half, 40);
+    place(SC_GENERATE_SECTION, 28 + half + 12, 866, full - half - 12, 40);
+    m_contentHeight = 938 + bodyOffset;
+    return;
+  }
+  if (m_tab == 0) {
+    place(SC_SAVED, 28, 248, full - 52, 28);
+    place(SC_COUNT, 28 + full - 52, 248, 52, 28);
+  } else {
+    CClientDC dc(this);
+    auto *old = dc.SelectObject(&m_font);
+    const int badgeWidth =
+        min(full / 2, max(68, Units(dc.GetTextExtent(m_clashType).cx) + 18));
+    dc.SelectObject(old);
+    place(SC_CLASH_HEADING, 28, 248, full, 28);
+    place(SC_CLASH_ID, 28, 296, full - badgeWidth - 12, 28);
+    place(SC_CLASH_TYPE, 28 + full - badgeWidth, 294, badgeWidth, 32);
+    place(SC_NETWORKS, 28, 340, full, 40);
+    place(SC_REQUIRED_LABEL, 28, 390, full - 90, 24);
+    place(SC_REQUIRED, 28 + full - 90, 390, 90, 24);
+    place(SC_ACTUAL_LABEL, 28, 422, full - 90, 24);
+    place(SC_ACTUAL, 28 + full - 90, 422, 90, 24);
+    place(SC_FOCUS, 28 + full - 148, 474, 148, 36);
+    place(SC_VIEW_HEADING, 28, 552, full, 28);
+    place(SC_VIEW_HELP, 28, 594, full, 28);
+    place(SC_VIEW_3D, 28, 636, full, 80);
+    place(SC_VIEW_PLAN, 28, 728, full, 80);
+    place(SC_VIEW_ELEVATION, 28, 820, full, 80);
+    place(SC_GENERATE_VIEW, 28, 924, full, 36);
+    place(SC_VIEWS_HEADING, 28, 988, full - 52, 28);
+    place(SC_VIEWS_COUNT, 28 + full - 52, 988, 52, 28);
+  }
+  for (std::size_t i = 0; i < m_cards.size(); ++i) {
+    const auto &card = m_cards[i];
+    const int y = cardTop + static_cast<int>(i) * 160;
+    const int left = m_tab == 0 ? 40 : 28,
+              cardFull = m_tab == 0 ? full - 24 : full;
+    if (m_tab == 0)
+      m_savedCardFrames.emplace_back(28, y + bodyOffset, 28 + full,
+                                     y + bodyOffset + 148);
+    CString status;
+    GetDlgItemText(card.status, status);
+    CClientDC badgeDc(this);
+    auto *oldFont = badgeDc.SelectObject(&m_font);
+    const int badgeWidth =
+        max(68, Units(badgeDc.GetTextExtent(status).cx) + 18);
+    badgeDc.SelectObject(oldFont);
+    place(card.title, left, y + 14, cardFull - badgeWidth - 12, 28);
+    place(card.status, left + cardFull - badgeWidth, y + 12, badgeWidth, 32);
+    place(card.path, left, y + 52, cardFull, 38);
+    if (m_tab == 0) {
+      place(card.open, left + cardFull - 258, y + 102, 84, 34);
+      place(card.regenerate, left + cardFull - 166, y + 102, 122, 34);
+      place(card.remove, left + cardFull - 36, y + 102, 36, 34);
     } else {
-        CClientDC dc(this);auto* old=dc.SelectObject(&m_font);
-        const int badgeWidth=min(full/2,max(68,Units(dc.GetTextExtent(m_clashType).cx)+18));
-        dc.SelectObject(old);
-        place(SC_CLASH_HEADING,28,248,full,28);place(SC_CLASH_ID,28,296,full-badgeWidth-12,28);
-        place(SC_CLASH_TYPE,28+full-badgeWidth,294,badgeWidth,32);
-        place(SC_NETWORKS,28,340,full,40);
-        place(SC_REQUIRED_LABEL,28,390,full-90,24);place(SC_REQUIRED,28+full-90,390,90,24);
-        place(SC_ACTUAL_LABEL,28,422,full-90,24);place(SC_ACTUAL,28+full-90,422,90,24);
-        place(SC_FOCUS,28+full-148,474,148,36);
-        place(SC_VIEW_HEADING,28,552,full,28);place(SC_VIEW_HELP,28,594,full,28);
-        place(SC_VIEW_3D,28,636,full,80);place(SC_VIEW_PLAN,28,728,full,80);place(SC_VIEW_ELEVATION,28,820,full,80);
-        place(SC_GENERATE_VIEW,28,924,full,36);
-        place(SC_VIEWS_HEADING,28,988,full-52,28);place(SC_VIEWS_COUNT,28+full-52,988,52,28);
+      place(card.open, left + cardFull - 128, y + 102, 84, 34);
+      place(card.remove, left + cardFull - 36, y + 102, 36, 34);
     }
-    for(std::size_t i=0;i<m_cards.size();++i) {
-        const auto& card=m_cards[i];const int y=cardTop+static_cast<int>(i)*160;
-        const int left=m_tab==0?40:28,cardFull=m_tab==0?full-24:full;
-        if(m_tab==0)m_savedCardFrames.emplace_back(28,y+bodyOffset,28+full,y+bodyOffset+148);
-        CString status;GetDlgItemText(card.status,status);
-        CClientDC badgeDc(this);auto* oldFont=badgeDc.SelectObject(&m_font);
-        const int badgeWidth=max(68,Units(badgeDc.GetTextExtent(status).cx)+18);
-        badgeDc.SelectObject(oldFont);
-        place(card.title,left,y+14,cardFull-badgeWidth-12,28);
-        place(card.status,left+cardFull-badgeWidth,y+12,badgeWidth,32);
-        place(card.path,left,y+52,cardFull,38);
-        if(m_tab==0) {
-            place(card.open,left+cardFull-258,y+102,84,34);place(card.regenerate,left+cardFull-166,y+102,122,34);
-            place(card.remove,left+cardFull-36,y+102,36,34);
-        } else {place(card.open,left+cardFull-128,y+102,84,34);place(card.remove,left+cardFull-36,y+102,36,34);}
-    }
-    if(m_cards.empty())place(SC_EMPTY,28,cardTop,full,56);
-    if(m_tab==0){place(SC_CREATE,28,end+12,full,40);end+=68;}
-    m_contentHeight=end+32+bodyOffset;
+  }
+  if (m_cards.empty())
+    place(SC_EMPTY, 28, cardTop, full, 56);
+  if (m_tab == 0) {
+    place(SC_CREATE, 28, end + 12, full, 40);
+    end += 68;
+  }
+  m_contentHeight = end + 32 + bodyOffset;
 }
