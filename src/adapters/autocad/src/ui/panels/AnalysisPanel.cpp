@@ -81,16 +81,12 @@ CString ElapsedText(std::chrono::milliseconds elapsed) {
     const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(elapsed).count();CString text;
     text.Format(L"%02lld:%02lld",static_cast<long long>(seconds/60),static_cast<long long>(seconds%60));return text;
 }
-constexpr UINT SC_TITLE=20400,SC_SUBTITLE=20401,SC_SECTION=20402,SC_NOTICE=20403;
 }
 
 BEGIN_MESSAGE_MAP(CollisionDetectionPage,ScrollPage)
     ON_WM_CREATE()
     ON_WM_TIMER()
     ON_WM_DESTROY()
-END_MESSAGE_MAP()
-BEGIN_MESSAGE_MAP(AnalysisSectionsPage,ScrollPage)
-    ON_WM_CREATE()
 END_MESSAGE_MAP()
 BEGIN_MESSAGE_MAP(AnalysisContent,TabbedContent)
     ON_WM_CREATE()
@@ -342,22 +338,6 @@ void CollisionDetectionPage::LayoutContent() {
     static_cast<UiHeading*>(GetDlgItem(CC_MARKERS_HEADING))->SetNumber(running?4:3);
     Place(CC_MARKERS_HEADING,28,markersTop+12,full,28);
     Place(CC_MARKERS,28+(full-actionWidth)/2,markersTop+58,actionWidth,36);m_contentHeight=markersEnd+32;
-}
-void AnalysisSectionsPage::LayoutContent() {
-    const int full=PageWidth()-56;Sections({{120,254}});
-    Place(SC_TITLE,28,20,full,44);Place(SC_SUBTITLE,28,76,full,32);
-    Place(SC_SECTION,28,134,full,28);Place(SC_NOTICE,28,182,full,48);m_contentHeight=286;
-}
-int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this,UiStyle::GraphiteTechnicalBlueStyle);if(ScrollPage::OnCreate(cs)==-1)return -1;ReferenceTypography();
-    Label(L"Sections",SC_TITLE,true).SetFont(&m_title);static_cast<UiHeading*>(GetDlgItem(SC_TITLE))->SetPlainTitle();
-    Label(L"Section tools",SC_SUBTITLE);Label(L"Section configuration",SC_SECTION,true);
-    static_cast<UiHeading*>(GetDlgItem(SC_SECTION))->SetNumber(1);
-    Label(L"This tab is reserved for section configuration.",SC_NOTICE);m_layoutReady=true;Relayout();return 0;
-}
-void AnalysisSectionsPage::LoadPreviewRegion(const DuctUi::Demo::Clash& clash) {
-    CString text;text.Format(L"Clash region preview: %s\nLocation: %.0f, %.0f, %.0f mm",clash.id,clash.x,clash.y,clash.z);
-    SetDlgItemText(SC_NOTICE,text);
 }
 int AnalysisContent::OnCreate(LPCREATESTRUCT cs) {
     if(CWnd::OnCreate(cs)==-1)return -1;

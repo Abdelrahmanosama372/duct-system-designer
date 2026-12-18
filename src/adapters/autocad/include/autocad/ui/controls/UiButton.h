@@ -4,8 +4,10 @@
 class UiButton : public CButton
 {
 public:
-    enum class Icon { None, Eye, EyeOff, More, SingleLevel, MultiLevel, Risers, Delete, Edit, Close };
+    enum class Icon { None, Eye, EyeOff, More, SingleLevel, MultiLevel, Risers, Delete, Edit, Close, Scissors, AlertTriangle, FolderOpen, Refresh };
 private:
+    bool m_hasActionColors=false;
+    UiStyle::ActionColors m_actionColors{};
     Icon m_icon=Icon::None;
     std::unique_ptr<Gdiplus::Bitmap> m_iconImage;
     void PaintIcon(CDC& dc,const CRect& rect,COLORREF ink);
@@ -18,7 +20,7 @@ private:
     UiStyle::ButtonRole m_role=UiStyle::ButtonRole::Secondary;
     CFont m_actionFont,m_descriptionFont;
     CString m_choiceDescription,m_choiceStatus,m_choiceSummary;
-    bool m_selected=false;
+    bool m_selected=false,m_compactChoice=false;
     void PaintChoice(CDC& dc,const CRect& rect,COLORREF surface);
     COLORREF m_surface=UiStyle::Colors(m_hWnd).background;
     void Paint(CDC& dc)
@@ -97,12 +99,17 @@ private:
             }
             if(m_disclosure)border=focus?accent:fill;
             if(enabled && m_selectionComplete)border=UiStyle::Colors(m_hWnd).green;
+            if(enabled && m_hasActionColors) {
+                fill=down?m_actionColors.pressed:(m_hover?m_actionColors.hover:m_actionColors.background);
+                border=m_actionColors.border;
+            }
             dc.FillSolidRect(rect,surface);
             UiStyle::Rounded(dc,rect,fill,border,UiStyle::Px(m_hWnd,UiStyle::ControlRadius));
             // Filled actions use dark text for contrast; removal keeps a restrained red outline.
             dc.SetTextColor(!enabled?UiStyle::Colors(m_hWnd).disabled:
                 (primary && UiStyle::Colors(m_hWnd).darkPrimaryText?UiStyle::Colors(m_hWnd).input:(m_accentOutline?accent:UiStyle::Colors(m_hWnd).bright)));
-            rect.DeflateRect(UiStyle::Px(m_hWnd,m_flat?2:12),0);
+            if(enabled && m_hasActionColors)dc.SetTextColor(m_actionColors.text);
+            rect.DeflateRect(UiStyle::Px(m_hWnd,m_flat?2:(m_hasActionColors?6:12)),0);
             if((m_flat || m_disclosure) && !text.IsEmpty() && (text[0]==0x25BC || text[0]==0x25B6))
             {
                 const bool expanded=text[0]==0x25BC;
@@ -148,7 +155,7 @@ private:
             }
             else if(m_iconWithText && m_icon!=Icon::None) {
                 const auto& colors=UiStyle::Colors(m_hWnd);
-                PaintIconWithText(dc,rect,text,!enabled?colors.disabled:(m_selected?colors.accent:colors.muted));
+                PaintIconWithText(dc,rect,text,!enabled?colors.disabled:(m_hasActionColors?m_actionColors.text:(m_selected?colors.accent:colors.muted)));
             }
             else if(m_icon!=Icon::None && !m_disclosure)
             {
@@ -156,7 +163,7 @@ private:
                 const bool emphasized=m_hover||focus;
                 const COLORREF removalInk=m_removalHoverOnly && !emphasized?colors.muted:colors.danger;
                 const COLORREF ink=!enabled?colors.disabled:(removal?removalInk:(emphasized?colors.accent:colors.muted));
-                PaintIcon(dc,rect,ink);
+                PaintIcon(dc,rect,enabled && m_hasActionColors?m_actionColors.text:ink);
                 if(focus && enabled)dc.DrawFocusRect(rect);
             }
             else dc.DrawText(text,rect,((GetStyle()&BS_LEFT)?DT_LEFT:DT_CENTER)|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -184,12 +191,14 @@ public:
         m_loading=value;if(value)SetTimer(91,80,nullptr);else KillTimer(91);Invalidate(FALSE);
     }
     bool Loading() const {return m_loading;}
+    void SetCompactChoice(bool compact=true){m_compactChoice=compact;Invalidate(FALSE);}
     void SetChoiceDescription(LPCTSTR description){m_choiceDescription=description;Invalidate(FALSE);}
     void SetChoiceSummary(LPCTSTR status,LPCTSTR summary) {m_choiceStatus=status;m_choiceSummary=summary;Invalidate(FALSE);}
     const CString& ChoiceStatus() const {return m_choiceStatus;}
     const CString& ChoiceSummary() const {return m_choiceSummary;}
     void SetSelected(bool selected){m_selected=selected;SetCheck(selected?BST_CHECKED:BST_UNCHECKED);Invalidate(FALSE);}
     bool Selected() const{return m_selected;}
+    void SetActionColors(const UiStyle::ActionColors& colors) {m_actionColors=colors;m_hasActionColors=true;Invalidate(FALSE);}
     void SetIcon(Icon icon);
     void SetIconWithText(Icon icon) {m_iconWithText=true;SetIcon(icon);Invalidate(FALSE);}
     Icon GetIcon() const{return m_icon;}

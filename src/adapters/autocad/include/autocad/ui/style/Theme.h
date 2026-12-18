@@ -40,6 +40,12 @@ namespace UiStyle
             (GetBValue(base)*(100-percent)+GetBValue(overlay)*percent)/100);
     }
     enum class ButtonRole { Secondary, Primary, Generation, Removal };
+    struct ActionColors { COLORREF background,hover,pressed,text,border; };
+    // Opt-in action treatments; existing controls retain their current appearance.
+    inline constexpr ActionColors PrimaryAction{Blue,BlueHover,BluePressed,RGB(255,255,255),Blue};
+    inline constexpr ActionColors GenerationAction{Green,RGB(57,185,135),RGB(37,139,99),RGB(255,255,255),Green};
+    inline constexpr ActionColors SecondaryAction{Elevated,RGB(52,62,75),RGB(37,45,55),Text,Border};
+    inline constexpr ActionColors DestructiveAction{RGB(42,32,37),RGB(57,36,42),RGB(72,38,44),Danger,Danger};
     // A visual treatment can be scoped to a page without changing its controls or state.
     struct VisualStyle
     {

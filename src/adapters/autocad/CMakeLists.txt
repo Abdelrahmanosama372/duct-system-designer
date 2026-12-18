@@ -73,6 +73,7 @@ add_library(DuctSystemDesignerUi MODULE
     src/ui/panels/DrawingGenerationPanel.cpp
     src/ui/panels/Drawing3DGeometryPage.cpp
     src/ui/panels/AnalysisPanel.cpp
+    src/ui/panels/SectionsPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
     src/ui/panels/NetworkMultiLevelState.cpp
@@ -132,6 +133,7 @@ if(DUCT_UI_BUILD_CHECKS)
     src/ui/panels/DrawingGenerationPanel.cpp
     src/ui/panels/Drawing3DGeometryPage.cpp
     src/ui/panels/AnalysisPanel.cpp
+    src/ui/panels/SectionsPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
     src/ui/panels/NetworkMultiLevelState.cpp

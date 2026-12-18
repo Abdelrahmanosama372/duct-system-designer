@@ -194,6 +194,109 @@ static bool ScrollingHeader(CWnd& content,UINT headerId)
     return after.top<before.top && before==restored;
 }
 
+static int CheckSectionsUi(CWnd& frame,FILE* log) {
+    int errors=0;
+    const auto check=[&](bool value,const wchar_t* name){if(!value){++errors;fwprintf(log,L"FAIL: %s\n",name);}};
+    AnalysisContent content;
+    if(!content.CreateView(&frame,20900))return 1;
+    content.MoveWindow(0,0,540,900);content.ShowWindow(SW_SHOW);Pump();
+    auto* outer=static_cast<CTabCtrl*>(content.GetDlgItem(20501));outer->SetCurSel(1);
+    NMHDR outerNote{outer->m_hWnd,20501,TCN_SELCHANGE};content.SendMessage(WM_NOTIFY,20501,reinterpret_cast<LPARAM>(&outerNote));Pump();
+    auto* page=static_cast<AnalysisSectionsPage*>(content.GetDlgItem(20602));
+    const auto text=[&](UINT id){CString value;page->GetDlgItemText(id,value);return value;};
+    const auto press=[&](UINT id){auto* button=page->GetDlgItem(id);check(button!=nullptr,L"Button exists");if(button){page->SendDlgItemMessage(id,BM_CLICK);Pump();}};
+    const auto tab=[&](int index){press(index==0?SC_WORKFLOW_MANUAL:SC_WORKFLOW_CLASH);};
+    const auto top=[&](){page->SendMessage(WM_VSCROLL,SB_TOP);Pump();};
+    const auto checkSavedStack=[&]() {
+        for(UINT base=SC_CARD_FIRST;page->GetDlgItem(base);base+=8) {
+            check(!page->GetDlgItem(base+6),L"Saved card backgrounds cannot obscure controls with a sibling window");
+            for(UINT offset:{0u,1u,2u,3u,4u,5u}) {
+                auto* control=page->GetDlgItem(base+offset);
+                check(control && (control->GetStyle()&WS_VISIBLE),L"Saved section labels and actions remain visible");
+            }
+        }
+    };
+    checkSavedStack();
+    check(text(SC_COUNT)==L"03",L"Three initial manual sections");
+    check(static_cast<UiButton*>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->Selected() &&
+        static_cast<UiButton*>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->GetIcon()==UiButton::Icon::Scissors &&
+        static_cast<UiButton*>(page->GetDlgItem(SC_WORKFLOW_CLASH))->GetIcon()==UiButton::Icon::AlertTriangle,L"Workflow choice cards have supplied icons and selected state");
+    check(::GetProp(page->GetDlgItem(SC_SAVED)->m_hWnd,L"FormSectionSurface")!=nullptr,L"Saved sections heading sits in a section container");
+    check(text(SC_CARD_FIRST)==L"Section A-A",L"Initial section name");
+    top();Capture(content,L"sections-manual.png",true);
+    press(SC_CARD_FIRST+3);check(text(SC_NOTICE).Find(L"opened")>=0,L"Mock open notification");
+    press(SC_CARD_FIRST+4);check(text(SC_NOTICE).Find(L"regenerated")>=0,L"Mock regeneration notification");checkSavedStack();
+    press(SC_CARD_FIRST+5);check(text(SC_CARD_FIRST+2).Find(L"Remove this section")>=0,L"Inline removal confirmation");
+    press(SC_CARD_FIRST+3);check(text(SC_COUNT)==L"03",L"Keep cancels removal");
+    press(SC_CREATE);check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),L"Empty form cannot generate");
+    check(static_cast<UiButton*>(page->GetDlgItem(SC_DIRECTION_TWO))->Selected() &&
+        !static_cast<UiButton*>(page->GetDlgItem(SC_DIRECTION_ONE))->Selected(),L"Direction 2 selected initially");
+    page->SetDlgItemText(SC_NAME,L"   ");press(SC_CUT);press(SC_DIRECTION_ONE);
+    check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),L"Whitespace name rejected");
+    page->SetDlgItemText(SC_NAME,L"Section C-C");Pump();
+    check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled()!=FALSE,L"Complete form enables generation");
+    press(SC_DIRECTION_TWO);
+    check(!static_cast<UiButton*>(page->GetDlgItem(SC_DIRECTION_ONE))->Selected() && static_cast<UiButton*>(page->GetDlgItem(SC_DIRECTION_TWO))->Selected(),L"Directions mutually exclusive");
+    tab(1);tab(0);
+    check(text(SC_NAME)==L"Section C-C" && page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),L"Draft preserved across workflow tabs");
+    top();Capture(content,L"sections-new-manual.png",true);
+    page->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"sections-new-manual-bottom.png",true);
+    press(SC_GENERATE_SECTION);check(text(SC_COUNT)==L"04",L"New section added");
+    check(text(SC_CARD_FIRST+24)==L"Section C-C",L"New section card name");
+    check(text(SC_CARD_FIRST+26)==L"Sections/Section_C-C.dwg",L"Mock path derived from name");
+    press(SC_CREATE);press(SC_CANCEL);check(text(SC_COUNT)==L"04",L"Cancel creates no section");
+    press(SC_CREATE);press(SC_BACK);check(text(SC_COUNT)==L"04",L"Back returns to saved list");
+    tab(1);check(text(SC_VIEWS_COUNT)==L"02",L"Two initial investigation views");
+    check(text(SC_CLASH_ID)==L"CL-024",L"Simulated selected clash");
+    {CRect heading,card;page->GetDlgItem(SC_VIEWS_HEADING)->GetWindowRect(&heading);page->GetDlgItem(SC_CARD_FIRST)->GetWindowRect(&card);
+     check(heading.bottom<=card.top,L"Generated views heading does not overlap first card");}
+    press(SC_FOCUS);check(text(SC_NOTICE).Find(L"focused")>=0,L"Focus notification");
+    top();Capture(content,L"sections-clash.png",true);
+    page->SendMessage(WM_VSCROLL,MAKEWPARAM(SB_THUMBPOSITION,650));Pump();Capture(content,L"sections-view-options.png",true);
+    press(SC_VIEW_PLAN);press(SC_GENERATE_VIEW);press(SC_GENERATE_VIEW);
+    check(text(SC_VIEWS_COUNT)==L"04",L"Repeated view types are allowed");
+    check(text(SC_CARD_FIRST+18).Find(L"Plan")>=0 && text(SC_CARD_FIRST+26).Find(L"Plan")>=0,L"Independent repeated Plan entries");
+    check(text(SC_CARD_FIRST+25)==L"Active",L"Latest generated view active");
+    press(SC_CARD_FIRST+3);check(text(SC_CARD_FIRST+1)==L"Active" && text(SC_CARD_FIRST+25)==L"Inactive",L"Show switches active view");
+    press(SC_VIEW_ELEVATION);press(SC_GENERATE_VIEW);press(SC_VIEW_3D);press(SC_GENERATE_VIEW);
+    check(text(SC_VIEWS_COUNT)==L"06",L"All view types remain reusable");
+    check(text(SC_CARD_FIRST+34).Find(L"Elevation")>=0,L"Elevation selection used before generation");
+    page->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"sections-generated-views.png",true);
+    tab(0);check(text(SC_COUNT)==L"04",L"Temporary views excluded from manual sections");checkSavedStack();tab(1);
+    for(int i=0;i<6;++i)press(SC_CARD_FIRST+5);
+    check(text(SC_VIEWS_COUNT)==L"00" && (page->GetDlgItem(SC_EMPTY)->GetStyle()&WS_VISIBLE),L"Deleting all views shows empty state");
+    page->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();Capture(content,L"sections-empty-views.png",true);
+    press(SC_GENERATE_VIEW);check(text(SC_CARD_FIRST)==L"View 07",L"Sequential view IDs not reused after deletion");
+    check(text(SC_CARD_FIRST+1)==L"Active",L"New view active after empty state");
+    tab(0);
+    for(int i=0;i<4;++i){press(SC_CARD_FIRST+5);press(SC_CARD_FIRST+4);}
+    check(text(SC_COUNT)==L"00" && (page->GetDlgItem(SC_EMPTY)->GetStyle()&WS_VISIBLE),L"Deleting all manual sections shows empty state");
+    press(SC_CREATE);page->SetDlgItemText(SC_NAME,L"Section D-D");press(SC_CUT);press(SC_DIRECTION_ONE);press(SC_GENERATE_SECTION);
+    check(text(SC_COUNT)==L"01",L"Create works after removing all sections");
+    for(int i=0;i<18;++i){tab(1);press(SC_GENERATE_VIEW);tab(0);}
+    for(int i=0;i<10;++i) {
+        press(SC_CREATE);CString name;name.Format(L"Section Test %02d",i+1);page->SetDlgItemText(SC_NAME,name);
+        press(SC_CUT);press(SC_DIRECTION_ONE);press(SC_GENERATE_SECTION);
+    }
+    for(int width:{420,540}) {
+        content.MoveWindow(0,0,width,700);Pump();
+        for(int mode:{0,1}) {
+            tab(mode);page->SendMessage(WM_VSCROLL,SB_BOTTOM);Pump();
+            check(page->ScrollPosition()>0,L"Long section and investigation lists scroll");
+            CRect client;page->GetClientRect(&client);
+            for(HWND child=::GetWindow(page->m_hWnd,GW_CHILD);child;child=::GetWindow(child,GW_HWNDNEXT)) {
+                if(!(::GetWindowLongPtr(child,GWL_STYLE)&WS_VISIBLE))continue;
+                CRect rect;::GetWindowRect(child,&rect);page->ScreenToClient(&rect);
+                check(rect.left>=0 && rect.right<=client.right,L"Controls fit palette width");
+            }
+        }
+    }
+    content.MoveWindow(0,0,420,900);tab(1);top();Capture(content,L"sections-clash-narrow.png",true);
+    tab(0);press(SC_CREATE);top();Capture(content,L"sections-manual-narrow.png",true);
+    fwprintf(log,L"Sections UI checks: %d errors\n",errors);fflush(log);
+    content.DestroyWindow();Pump();return errors;
+}
+
 class QaFrame : public CFrameWnd { void PostNcDestroy() override {} };
 class QaApp : public CWinApp
 {
@@ -213,6 +316,10 @@ public:
             QaFrame frame;
             if(!frame.Create(nullptr,L"Network controls QA",WS_OVERLAPPEDWINDOW,CRect(0,0,700,900)))return FALSE;
             frame.SetWindowPos(nullptr,-30000,-30000,700,900,SWP_NOACTIVATE|SWP_NOZORDER|SWP_SHOWWINDOW);
+            if(CString(m_lpCmdLine).Find(L"--sections-only")>=0) {
+                errors+=CheckSectionsUi(frame,log);fclose(log);frame.DestroyWindow();
+                Fonts::Unload();UiStyle::StopGraphics();exitCode_=errors?1:0;return FALSE;
+            }
             ProbePage registration;RegisteredNetworksPage registered;ReportsContent reports;ProjectInformationPage projectInfo;
             NetworkSession::Reset();
             if(!registration.CreatePage(&frame,100) || !registered.CreatePage(&frame,101))return FALSE;
