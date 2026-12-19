@@ -55,6 +55,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify licensing configuration
+        env:
+          LICENSE_SERVER_URL: ${{ secrets.DSD_LICENSE_SERVER_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LICENSE_SERVER_URL)) {
+              throw 'Repository secret DSD_LICENSE_SERVER_URL is required'
+          }
+          if ($env:LICENSE_SERVER_URL -cnotmatch '^https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec$') {
+              throw 'DSD_LICENSE_SERVER_URL must be the deployed HTTPS Apps Script /exec URL'
+          }
+
       - name: Verify x64 MSVC, MFC and Windows SDK
         id: toolchain
         run: |
@@ -124,6 +135,7 @@ jobs:
 
       - name: Configure existing CMake project
         env:
+          LICENSE_SERVER_URL: ${{ secrets.DSD_LICENSE_SERVER_URL }}
           SDK_ROOT: ${{ steps.sdk.outputs.root }}
           VS_INSTANCE: ${{ steps.toolchain.outputs.instance }}
         run: |
@@ -132,6 +144,7 @@ jobs:
             "-DCMAKE_SYSTEM_VERSION=$env:WINDOWS_SDK_VERSION" `
             "-DOBJECTARX_ROOT=$env:SDK_ROOT" `
             "-DDSD_AUTOCAD_VERSION=${{ matrix.autocad }}" `
+            "-DDSD_LICENSE_SERVER_URL=$env:LICENSE_SERVER_URL" `
             "-DCMAKE_PREFIX_PATH=$env:GTEST_INSTALL" `
             -DDSD_BUILD_AUTOCAD=ON -DBUILD_TESTING=ON -DDUCT_UI_BUILD_CHECKS=ON `
             -DDSD_FETCH_YAML_CPP=ON -DDSD_FETCH_OPENXLSX=ON
