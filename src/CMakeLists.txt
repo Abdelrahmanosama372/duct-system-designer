@@ -1,5 +1,8 @@
 add_subdirectory(core)
 add_subdirectory(application)
+if(WIN32)
+    add_subdirectory(adapters/windows)
+endif()
 add_subdirectory(adapters/reports)
 
 if(DSD_BUILD_AUTOCAD)

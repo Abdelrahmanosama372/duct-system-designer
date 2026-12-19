@@ -1,6 +1,28 @@
+set(DSD_LICENSE_SERVER_URL "" CACHE STRING "Deployed DSD licensing Apps Script /exec URL")
+if(DSD_LICENSE_SERVER_URL STREQUAL "")
+    message(FATAL_ERROR "DSD_LICENSE_SERVER_URL is required. Supply -DDSD_LICENSE_SERVER_URL=<deployed HTTPS /exec URL>.")
+elseif(NOT DSD_LICENSE_SERVER_URL MATCHES "^https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec$")
+    message(FATAL_ERROR "DSD_LICENSE_SERVER_URL must be the deployed HTTPS Google Apps Script /exec URL.")
+endif()
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Json.cmake")
+function(dsd_add_licensing_sources target)
+    target_sources(${target} PRIVATE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/license_configuration.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/license_time.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/license_token_verifier.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/license_server_client.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/license_manager.cpp")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include")
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    target_compile_definitions(${target} PRIVATE DSD_LICENSE_SERVER_URL="${DSD_LICENSE_SERVER_URL}")
+    target_link_libraries(${target} PRIVATE nlohmann_json::nlohmann_json)
+endfunction()
+
 # Application sources compile into the host module; there is no application library.
 function(dsd_add_application_sources target)
+    dsd_add_licensing_sources(${target})
     target_sources(${target} PRIVATE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/machine_identity.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/section_generation.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_selection.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/riser_flow_summary.cpp"

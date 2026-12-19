@@ -20,6 +20,9 @@ endif()
 if(NOT COMMAND dsd_add_report_export_sources)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../reports" "${CMAKE_CURRENT_BINARY_DIR}/reports")
 endif()
+if(NOT COMMAND dsd_add_windows_identity_sources)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../windows" "${CMAKE_CURRENT_BINARY_DIR}/windows")
+endif()
 set(CMAKE_MFC_FLAG 2)
 # Use the parent project's FindObjectARX.cmake when supplied; otherwise use
 # the adapter's bundled fallback for standalone builds.
@@ -88,6 +91,7 @@ add_library(DuctSystemDesignerUi MODULE
 )
 add_library(DuctUi::Designer ALIAS DuctSystemDesignerUi)
 dsd_add_application_sources(DuctSystemDesignerUi)
+dsd_add_windows_licensing_sources(DuctSystemDesignerUi)
 dsd_add_report_export_sources(DuctSystemDesignerUi)
 target_compile_features(DuctSystemDesignerUi PRIVATE cxx_std_20)
 target_compile_definitions(DuctSystemDesignerUi PRIVATE
