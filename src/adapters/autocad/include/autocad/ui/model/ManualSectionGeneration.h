@@ -3,10 +3,11 @@
 
 namespace ManualSectionGeneration {
 inline constexpr UINT Changed = WM_APP + 103;
-enum class Action { Generate, Open, Regenerate, Remove };
+enum class Action { Generate, Open, Regenerate, Remove, ToggleRegion, ReverseRegion, SaveRegion };
 
 struct Record {
     CString name, path;
+    bool visible = false, needs_regeneration = false;
 };
 
 struct Status {

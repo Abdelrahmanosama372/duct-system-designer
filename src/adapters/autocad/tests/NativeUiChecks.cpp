@@ -370,7 +370,7 @@ struct MockSectionGeneration {
             active->failNext = false;
             active->result = {false, true, false, L"Test save failure"};
         } else {
-            active->records.push_back({name, L"Sections/" + name + L".dwg"});
+            active->records.push_back({name, L"Sections/" + name + L".dwg", true, false});
             ManualSectionSelection::Clear(owner);
             active->result = {false, true, true, name + L" generated."};
         }
@@ -385,13 +385,25 @@ struct MockSectionGeneration {
         if (found == records.end())
             return false;
         auto name = found->name;
-        if (action == ManualSectionGeneration::Action::Remove)
-            records.erase(found);
-        active->result = {false, true, true,
-                          name + (action == ManualSectionGeneration::Action::Open     ? L" opened."
-                                  : action == ManualSectionGeneration::Action::Remove ? L" deleted."
-                                                                                      : L" regenerated."),
-                          action};
+        if (action == ManualSectionGeneration::Action::Regenerate && active->failNext) {
+            active->failNext = false;
+            active->result = {false, true, false, L"Test regeneration failure", action};
+        } else {
+            if (action == ManualSectionGeneration::Action::ToggleRegion)
+                found->visible = !found->visible;
+            if (action == ManualSectionGeneration::Action::ReverseRegion)
+                found->needs_regeneration = true;
+            if (action == ManualSectionGeneration::Action::Regenerate)
+                found->needs_regeneration = false;
+            if (action == ManualSectionGeneration::Action::Remove)
+                records.erase(found);
+            active->result = {false, true, true,
+                              name + (action == ManualSectionGeneration::Action::Open         ? L" opened."
+                                      : action == ManualSectionGeneration::Action::Remove     ? L" deleted."
+                                      : action == ManualSectionGeneration::Action::Regenerate ? L" regenerated."
+                                                                                              : L" region updated."),
+                              action};
+        }
         ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
         return true;
     }
@@ -591,9 +603,9 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     };
     const auto checkSavedStack = [&]() {
         for (UINT base = SC_CARD_FIRST; page->GetDlgItem(base); base += 8) {
-            check(!page->GetDlgItem(base + 6), L"Saved card backgrounds cannot obscure controls with a sibling "
-                                               L"window");
-            for (UINT offset : {0u, 1u, 2u, 3u, 4u, 5u}) {
+            check(page->GetDlgItem(base + 6) && page->GetDlgItem(base + 7),
+                  L"Saved cards have separate eye and reverse controls");
+            for (UINT offset : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u}) {
                 auto *control = page->GetDlgItem(base + offset);
                 check(control && (control->GetStyle() & WS_VISIBLE),
                       L"Saved section labels and actions remain visible");
@@ -602,6 +614,24 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     };
     checkSavedStack();
     check(text(SC_COUNT) == L"03", L"Three initial manual sections");
+    press(SC_CARD_FIRST + 6);
+    press(SC_CARD_FIRST + 8 + 6);
+    check(mockGeneration.records[0].visible && mockGeneration.records[1].visible,
+          L"Showing a second region does not hide the first");
+    press(SC_CARD_FIRST + 6);
+    check(!mockGeneration.records[0].visible && mockGeneration.records[1].visible,
+          L"Each eye hides only its own region");
+    press(SC_CARD_FIRST + 7);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Direction edits mark the section dirty");
+    press(SC_CARD_FIRST + 6);
+    press(SC_CARD_FIRST + 6);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Hiding and showing preserve pending edits");
+    mockGeneration.failNext = true;
+    press(SC_CARD_FIRST + 4);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Failed regeneration preserves the dirty state");
+    press(SC_CARD_FIRST + 4);
+    check(text(SC_CARD_FIRST + 1) == L"Generated", L"Successful regeneration clears the dirty state");
+
     check(static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->Selected() &&
               static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->GetIcon() == UiButton::Icon::Scissors &&
               static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_CLASH))->GetIcon() == UiButton::Icon::AlertTriangle,

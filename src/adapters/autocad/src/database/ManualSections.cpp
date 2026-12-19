@@ -5,6 +5,7 @@
 #include "acgi.h"
 #include "acgitransient.h"
 #include "adscodes.h"
+#include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionPreviewGeometry.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
 #include "autocad/ui/style/Theme.h"
@@ -110,6 +111,7 @@ class Preview final : public AcGiDrawable {
     AcDbObjectId layer;
     AcGiTextStyle labelStyle;
     int hovered = -1, dragged = -1;
+    bool editable = true;
     std::map<int, ViewState> views;
     static constexpr unsigned imageSize = 256;
     std::vector<AcGiPixelBGRA32> fillPixels;
@@ -311,7 +313,7 @@ protected:
         view.viewDirection = {direction.x, direction.y, direction.z};
         view.perspective = viewport.isPerspective() != 0;
         const auto centers = region.Handles();
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; editable && i < 3; ++i) {
             PixelFrame frame(viewport, centers[i]);
             const auto pair = Appearance::PairedHandle(frame.Direction(region.HandleDirection(static_cast<Handle>(i))));
             ink(traits, i == dragged ? UiStyle::Green : (i == hovered ? UiStyle::Blue : UiStyle::Bright));
@@ -325,8 +327,8 @@ protected:
     }
 
 public:
-    Preview(Region value, AcDbObjectId layerId, CString sectionName, double units)
-        : region(value), name(std::move(sectionName)), unitsPerMm(units), layer(layerId) {
+    Preview(Region value, AcDbObjectId layerId, CString sectionName, double units, bool editing = true)
+        : region(value), name(std::move(sectionName)), unitsPerMm(units), layer(layerId), editable(editing) {
         using namespace Autodesk::AutoCAD::PAL::FontUtils;
         labelStyle.setFont(Fonts::Face(FW_MEDIUM), false, false, kDefaultCharset, FontPitch::kVariable,
                            FontFamily::kSwiss);
@@ -342,12 +344,13 @@ public:
         return AcDbObjectId::kNull;
     }
 
-    void Update(Region value, int hover, int drag, CString sectionName, double units) {
+    void Update(Region value, int hover, int drag, CString sectionName, double units, bool editing = true) {
         {
             std::lock_guard lock(mutex);
             const bool resized = region.right - region.left != value.right - value.left ||
                                  region.depth != value.depth || unitsPerMm != units;
             region = value;
+            editable = editing;
             unitsPerMm = units;
             name = std::move(sectionName);
             hovered = hover;
@@ -379,6 +382,7 @@ struct Workflow {
     std::optional<Region> region;
     CString message, name;
     double unitsPerMm = 1;
+    std::wstring savedPath;
 };
 
 struct Drag {
@@ -392,13 +396,25 @@ struct Drag {
 std::optional<Workflow> workflow;
 std::optional<Drag> drag;
 std::unique_ptr<Preview> preview;
+
+struct SavedOverlay {
+    Workflow state;
+    std::unique_ptr<Preview> drawable;
+};
+
+std::map<std::wstring, SavedOverlay> savedOverlays;
+SavedChangedHandler savedChanged = nullptr;
+bool editingEnabled = true;
+void deactivate_saved();
+void hide_saved(const std::wstring &path);
+
 std::uint64_t nextToken = 0, executingToken = 0;
 bool registered = false;
 HCURSOR previousCursor = nullptr;
 bool cursorOverridden = false;
 
 void notify() {
-    if (workflow && ::IsWindow(workflow->owner))
+    if (workflow && workflow->savedPath.empty() && ::IsWindow(workflow->owner))
         ::PostMessage(workflow->owner, ManualSectionSelection::Changed, 0, 0);
 }
 
@@ -432,6 +448,10 @@ void erase_preview() {
 void clear(HWND owner) {
     if (!workflow || (owner && workflow->owner != owner))
         return;
+    if (!workflow->savedPath.empty()) {
+        deactivate_saved();
+        return;
+    }
     if (workflow->busy && executingToken == workflow->token && acDocManager->mdiActiveDocument() == workflow->document)
         acDocManager->sendStringToExecute(workflow->document, L"\x03\x03", true, false, false);
     end_capture();
@@ -452,7 +472,7 @@ bool current() {
 }
 
 Status status(HWND owner) {
-    if (!workflow || workflow->owner != owner)
+    if (!workflow || workflow->owner != owner || !workflow->savedPath.empty())
         return {};
     return {workflow->busy, workflow->region.has_value(), workflow->message};
 }
@@ -469,12 +489,14 @@ void show_preview() {
             throw std::runtime_error("Could not display the manual section region.");
         preview = std::move(candidate);
     }
+    if (!workflow->savedPath.empty())
+        savedOverlays.at(workflow->savedPath).state = *workflow;
     preview->Update(*workflow->region, workflow->hover, drag ? static_cast<int>(drag->handle) : -1, workflow->name,
                     workflow->unitsPerMm);
 }
 
 void change_direction(HWND owner, int direction) {
-    if (!workflow || workflow->owner != owner)
+    if (!workflow || workflow->owner != owner || !workflow->savedPath.empty())
         return;
     if (!current()) {
         clear(owner);
@@ -492,7 +514,7 @@ void change_direction(HWND owner, int direction) {
 }
 
 void change_name(HWND owner, const CString &value) {
-    if (!workflow || workflow->owner != owner)
+    if (!workflow || workflow->owner != owner || !workflow->savedPath.empty())
         return;
     CString name = value;
     name.Trim();
@@ -508,6 +530,8 @@ void change_name(HWND owner, const CString &value) {
 }
 
 bool request(HWND owner, int direction) {
+    if (workflow && !workflow->savedPath.empty())
+        deactivate_saved();
     if (workflow && workflow->busy)
         return false;
     auto *document = acDocManager->mdiActiveDocument();
@@ -685,13 +709,129 @@ void finish_drag(bool cancelled) {
     workflow->message = cancelled ? L"Resize cancelled; previous section size restored."
                                   : L"Section region selected. Drag a handle to resize.";
     notify();
+    if (!cancelled && !workflow->savedPath.empty() && savedChanged) {
+        const auto path = workflow->savedPath;
+        const auto owner = workflow->owner;
+        const Selection snapshot{*workflow->region, workflow->unitsPerMm, workflow->document, workflow->space};
+        savedChanged(owner, path, snapshot);
+    }
+}
+
+void deactivate_saved() {
+    if (!workflow || workflow->savedPath.empty())
+        return;
+    if (drag)
+        workflow->region = drag->original;
+    end_capture();
+    auto &saved = savedOverlays.at(workflow->savedPath);
+    saved.state = *workflow;
+    saved.state.hover = -1;
+    if (preview)
+        preview->Update(*workflow->region, -1, -1, workflow->name, workflow->unitsPerMm, false);
+    saved.drawable = std::move(preview);
+    workflow.reset();
+}
+
+void hide_saved(const std::wstring &path) {
+    if (workflow && workflow->savedPath == path)
+        deactivate_saved();
+    const auto found = savedOverlays.find(path);
+    if (found == savedOverlays.end())
+        return;
+    if (found->second.drawable) {
+        AcArray<int> views;
+        if (auto *manager = acgiGetTransientManager())
+            manager->eraseTransient(found->second.drawable.get(), views);
+    }
+    savedOverlays.erase(found);
+    acedUpdateDisplay();
+}
+
+void activate_saved(const std::wstring &path) {
+    if (workflow && workflow->savedPath.empty())
+        return; // Finish/cancel a new cut first.
+    if (workflow && workflow->savedPath == path)
+        return;
+    deactivate_saved();
+    auto &saved = savedOverlays.at(path);
+    workflow = saved.state;
+    preview = std::move(saved.drawable);
+    show_preview();
+}
+
+std::wstring pick_saved(CPoint cursor, int viewport) {
+    auto *doc = acDocManager->mdiActiveDocument();
+    if (!doc)
+        return {};
+    std::wstring best;
+    double bestScore = 1e100;
+    for (const auto &[path, saved] : savedOverlays) {
+        if (saved.state.document != doc || saved.state.space != doc->database()->currentSpaceId())
+            continue;
+        auto *drawable = (workflow && workflow->savedPath == path) ? preview.get() : saved.drawable.get();
+        if (!drawable || !drawable->View(viewport))
+            continue;
+        const auto corners = saved.state.region->Corners();
+        std::array<CPoint, 4> points;
+        bool projected = true;
+        for (int i = 0; i < 4; ++i) {
+            const auto p = pixel(corners[i], viewport);
+            if (!p) {
+                projected = false;
+                break;
+            }
+            points[i] = *p;
+        }
+        if (!projected)
+            continue;
+        bool positive = false, negative = false;
+        double distance = 1e100, twiceArea = 0;
+        for (int i = 0; i < 4; ++i) {
+            const auto a = points[i], b = points[(i + 1) % 4];
+            const double dx = b.x - a.x, dy = b.y - a.y;
+            const double cross = dx * (cursor.y - a.y) - dy * (cursor.x - a.x);
+            positive |= cross > 0;
+            negative |= cross < 0;
+            twiceArea += double(a.x) * b.y - double(b.x) * a.y;
+            const double length = dx * dx + dy * dy;
+            const double t =
+                length > 0 ? std::clamp(((cursor.x - a.x) * dx + (cursor.y - a.y) * dy) / length, 0.0, 1.0) : 0;
+            distance = (std::min)(distance, std::hypot(cursor.x - a.x - t * dx, cursor.y - a.y - t * dy));
+        }
+        if (std::abs(twiceArea) < 8 || ((positive && negative) && distance > 6))
+            continue;
+        // Prefer a nearby boundary; nested rectangles otherwise favor the smaller region.
+        const double score = distance <= 6 ? distance : 1000 + std::abs(twiceArea) * 1e-6;
+        if (score < bestScore) {
+            bestScore = score;
+            best = path;
+        }
+    }
+    return best;
+}
+
+void prune_saved_context() {
+    auto *doc = acDocManager->mdiActiveDocument();
+    std::vector<std::wstring> paths;
+    std::vector<HWND> owners;
+    for (const auto &[path, saved] : savedOverlays)
+        if (!doc || saved.state.document != doc || saved.state.space != doc->database()->currentSpaceId()) {
+            paths.push_back(path);
+            owners.push_back(saved.state.owner);
+        }
+    for (const auto &path : paths)
+        hide_saved(path);
+    for (auto owner : owners)
+        if (::IsWindow(owner))
+            ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
 }
 
 bool filter_message(MSG *message) {
     try {
-        if (!workflow || !workflow->region || workflow->busy)
+        prune_saved_context();
+        if (!editingEnabled || (workflow && workflow->busy) || (!workflow && savedOverlays.empty()))
             return false;
-        if (!current()) {
+        if (workflow && !current()) {
             clear(nullptr);
             return false;
         }
@@ -745,7 +885,17 @@ bool filter_message(MSG *message) {
         ::ScreenToClient(window, &location);
         const CPoint cursor(location);
         const int viewport = acedGetWinNum(cursor.x, cursor.y);
-        const int handle = hit(cursor, viewport);
+        int handle = hit(cursor, viewport);
+        if (message->message == WM_LBUTTONDOWN && handle < 0 && (!workflow || !workflow->savedPath.empty())) {
+            const auto selected = pick_saved(cursor, viewport);
+            if (!selected.empty()) {
+                activate_saved(selected);
+                return true;
+            }
+            if (workflow && !workflow->savedPath.empty())
+                deactivate_saved();
+            return false;
+        }
         if (handle >= 0) {
             TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0};
             ::TrackMouseEvent(&tracking);
@@ -785,11 +935,18 @@ bool filter_message(MSG *message) {
 
 class Documents final : public AcApDocManagerReactor {
     void documentToBeDestroyed(AcApDocument *document) override {
+        std::vector<std::wstring> paths;
+        for (const auto &[path, saved] : savedOverlays)
+            if (saved.state.document == document)
+                paths.push_back(path);
+        for (const auto &path : paths)
+            hide_saved(path);
         if (workflow && workflow->document == document)
             clear(nullptr);
     }
 
     void documentBecameCurrent(AcApDocument *document) override {
+        HideOwned(nullptr);
         if (workflow && workflow->document != document)
             clear(nullptr);
     }
@@ -808,13 +965,75 @@ void Shutdown() {
         acedRemoveFilterWinMsg(filter_message);
     registered = false;
     acDocManager->removeReactor(&documents);
+    HideOwned(nullptr);
+    savedChanged = nullptr;
     clear(nullptr);
 }
 
 std::optional<Selection> Current(HWND owner) {
-    if (!current() || workflow->owner != owner || workflow->busy || !workflow->region)
+    if (!current() || workflow->owner != owner || !workflow->savedPath.empty() || workflow->busy || !workflow->region)
         return {};
     return Selection{*workflow->region, workflow->unitsPerMm, workflow->document, workflow->space};
+}
+
+void SetSavedChangedHandler(SavedChangedHandler handler) {
+    savedChanged = handler;
+}
+
+void EnableEditing(bool enabled) {
+    editingEnabled = enabled;
+}
+
+bool SavedVisible(const std::wstring &path) {
+    return savedOverlays.contains(path);
+}
+
+void HideSaved(const std::wstring &path) {
+    hide_saved(path);
+}
+
+void HideOwned(HWND owner) {
+    std::vector<std::wstring> paths;
+    for (const auto &[path, saved] : savedOverlays)
+        if (!owner || saved.state.owner == owner)
+            paths.push_back(path);
+    for (const auto &path : paths)
+        hide_saved(path);
+}
+
+void ShowSaved(HWND owner, const std::wstring &path, const CString &name, const Selection &selection, bool activate) {
+    if (!selection.document || selection.document != acDocManager->mdiActiveDocument() ||
+        selection.space != selection.document->database()->currentSpaceId())
+        throw std::runtime_error("Activate the section's source drawing and layout to show its region.");
+    const auto layerId = ensure_layer(*selection.document->database());
+    const bool wasActive = workflow && workflow->savedPath == path;
+    if (wasActive)
+        deactivate_saved();
+    auto &saved = savedOverlays[path];
+    saved.state.owner = owner;
+    saved.state.document = selection.document;
+    saved.state.space = selection.space;
+    saved.state.region = selection.region;
+    saved.state.unitsPerMm = selection.units_per_mm;
+    saved.state.layer = layerId;
+    saved.state.name = name;
+    saved.state.savedPath = path;
+    saved.state.direction = selection.region.direction;
+    if (!saved.drawable) {
+        auto drawable =
+            std::make_unique<Preview>(selection.region, saved.state.layer, name, selection.units_per_mm, false);
+        AcArray<int> views;
+        auto *manager = acgiGetTransientManager();
+        if (!manager || !manager->addTransient(drawable.get(), kAcGiDirectShortTerm, transientOrder, views)) {
+            savedOverlays.erase(path);
+            throw std::runtime_error("Could not show saved section region.");
+        }
+        saved.drawable = std::move(drawable);
+    } else
+        saved.drawable->Update(selection.region, -1, -1, name, selection.units_per_mm, false);
+    if (wasActive || activate)
+        activate_saved(path);
+    acedUpdateDisplay();
 }
 
 void ExecutePendingPick() {

@@ -127,6 +127,8 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
     for (UINT id :
          {SC_SUBTITLE, SC_CUT_HELP, SC_DIRECTION_HELP, SC_VIEW_HELP, SC_NETWORKS, SC_COUNT, SC_VIEWS_COUNT, SC_EMPTY})
         UiStyle::TextColor(*GetDlgItem(id), UiStyle::Colors(m_hWnd).muted);
+    m_tooltips.Create(this, TTS_ALWAYSTIP);
+    m_tooltips.Activate(TRUE);
     m_dynamicStart = m_controls.size();
     m_layoutReady = true;
     RefreshSaved();
@@ -136,6 +138,12 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
 }
 
 void AnalysisSectionsPage::BuildCards() {
+    for (const auto &card : m_cards) {
+        if (auto *eye = GetDlgItem(card.eye))
+            m_tooltips.DelTool(eye);
+        if (auto *reverse = GetDlgItem(card.reverse))
+            m_tooltips.DelTool(reverse);
+    }
     while (m_controls.size() > m_dynamicStart) {
         m_controls.back()->DestroyWindow();
         m_controls.pop_back();
@@ -144,19 +152,27 @@ void AnalysisSectionsPage::BuildCards() {
     const auto count = m_tab == 0 && !m_creating ? m_manual.size() : (m_tab == 1 ? m_views.size() : 0);
     for (std::size_t i = 0; i < count; ++i) {
         const UINT base = SC_CARD_FIRST + static_cast<UINT>(i) * 8;
-        Card card{base, base + 1, base + 2, base + 3, base + 4, base + 5};
+        Card card{base, base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7};
         const bool manual = m_tab == 0;
         const bool confirming = manual && m_deleteSection == m_manual[i].id;
         const auto first = m_controls.size();
         Label(manual ? m_manual[i].name : ViewTitle(m_views[i].id), card.title).SetFont(&m_cardTitle);
-        const CString state =
-            manual ? CString(L"Generated") : CString(m_activeView == m_views[i].id ? L"Active" : L"Inactive");
+        const CString state = manual ? CString(m_manual[i].needs_regeneration ? L"Needs regeneration" : L"Generated")
+                                     : CString(m_activeView == m_views[i].id ? L"Active" : L"Inactive");
         auto badge = std::make_unique<UiStatusBadge>();
         if (!badge->Create(state, WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, CRect(0, 0, 1, 1), this, card.status))
             AfxThrowResourceException();
         badge->SetFont(&m_font);
+        if (manual && m_manual[i].needs_regeneration)
+            badge->SetOutlined(UiStyle::Colors(m_hWnd).amber);
         m_controls.push_back(std::move(badge));
         if (manual) {
+            auto &eye = static_cast<UiButton &>(Control<CButton>(L"", BS_PUSHBUTTON, card.eye));
+            eye.SetIcon(m_manual[i].visible ? UiButton::Icon::Eye : UiButton::Icon::EyeOff);
+            eye.SetSelected(m_manual[i].visible);
+            m_tooltips.AddTool(&eye, m_manual[i].visible ? L"Hide section region" : L"Show section region");
+            auto &reverse = Control<CButton>(L"↔", BS_PUSHBUTTON, card.reverse);
+            m_tooltips.AddTool(&reverse, L"Reverse section direction (regenerate to apply)");
             Label(confirming ? CString(L"Delete this section DWG?") : m_manual[i].path, card.path)
                 .ModifyStyle(0, SS_ENDELLIPSIS);
             UiStyle::TextColor(*GetDlgItem(card.path),
@@ -236,7 +252,7 @@ void AnalysisSectionsPage::RefreshControls(bool resetScroll) {
                     SC_WORKFLOW_CLASH})
         GetDlgItem(id)->EnableWindow(!m_generating);
     for (const auto &card : m_cards)
-        for (UINT id : {card.open, card.regenerate, card.remove})
+        for (UINT id : {card.open, card.regenerate, card.remove, card.eye, card.reverse})
             if (auto *control = GetDlgItem(id))
                 control->EnableWindow(!m_generating);
     SetDlgItemText(SC_CUT_STATUS, m_selectionBusy
@@ -310,7 +326,7 @@ void AnalysisSectionsPage::RefreshSaved() {
     m_manual.clear();
     int id = 1;
     for (const auto &record : ManualSectionGeneration::List())
-        m_manual.push_back({id++, record.name, record.path});
+        m_manual.push_back({id++, record.name, record.path, record.visible, record.needs_regeneration});
 }
 
 LRESULT AnalysisSectionsPage::OnSectionGenerationChanged(WPARAM, LPARAM) {
@@ -343,6 +359,12 @@ void AnalysisSectionsPage::GenerateSection() {
     if (!ManualSectionGeneration::Generate(m_hWnd, name))
         OnSectionGenerationChanged(0, 0);
     RefreshControls();
+}
+
+BOOL AnalysisSectionsPage::PreTranslateMessage(MSG *message) {
+    if (m_tooltips.GetSafeHwnd())
+        m_tooltips.RelayEvent(message);
+    return ScrollPage::PreTranslateMessage(message);
 }
 
 BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
@@ -428,12 +450,16 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
     }
     for (std::size_t i = 0; i < m_cards.size(); ++i) {
         const auto card = m_cards[i];
-        if (id != card.open && id != card.regenerate && id != card.remove)
+        if (id != card.open && id != card.regenerate && id != card.remove && id != card.eye && id != card.reverse)
             continue;
         if (m_tab == 0) {
             const auto section = m_manual[i];
             std::optional<ManualSectionGeneration::Action> operation;
-            if (m_deleteSection == section.id) {
+            if (id == card.eye)
+                operation = ManualSectionGeneration::Action::ToggleRegion;
+            else if (id == card.reverse)
+                operation = ManualSectionGeneration::Action::ReverseRegion;
+            else if (m_deleteSection == section.id) {
                 m_deleteSection.reset();
                 if (id == card.regenerate)
                     operation = ManualSectionGeneration::Action::Remove;
@@ -610,8 +636,10 @@ void AnalysisSectionsPage::LayoutContent() {
         badgeDc.SelectObject(oldFont);
         place(card.title, left, y + 14, cardFull - badgeWidth - 12, 28);
         place(card.status, left + cardFull - badgeWidth, y + 12, badgeWidth, 32);
-        place(card.path, left, y + 52, cardFull, 38);
+        place(card.path, left, y + 52, m_tab == 0 ? cardFull - 88 : cardFull, 38);
         if (m_tab == 0) {
+            place(card.eye, left + cardFull - 80, y + 54, 36, 30);
+            place(card.reverse, left + cardFull - 36, y + 54, 36, 30);
             place(card.open, left + cardFull - 258, y + 102, 84, 34);
             place(card.regenerate, left + cardFull - 166, y + 102, 122, 34);
             place(card.remove, left + cardFull - 36, y + 102, 36, 34);

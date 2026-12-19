@@ -4,6 +4,15 @@
 #include <type_traits>
 
 namespace dsd::application {
+bool SectionRegionState::needs_regeneration() const {
+    const auto near = [](double a, double b) { return std::abs(a - b) <= 1e-6; };
+    const auto same = [&](geometry::Point3D a, geometry::Point3D b) {
+        return near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
+    };
+    return !same(generated_.first, current_.first) || !same(generated_.second, current_.second) ||
+           !near(generated_.depth, current_.depth) || generated_.reverse != current_.reverse;
+}
+
 std::wstring normalize_section_name(std::wstring name) {
     while (!name.empty() && std::iswspace(name.front()))
         name.erase(name.begin());
