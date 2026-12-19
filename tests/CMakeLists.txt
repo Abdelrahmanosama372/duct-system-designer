@@ -40,6 +40,7 @@ set_target_properties(geometry_tests PROPERTIES CXX_EXTENSIONS OFF)
 gtest_discover_tests(geometry_tests NO_PRETTY_VALUES)
 
 add_executable(application_tests
+    application/licensing/test_machine_identity.cpp
     application/test_section_generation.cpp
     application/test_application.cpp
     application/test_multi_level_network.cpp
@@ -92,3 +93,26 @@ dsd_add_report_export_sources(report_tests)
 target_link_libraries(report_tests PRIVATE GTest::gtest_main)
 target_compile_definitions(report_tests PRIVATE DSD_REPORT_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 gtest_discover_tests(report_tests NO_PRETTY_VALUES)
+
+# Pure CNG tests use synthetic identities and require neither AutoCAD nor hardware reads.
+if(WIN32)
+    add_executable(machine_fingerprint_tests
+        windows/test_machine_fingerprint.cpp
+        "${PROJECT_SOURCE_DIR}/src/application/src/licensing/machine_identity.cpp")
+    dsd_add_windows_identity_sources(machine_fingerprint_tests)
+    target_link_libraries(machine_fingerprint_tests PRIVATE GTest::gtest_main)
+    set_target_properties(machine_fingerprint_tests PROPERTIES CXX_EXTENSIONS OFF)
+    gtest_discover_tests(machine_fingerprint_tests NO_PRETTY_VALUES)
+
+    option(DSD_TEST_MACHINE_IDENTITY_INTEGRATION "Run hardware-dependent Windows identity tests" OFF)
+    if(DSD_TEST_MACHINE_IDENTITY_INTEGRATION)
+        add_executable(machine_identity_integration_tests
+            windows/test_machine_identity_collection.cpp
+            "${PROJECT_SOURCE_DIR}/src/application/src/licensing/machine_identity.cpp")
+        dsd_add_windows_identity_sources(machine_identity_integration_tests)
+        target_link_libraries(machine_identity_integration_tests PRIVATE GTest::gtest_main)
+        set_target_properties(machine_identity_integration_tests PROPERTIES CXX_EXTENSIONS OFF)
+        add_test(NAME MachineIdentityIntegration COMMAND machine_identity_integration_tests)
+        set_tests_properties(MachineIdentityIntegration PROPERTIES LABELS "windows;integration" TIMEOUT 180)
+    endif()
+endif()

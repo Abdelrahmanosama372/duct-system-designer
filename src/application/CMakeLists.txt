@@ -1,6 +1,7 @@
 # Application sources compile into the host module; there is no application library.
 function(dsd_add_application_sources target)
     target_sources(${target} PRIVATE
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/licensing/machine_identity.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/section_generation.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/network_selection.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/riser_flow_summary.cpp"
