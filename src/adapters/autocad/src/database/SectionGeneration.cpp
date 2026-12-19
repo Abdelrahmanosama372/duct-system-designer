@@ -13,6 +13,7 @@
 #include "dbdict.h"
 #include "dbents.h"
 #include "dbhatch.h"
+#include "dbpl.h"
 #include "dbxrecrd.h"
 #include "dbxutil.h"
 #include <array>
@@ -317,22 +318,35 @@ void add_level(AcDbDatabase &db, const BuildingLevel &level, double width, AcDbO
     append(db, std::make_unique<AcDbLine>(AcGePoint3d{x - r, y, 0}, AcGePoint3d{x + r, y, 0}), layerId);
     append(db, std::make_unique<AcDbLine>(AcGePoint3d{x, y - r, 0}, AcGePoint3d{x, y + r, 0}), layerId);
     for (double sign : {1.0, -1.0}) {
+        // Let AutoCAD extract an explicitly closed sector boundary. A raw hatch
+        // vertex array does not carry AcDbPolyline's closed flag.
+        auto boundary = std::make_unique<AcDbPolyline>(3);
+        check(boundary->addVertexAt(0, {x, y}), "Could not start level marker sector.");
+        check(boundary->addVertexAt(1, {x + sign * r, y}, std::tan(std::numbers::pi / 8)),
+              "Could not draw level marker quarter arc.");
+        check(boundary->addVertexAt(2, {x, y + sign * r}), "Could not finish level marker sector.");
+        boundary->setClosed(true);
+        const auto boundaryId = append(db, std::move(boundary), layerId);
+
         auto hatch = std::make_unique<AcDbHatch>();
         hatch->setDatabaseDefaults(&db);
         check(hatch->setPattern(AcDbHatch::kPreDefined, L"SOLID"), "Could not configure level marker fill.");
         check(hatch->setAssociative(false), "Could not configure level marker.");
-        AcGePoint2dArray vertices;
-        AcGeDoubleArray bulges;
-        vertices.append({x, y});
-        vertices.append({x + sign * r, y});
-        vertices.append({x, y + sign * r});
-        bulges.append(0);
-        bulges.append(std::tan(std::numbers::pi / 8));
-        bulges.append(0);
-        check(hatch->appendLoop(AcDbHatch::kExternal, vertices, bulges), "Could not draw filled level quadrant.");
         const auto id = append(db, std::move(hatch), layerId);
         auto stored = open<AcDbHatch>(id, AcDb::kForWrite);
+        AcDbObjectIdArray boundaries;
+        boundaries.append(boundaryId);
+        check(stored->appendLoop(AcDbHatch::kExternal, boundaries), "Could not draw filled level quadrant.");
         check(stored->evaluateHatch(), "Could not evaluate level marker fill.");
+        double area = 0;
+        check(stored->getArea(area), "Could not verify level marker fill.");
+        const double expectedArea = std::numbers::pi * r * r / 4;
+        if (std::abs(area - expectedArea) > expectedArea * 1e-6)
+            throw std::runtime_error("Level marker fill did not form a complete quarter circle.");
+        // The non-associative hatch retains the extracted loop. Remove its
+        // construction polyline so only the circle, cross and fill remain.
+        check(open<AcDbPolyline>(boundaryId, AcDb::kForWrite)->erase(),
+              "Could not remove level marker construction boundary.");
     }
     CString caption;
     caption.Format(L"%s  %+.3f m", level.name.c_str(), y / 1000);
