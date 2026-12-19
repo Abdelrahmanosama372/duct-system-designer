@@ -32,6 +32,7 @@ add_executable(geometry_tests
     unit/geometry/test_plan_paths.cpp
     unit/geometry/test_rectangular_geometry_builder.cpp
     unit/geometry/test_placement.cpp
+    unit/geometry/test_section_volume.cpp
     integration/test_rectangular_geometry_pipeline.cpp
 )
 target_link_libraries(geometry_tests PRIVATE dsd::core GTest::gtest_main)
@@ -39,6 +40,7 @@ set_target_properties(geometry_tests PROPERTIES CXX_EXTENSIONS OFF)
 gtest_discover_tests(geometry_tests NO_PRETTY_VALUES)
 
 add_executable(application_tests
+    application/test_section_generation.cpp
     application/test_application.cpp
     application/test_multi_level_network.cpp
     application/test_multi_level_topology.cpp

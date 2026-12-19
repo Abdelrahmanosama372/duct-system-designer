@@ -78,7 +78,8 @@ void UiButton::PaintIcon(CDC &dc, const CRect &rect, COLORREF ink) {
     const int x = rect.CenterPoint().x, y = rect.CenterPoint().y;
     auto px = [this](int value) { return UiStyle::Px(m_hWnd, value); };
     if (m_icon == Icon::Close) {
-        // A native vector icon remains sharp at every palette DPI and needs no font glyph.
+        // A native vector icon remains sharp at every palette DPI and needs no font
+        // glyph.
         CPen pen(PS_SOLID, max(1, px(2)), ink);
         auto *previous = dc.SelectObject(&pen);
         const int extent = px(4);
@@ -98,6 +99,66 @@ void UiButton::PaintIcon(CDC &dc, const CRect &rect, COLORREF ink) {
             dc.Ellipse(x - px(1), y + px(offset) - px(1), x + px(2), y + px(offset) + px(2));
         dc.SelectObject(oldBrush);
         dc.SelectObject(oldPen);
+        return;
+    }
+    if (m_icon == Icon::FolderOpen || m_icon == Icon::Refresh) {
+        Gdiplus::Graphics graphics(dc.GetSafeHdc());
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        const int size = px(18);
+        graphics.TranslateTransform(static_cast<float>(x - size / 2), static_cast<float>(y - size / 2));
+        graphics.ScaleTransform(size / 24.f, size / 24.f);
+        Gdiplus::Pen pen(UiStyle::Color(ink), 1.7f);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        if (m_icon == Icon::FolderOpen) {
+            Gdiplus::GraphicsPath folder;
+            Gdiplus::PointF outline[] = {{3, 19}, {3, 5}, {9, 5}, {11, 8}, {20, 8}, {20, 11}};
+            folder.AddLines(outline, 6);
+            graphics.DrawPath(&pen, &folder);
+            Gdiplus::PointF opening[] = {{3, 19}, {6, 11}, {22, 11}, {19, 19}, {3, 19}};
+            graphics.DrawLines(&pen, opening, 5);
+        } else {
+            graphics.DrawArc(&pen, 4.f, 4.f, 16.f, 16.f, 40.f, 140.f);
+            graphics.DrawArc(&pen, 4.f, 4.f, 16.f, 16.f, 220.f, 140.f);
+            graphics.DrawLine(&pen, 20.f, 3.f, 20.f, 8.f);
+            graphics.DrawLine(&pen, 20.f, 8.f, 15.f, 8.f);
+            graphics.DrawLine(&pen, 4.f, 21.f, 4.f, 16.f);
+            graphics.DrawLine(&pen, 4.f, 16.f, 9.f, 16.f);
+        }
+        return;
+    }
+    if (m_icon == Icon::Scissors || m_icon == Icon::AlertTriangle) {
+        // Native outline icons on the same 24px grid as the network scope assets.
+        // The caller supplies the existing selected/hover/disabled state color.
+        Gdiplus::Graphics graphics(dc.GetSafeHdc());
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        const int size = px(24);
+        graphics.TranslateTransform(static_cast<float>(x - size / 2), static_cast<float>(y - size / 2));
+        graphics.ScaleTransform(size / 24.f, size / 24.f);
+        Gdiplus::Pen pen(UiStyle::Color(ink), 1.7f);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        if (m_icon == Icon::Scissors) {
+            graphics.DrawEllipse(&pen, 3.f, 3.f, 6.f, 6.f);
+            graphics.DrawEllipse(&pen, 3.f, 15.f, 6.f, 6.f);
+            graphics.DrawLine(&pen, 8.12f, 8.12f, 20.f, 20.f);
+            graphics.DrawLine(&pen, 8.12f, 15.88f, 20.f, 4.f);
+        } else {
+            Gdiplus::GraphicsPath outline;
+            outline.AddLine(10.27f, 4.f, 2.27f, 18.f);
+            outline.AddBezier(2.27f, 18.f, 1.5f, 19.34f, 2.46f, 21.f, 4.f, 21.f);
+            outline.AddLine(4.f, 21.f, 20.f, 21.f);
+            outline.AddBezier(20.f, 21.f, 21.54f, 21.f, 22.5f, 19.34f, 21.73f, 18.f);
+            outline.AddLine(21.73f, 18.f, 13.73f, 4.f);
+            outline.AddBezier(13.73f, 4.f, 12.96f, 2.66f, 11.04f, 2.66f, 10.27f, 4.f);
+            outline.CloseFigure();
+            graphics.DrawPath(&pen, &outline);
+            graphics.DrawLine(&pen, 12.f, 9.f, 12.f, 13.f);
+            Gdiplus::SolidBrush dot(UiStyle::Color(ink));
+            graphics.FillEllipse(&dot, 11.15f, 16.15f, 1.7f, 1.7f);
+        }
         return;
     }
     if (!m_iconImage)
@@ -142,9 +203,13 @@ void UiButton::PaintChoice(CDC &dc, const CRect &bounds, COLORREF surface) {
     UiStyle::Rounded(dc, bounds, fill, (m_selected || focus) ? colors.accent : colors.border, px(12));
     const int left = bounds.left + px(14), right = bounds.right - px(14);
     const COLORREF accent = enabled ? colors.accent : colors.disabled;
-    PaintIcon(dc, CRect(left, bounds.top + px(14), left + px(24), bounds.top + px(38)),
-              m_selected ? accent : (enabled ? colors.text : colors.disabled));
-    CRect title(left, bounds.top + px(46), right, bounds.top + px(70));
+    if (!m_compactChoice)
+        PaintIcon(dc, CRect(left, bounds.top + px(14), left + px(24), bounds.top + px(38)),
+                  m_selected ? accent : (enabled ? colors.text : colors.disabled));
+    const int titleRight =
+        m_compactChoice && !m_choiceStatus.IsEmpty() ? right - dc.GetTextExtent(m_choiceStatus).cx - px(28) : right;
+    CRect title(left, bounds.top + px(m_compactChoice ? 14 : 46), titleRight,
+                bounds.top + px(m_compactChoice ? 36 : 70));
     CString caption;
     GetWindowText(caption);
     dc.SetTextColor(enabled ? colors.bright : colors.disabled);
@@ -166,12 +231,12 @@ void UiButton::PaintChoice(CDC &dc, const CRect &bounds, COLORREF surface) {
         dc.SetTextColor(ink);
         dc.DrawText(m_choiceStatus, badge, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
-    CRect description(left, bounds.top + px(78), right,
-                      m_choiceStatus.IsEmpty() ? bounds.bottom - px(12) : bounds.top + px(136));
+    CRect description(left, bounds.top + px(m_compactChoice ? 42 : 78), right,
+                      m_compactChoice || m_choiceStatus.IsEmpty() ? bounds.bottom - px(12) : bounds.top + px(136));
     dc.SetTextColor(enabled ? colors.muted : colors.disabled);
     dc.DrawText(m_choiceDescription, description, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     dc.SelectObject(oldFont);
-    if (!m_choiceStatus.IsEmpty()) {
+    if (!m_compactChoice && !m_choiceStatus.IsEmpty()) {
         CRect summary(left, bounds.top + px(148), right, bounds.bottom - px(12));
         dc.SetTextColor(enabled ? colors.bright : colors.disabled);
         dc.DrawText(m_choiceSummary, summary, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);

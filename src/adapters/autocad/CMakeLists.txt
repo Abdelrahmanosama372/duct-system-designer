@@ -44,11 +44,16 @@ add_library(DuctSystemDesignerUi MODULE
     src/ui/Designer.cpp
     src/Module.cpp
     src/commands/UiCommands.cpp
+    src/database/ManualSections.cpp
     src/database/LevelAreas.cpp
     src/database/MultiLevelDrawingReader.cpp
     src/database/NetworkInteraction.cpp
     src/database/GeneratedGeometry.cpp
     src/database/Generated3DGeometry.cpp
+    src/database/SolidBuilder.cpp
+    src/database/SectionDiagnostic.cpp
+    src/database/SectionProjection.cpp
+    src/database/SectionGeneration.cpp
     src/database/AnnotationWriter.cpp
     src/database/NodNetworkRepository.cpp
     src/database/PersistentDrawingEntities.cpp
@@ -73,6 +78,7 @@ add_library(DuctSystemDesignerUi MODULE
     src/ui/panels/DrawingGenerationPanel.cpp
     src/ui/panels/Drawing3DGeometryPage.cpp
     src/ui/panels/AnalysisPanel.cpp
+    src/ui/panels/SectionsPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
     src/ui/panels/NetworkMultiLevelState.cpp
@@ -99,6 +105,7 @@ target_link_libraries(DuctSystemDesignerUi PRIVATE ObjectARX::ObjectARX)
 target_link_libraries(DuctSystemDesignerUi PRIVATE gdiplus uxtheme comctl32)
 target_link_options(DuctSystemDesignerUi PRIVATE
     "/DEF:${OBJECTARX_DEFINITION_FILE}" /INCREMENTAL:NO)
+include(cmake/SectionDiagnostic.cmake)
 # AutoCAD and these SDK libraries use the release MFC/CRT. Reject Debug explicitly.
 add_custom_command(TARGET DuctSystemDesignerUi PRE_BUILD
     COMMAND "${CMAKE_COMMAND}" -DUI_CONFIG=$<CONFIG>
@@ -132,6 +139,7 @@ if(DUCT_UI_BUILD_CHECKS)
     src/ui/panels/DrawingGenerationPanel.cpp
     src/ui/panels/Drawing3DGeometryPage.cpp
     src/ui/panels/AnalysisPanel.cpp
+    src/ui/panels/SectionsPanel.cpp
     src/ui/panels/NetworkPanel.cpp
     src/ui/panels/NetworkMultiLevelUi.cpp
     src/ui/panels/NetworkMultiLevelState.cpp

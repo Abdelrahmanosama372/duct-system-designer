@@ -2,6 +2,7 @@
 
 #include "application/multi_level_network.hpp"
 #include "application/network_sizing_configuration.hpp"
+#include "application/project_information.hpp"
 #include "geometry/block.hpp"
 #include <algorithm>
 #include <array>
@@ -119,6 +120,8 @@ struct DuctNetwork {
     NetworkProcessingOptions options;
     short color_index = 11;
     std::optional<MultiLevelDefinition> multi_level = std::nullopt;
+    // Saved floor reference; entered elevations remain relative to this floor.
+    std::optional<BuildingLevel> single_level = std::nullopt;
 };
 
 inline bool matches_air_terminal(const DuctNetwork &network, const std::wstring &name) {

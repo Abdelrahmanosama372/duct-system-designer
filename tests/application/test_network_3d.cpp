@@ -69,6 +69,50 @@ TEST(Network3D, RegistrationBuildsSharedModelWithoutMarking2DAsGenerated) {
     EXPECT_DOUBLE_EQ(record.model->placements.at(0).origin.z, 5000);
 }
 
+TEST(Network3D, FloorOffsetMovesDuctsFittingsAndTerminalBodiesWithoutChangingInputs) {
+    for (const auto reference : {"COD", "BOD"}) {
+        auto n = network3d(800);
+        for (auto &segment : n.segmented_lines_infos)
+            segment.metadata["elevation_reference"] = reference;
+        DsdApplication baseline;
+        baseline.register_network(n);
+        n.single_level = BuildingLevel{"LVL-002", L"First floor", 4000, "F1"};
+        DsdApplication app;
+        app.register_network(n);
+        const auto &model = *app.registered_network_record(n.id).model;
+        const auto &original = *baseline.registered_network_record(n.id).model;
+        ASSERT_EQ(model.placements.size(), original.placements.size());
+        for (const auto &[id, frame] : original.placements)
+            near(model.placements.at(id).origin, frame.origin + Vector3D{0, 0, 4000});
+        EXPECT_EQ(app.registered_network(n.id).segmented_lines_infos[0].metadata, n.segmented_lines_infos[0].metadata);
+        const auto output = app.prepare_3d_export({n.id});
+        for (const auto &solid : output.solids)
+            if (solid.white)
+                near(center(std::get<LoftedSolid>(solid.definition).inlet), {8000, 0, 5000});
+        persistence::NetworkRecord record;
+        record.registered = app.registered_network_record(n.id);
+        const persistence::NetworkRecoveryService recovery;
+        EXPECT_TRUE(recovery
+                        .plan(
+                            record, [](const auto &, bool) { return true; }, [](const auto &) { return true; },
+                            {*n.single_level})
+                        .consistent());
+        EXPECT_FALSE(recovery
+                         .plan(
+                             record, [](const auto &handle, bool) { return handle != "F1"; },
+                             [](const auto &) { return true; }, {*n.single_level})
+                         .consistent());
+        auto decoded =
+            persistence::NetworkRecordCodec::decode_network(persistence::NetworkRecordCodec::encode_network(record));
+        EXPECT_EQ(decoded.registered.network.single_level, n.single_level);
+        for (const auto &[id, frame] : model.placements)
+            near(decoded.registered.model->placements.at(id).origin, frame.origin);
+        // Rebuilding with new fitting settings must apply the floor offset once.
+        const auto rebuilt = app.prepare_network_generation(n.id, {160, 320, 1.5});
+        EXPECT_DOUBLE_EQ(rebuilt.model->placements.at(0).origin.z, original.placements.at(0).origin.z + 4000);
+    }
+}
+
 TEST(Network3D, EndElbowOutletAndVerticalDropConnectAtTerminalInsertionAndNeck) {
     DsdApplication app;
     app.register_network(network3d());

@@ -1,5 +1,8 @@
 #include "application/network_persistence.hpp"
 #include "autocad/ui/model/ApplicationSession.h"
+#include "autocad/ui/model/ManualSectionGeneration.h"
+#include "autocad/ui/model/ManualSectionPreviewGeometry.h"
+#include "autocad/ui/model/ManualSectionSelection.h"
 #include "autocad/ui/panels/AnalysisPanel.h"
 #include "autocad/ui/panels/DrawingGenerationPanel.h"
 #include "autocad/ui/panels/NetworkPanel.h"
@@ -290,6 +293,637 @@ static bool ScrollingHeader(CWnd &content, UINT headerId) {
     return after.top < before.top && before == restored;
 }
 
+namespace {
+struct MockSectionSelection {
+    HWND owner = nullptr;
+    bool selected = false, busy = false, completeImmediately = true;
+    int direction = 1, requests = 0;
+    CString name;
+    std::optional<ManualSectionSelection::Region> region;
+    static MockSectionSelection *active;
+
+    static bool Request(HWND owner, int direction) {
+        active->owner = owner;
+        active->direction = direction;
+        ++active->requests;
+        if (active->completeImmediately)
+            active->region =
+                ManualSectionSelection::Region::Create({0, 0, 0}, {4000, 0, 0}, {0, 0, 1}, 2000, 1, direction);
+        active->selected = active->completeImmediately;
+        active->busy = !active->completeImmediately;
+        ::PostMessage(owner, ManualSectionSelection::Changed, 0, 0);
+        return true;
+    }
+
+    static void Direction(HWND owner, int direction) {
+        if (active->owner != owner)
+            return;
+        active->direction = direction;
+        if (active->region)
+            active->region->direction = direction;
+    }
+
+    static void Name(HWND owner, const CString &name) {
+        if (active->owner == owner)
+            active->name = name;
+    }
+
+    static void Clear(HWND owner) {
+        if (active->owner == owner) {
+            active->selected = false;
+            active->busy = false;
+            active->region.reset();
+        }
+    }
+
+    static ManualSectionSelection::Status Read(HWND owner) {
+        return {active->owner == owner && active->busy, active->owner == owner && active->selected,
+                L"Section region selected (test editor)."};
+    }
+
+    ManualSectionSelection::Handlers previous = ManualSectionSelection::handlers;
+
+    MockSectionSelection() {
+        active = this;
+        ManualSectionSelection::SetHandlers({Request, Direction, Clear, Read, Name});
+    }
+
+    ~MockSectionSelection() {
+        ManualSectionSelection::SetHandlers(previous);
+        active = nullptr;
+    }
+};
+
+MockSectionSelection *MockSectionSelection::active = nullptr;
+
+struct MockSectionGeneration {
+    static MockSectionGeneration *active;
+    ManualSectionGeneration::Handlers previous = ManualSectionGeneration::handlers;
+    std::vector<ManualSectionGeneration::Record> records{{L"Section A-A", L"Sections/Section A-A.dwg"},
+                                                         {L"Section B-B", L"Sections/Section B-B.dwg"},
+                                                         {L"Plant Room Section", L"Sections/Plant Room Section.dwg"}};
+    ManualSectionGeneration::Status result;
+    bool failNext = false;
+
+    static bool Generate(HWND owner, const CString &name) {
+        if (active->failNext) {
+            active->failNext = false;
+            active->result = {false, true, false, L"Test save failure"};
+        } else {
+            active->records.push_back({name, L"Sections/" + name + L".dwg", true, false});
+            ManualSectionSelection::Clear(owner);
+            active->result = {false, true, true, name + L" generated."};
+        }
+        ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
+        return true;
+    }
+
+    static bool Action(HWND owner, const CString &path, ManualSectionGeneration::Action action) {
+        auto &records = active->records;
+        const auto found =
+            std::find_if(records.begin(), records.end(), [&](const auto &record) { return record.path == path; });
+        if (found == records.end())
+            return false;
+        auto name = found->name;
+        if (action == ManualSectionGeneration::Action::Regenerate && active->failNext) {
+            active->failNext = false;
+            active->result = {false, true, false, L"Test regeneration failure", action};
+        } else {
+            if (action == ManualSectionGeneration::Action::ToggleRegion)
+                found->visible = !found->visible;
+            if (action == ManualSectionGeneration::Action::ReverseRegion)
+                found->needs_regeneration = true;
+            if (action == ManualSectionGeneration::Action::Regenerate)
+                found->needs_regeneration = false;
+            if (action == ManualSectionGeneration::Action::Remove)
+                records.erase(found);
+            active->result = {false, true, true,
+                              name + (action == ManualSectionGeneration::Action::Open         ? L" opened."
+                                      : action == ManualSectionGeneration::Action::Remove     ? L" deleted."
+                                      : action == ManualSectionGeneration::Action::Regenerate ? L" regenerated."
+                                                                                              : L" region updated."),
+                              action};
+        }
+        ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
+        return true;
+    }
+
+    static ManualSectionGeneration::Status Read(HWND) {
+        auto value = active->result;
+        active->result.completed = false;
+        return value;
+    }
+
+    static std::vector<ManualSectionGeneration::Record> List() {
+        return active->records;
+    }
+
+    static CString Validate(const CString &name) {
+        for (const auto &record : active->records)
+            if (record.name.CompareNoCase(name) == 0)
+                return L"Section name already exists.";
+        return {};
+    }
+
+    MockSectionGeneration() {
+        active = this;
+        ManualSectionGeneration::SetHandlers({Generate, Action, Read, List, Validate});
+    }
+
+    ~MockSectionGeneration() {
+        ManualSectionGeneration::SetHandlers(previous);
+        active = nullptr;
+    }
+};
+
+MockSectionGeneration *MockSectionGeneration::active = nullptr;
+
+int CheckSectionRegionGeometry(FILE *log) {
+    using namespace ManualSectionSelection;
+    int errors = 0;
+    const auto check = [&](bool value) {
+        if (!value)
+            ++errors;
+    };
+    const auto samePoint = [](Point a, Point b) {
+        const auto d = a - b;
+        return d.Dot(d) < 1e-16;
+    };
+    auto region = Region::Create({10, 20, 30}, {110, 20, 30}, {0, 0, 1}, 2000, 1, 0);
+    check(samePoint(region.Corners()[3], {10, 2020, 30}));
+    check(samePoint(region.Handles()[0], {10, 1020, 30}) && samePoint(region.Handles()[1], {110, 1020, 30}) &&
+          samePoint(region.Handles()[2], {60, 2020, 30}));
+    const auto original = region.Corners();
+    region.Resize(Handle::Left, {-40, 1000, 30});
+    check(samePoint(region.Corners()[0], {-40, 20, 30}) && samePoint(region.Corners()[1], original[1]) &&
+          samePoint(region.Corners()[2], original[2]));
+    const auto left = region.Corners()[0];
+    region.Resize(Handle::Right, {160, -1000, 30});
+    check(samePoint(region.Corners()[0], left) && samePoint(region.Corners()[1], {160, 20, 30}));
+    const auto edge = region.Corners();
+    region.Resize(Handle::Depth, {500, 820, 900});
+    check(region.depth == 800 && samePoint(region.Corners()[0], edge[0]) && samePoint(region.Corners()[1], edge[1]));
+    region.direction = 1;
+    check(samePoint(region.Corners()[3], {-40, -780, 30}) && samePoint(region.Corners()[0], edge[0]));
+    region.Resize(Handle::Depth, {0, 500, 30});
+    check(region.depth == 1);
+    region.Resize(Handle::Left, {10000, 0, 30});
+    check(region.right - region.left == 1);
+    region.Resize(Handle::Right, {-10000, 0, 30});
+    check(region.right - region.left == 1);
+    auto rotated = Region::Create({1, 2, 3}, {1, 2, 103}, {0, 1, 0}, 2, .001, 0);
+    check(samePoint(rotated.Corners()[3], {3, 2, 3}));
+    bool rejected = false;
+    try {
+        Region::Create({0, 0, 0}, {0, 0, 0}, {0, 0, 1}, 2000, 1, 0);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    check(rejected);
+    using namespace Appearance;
+    const auto drawing = Region::Create({0, 0, 0}, {4000, 0, 0}, {0, 0, 1}, 2000, 1, 1);
+    const auto physical = drawing.Corners();
+    const auto contour = RoundedBoundary(drawing);
+    check(contour.size() == 36 && CornerRadius(drawing) == 100 && FillAlpha == 38);
+    for (const auto &p : contour)
+        check(p.x >= -1e-8 && p.x <= 4000 + 1e-8 && p.y <= 1e-8 && p.y >= -2000 - 1e-8);
+    check(samePoint(drawing.Corners()[0], physical[0]) && samePoint(drawing.Corners()[2], physical[2]));
+    check(!InsideRoundedRectangle(0, 0, 4000, 2000, 100) && InsideRoundedRectangle(2000, 1000, 4000, 2000, 100));
+    const auto metres = Region::Create({0, 0, 0}, {4, 0, 0}, {0, 0, 1}, 2, .001, 0);
+    check(std::abs(CornerRadius(metres, .001) - .1) < 1e-12);
+    const auto pair = PairedHandle({1, 0, 0});
+    for (int vertex = 0; vertex < 3; ++vertex)
+        check(samePoint(pair[0][vertex] + pair[1][vertex], {}));
+    check(std::abs(pair[0][0].x - (HandleTrianglePixels * 1.5 + HandleGapPixels)) < 1e-12);
+    const auto reversePair = PairedHandle({-1, 0, 0});
+    for (int vertex = 0; vertex < 3; ++vertex)
+        check(samePoint(pair[0][vertex], reversePair[1][vertex]));
+    const auto arrow = DirectionArrow({0, -1, 0});
+    check(samePoint(arrow.shaftStart, {0, 18.75, 0}) && samePoint(arrow.shaftEnd, {0, -21.25, 0}) &&
+          samePoint(arrow.head[0], {0, -36.25, 0}));
+    check(std::abs(arrow.head[1].x - arrow.head[2].x) == 15);
+    check(samePoint(arrow.shaftEnd, (arrow.head[1] + arrow.head[2]) * .5));
+    // The anchor is a real edge midpoint, including after direction reversal.
+    for (int direction : {0, 1})
+        for (int angle = 0; angle < 360; angle += 15) {
+            auto visual = drawing;
+            visual.direction = direction;
+            const double radians = angle * std::numbers::pi / 180;
+            const auto rotate = [&](Point p) {
+                return Point{p.x * std::cos(radians) - p.y * std::sin(radians),
+                             p.x * std::sin(radians) + p.y * std::cos(radians), 0};
+            };
+            const auto outline = visual.Corners();
+            std::array<Point, 4> midpoints;
+            for (int i = 0; i < 4; ++i)
+                midpoints[i] = rotate((outline[i] + outline[(i + 1) % 4]) * .5);
+            const auto anchor = midpoints[TopBoundaryEdge(midpoints)];
+            for (const auto &midpoint : midpoints)
+                check(anchor.y >= midpoint.y);
+        }
+    std::vector<Point> screen;
+    for (const auto &p : contour)
+        screen.push_back(p * .15);
+    const auto dashes = DashedBoundary(contour, screen);
+    std::array<bool, 4> straightDashed{}, cornerDashed{};
+    double drawnLength = 0, perimeterLength = 0;
+    for (std::size_t i = 0; i < contour.size(); ++i) {
+        const auto d = contour[(i + 1) % contour.size()] - contour[i];
+        perimeterLength += std::sqrt(d.Dot(d));
+    }
+    for (const auto &[a, b] : dashes) {
+        const auto delta = b - a;
+        const double length = std::sqrt(delta.Dot(delta));
+        drawnLength += length;
+        check(length * .15 <= 8.2);
+        for (int edge = 0; edge < 4; ++edge) {
+            const auto start = contour[edge * 9 + 8], end = contour[(edge * 9 + 9) % contour.size()];
+            const auto axis = (end - start).Unit();
+            const auto normal = Point{0, 0, 1}.Cross(axis);
+            if (std::abs((a - start).Dot(normal)) < 1e-7 && std::abs((b - start).Dot(normal)) < 1e-7)
+                straightDashed[edge] = true;
+            for (int piece = 0; piece < 8; ++piece) {
+                const auto c = contour[edge * 9 + piece], d = contour[edge * 9 + piece + 1];
+                const auto arcNormal = Point{0, 0, 1}.Cross((d - c).Unit());
+                if (std::abs((a - c).Dot(arcNormal)) < 1e-7 && std::abs((b - c).Dot(arcNormal)) < 1e-7)
+                    cornerDashed[edge] = true;
+            }
+        }
+    }
+    check(std::abs(drawnLength / perimeterLength - .625) < 1e-8);
+    for (int edge = 0; edge < 4; ++edge)
+        check(straightDashed[edge] && cornerDashed[edge]);
+    fwprintf(log,
+             L"Temporary section geometry: independent sides, depth, direction reversal, rotated plane, minimum "
+             L"dimensions: %d errors\n",
+             errors);
+    return errors;
+}
+} // namespace
+
+static int CheckSectionsUi(CWnd &frame, FILE *log) {
+    MockSectionSelection mockSelection;
+    MockSectionGeneration mockGeneration;
+    int errors = CheckSectionRegionGeometry(log);
+    const auto check = [&](bool value, const wchar_t *name) {
+        if (!value) {
+            ++errors;
+            fwprintf(log, L"FAIL: %s\n", name);
+        }
+    };
+    AnalysisContent content;
+    if (!content.CreateView(&frame, 20900))
+        return 1;
+    content.MoveWindow(0, 0, 540, 900);
+    content.ShowWindow(SW_SHOW);
+    Pump();
+    auto *outer = static_cast<CTabCtrl *>(content.GetDlgItem(20501));
+    outer->SetCurSel(1);
+    NMHDR outerNote{outer->m_hWnd, 20501, TCN_SELCHANGE};
+    content.SendMessage(WM_NOTIFY, 20501, reinterpret_cast<LPARAM>(&outerNote));
+    Pump();
+    auto *page = static_cast<AnalysisSectionsPage *>(content.GetDlgItem(20602));
+    const auto text = [&](UINT id) {
+        CString value;
+        page->GetDlgItemText(id, value);
+        return value;
+    };
+    const auto press = [&](UINT id) {
+        auto *button = page->GetDlgItem(id);
+        check(button != nullptr, L"Button exists");
+        if (button) {
+            page->SendDlgItemMessage(id, BM_CLICK);
+            Pump();
+        }
+    };
+    const auto tab = [&](int index) { press(index == 0 ? SC_WORKFLOW_MANUAL : SC_WORKFLOW_CLASH); };
+    const auto top = [&]() {
+        page->SendMessage(WM_VSCROLL, SB_TOP);
+        Pump();
+    };
+    const auto checkSavedStack = [&]() {
+        for (UINT base = SC_CARD_FIRST; page->GetDlgItem(base); base += 8) {
+            check(page->GetDlgItem(base + 6) && page->GetDlgItem(base + 7),
+                  L"Saved cards have separate eye and reverse controls");
+            for (UINT offset : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u}) {
+                auto *control = page->GetDlgItem(base + offset);
+                check(control && (control->GetStyle() & WS_VISIBLE),
+                      L"Saved section labels and actions remain visible");
+            }
+        }
+    };
+    checkSavedStack();
+    check(text(SC_COUNT) == L"03", L"Three initial manual sections");
+    // Region actions retain controls and must not lay out unrelated widgets.
+    {
+        content.MoveWindow(0, 0, 540, 500);
+        Pump();
+        page->SendMessage(WM_VSCROLL, MAKEWPARAM(SB_THUMBPOSITION, 160));
+        Pump();
+        const int scroll = page->ScrollPosition();
+        check(scroll > 0, L"Region-refresh check starts at a nonzero scroll position");
+        std::vector<std::pair<UINT, HWND>> windows;
+        for (UINT id = SC_CARD_FIRST; id < SC_CARD_FIRST + 24; ++id)
+            windows.emplace_back(id, page->GetDlgItem(id)->m_hWnd);
+        int layouts = 0;
+        const auto watchLayout = [](HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR,
+                                    DWORD_PTR data) -> LRESULT {
+            if (message == WM_WINDOWPOSCHANGING)
+                ++*reinterpret_cast<int *>(data);
+            return DefSubclassProc(window, message, wp, lp);
+        };
+        const HWND workflow = page->GetDlgItem(SC_WORKFLOW_MANUAL)->m_hWnd;
+        SetWindowSubclass(workflow, watchLayout, 421, reinterpret_cast<DWORD_PTR>(&layouts));
+        const auto stable = [&](HWND focus) {
+            for (const auto &[id, window] : windows)
+                check(page->GetDlgItem(id)->m_hWnd == window, L"Region action preserves all existing card HWNDs");
+            check(page->ScrollPosition() == scroll, L"Region action preserves scroll position");
+            check(layouts == 0, L"Region action does not relayout unrelated workflow controls");
+            if (focus)
+                check(::GetFocus() == focus, L"Region action preserves keyboard focus");
+        };
+        for (UINT action : {SC_CARD_FIRST + 6, SC_CARD_FIRST + 6, SC_CARD_FIRST + 7}) {
+            page->GetDlgItem(action)->SetFocus();
+            const auto focus = ::GetFocus();
+            press(action);
+            stable(focus);
+        }
+        check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Direction status updates within the existing card");
+        check(!(page->GetDlgItem(SC_NOTICE)->GetStyle() & WS_VISIBLE),
+              L"Routine region updates do not introduce a notification layout shift");
+        mockGeneration.result = {true, false, false, L"Updating region...",
+                                 ManualSectionGeneration::Action::ToggleRegion};
+        page->SendMessage(ManualSectionGeneration::Changed);
+        Pump();
+        stable(::GetFocus());
+        check(page->GetDlgItem(SC_CREATE)->IsWindowEnabled() && page->GetDlgItem(SC_WORKFLOW_CLASH)->IsWindowEnabled(),
+              L"Pending region updates do not gray out the whole form");
+        mockGeneration.records[1].needs_regeneration = true;
+        mockGeneration.result = {false, true, true, L"Region saved.", ManualSectionGeneration::Action::SaveRegion};
+        page->SendMessage(ManualSectionGeneration::Changed);
+        Pump();
+        stable(::GetFocus());
+        check(text(SC_CARD_FIRST + 9) == L"Needs regeneration",
+              L"Saved grip edits update the affected status in place");
+        RemoveWindowSubclass(workflow, watchLayout, 421);
+        content.MoveWindow(0, 0, 540, 900);
+        Pump();
+        top();
+    }
+    press(SC_CARD_FIRST + 6);
+    press(SC_CARD_FIRST + 8 + 6);
+    check(mockGeneration.records[0].visible && mockGeneration.records[1].visible,
+          L"Showing a second region does not hide the first");
+    press(SC_CARD_FIRST + 6);
+    check(!mockGeneration.records[0].visible && mockGeneration.records[1].visible,
+          L"Each eye hides only its own region");
+    press(SC_CARD_FIRST + 7);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Direction edits mark the section dirty");
+    press(SC_CARD_FIRST + 6);
+    press(SC_CARD_FIRST + 6);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Hiding and showing preserve pending edits");
+    mockGeneration.failNext = true;
+    press(SC_CARD_FIRST + 4);
+    check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Failed regeneration preserves the dirty state");
+    press(SC_CARD_FIRST + 4);
+    check(text(SC_CARD_FIRST + 1) == L"Generated", L"Successful regeneration clears the dirty state");
+
+    check(static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->Selected() &&
+              static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_MANUAL))->GetIcon() == UiButton::Icon::Scissors &&
+              static_cast<UiButton *>(page->GetDlgItem(SC_WORKFLOW_CLASH))->GetIcon() == UiButton::Icon::AlertTriangle,
+          L"Workflow choice cards have supplied icons and selected state");
+    check(::GetProp(page->GetDlgItem(SC_SAVED)->m_hWnd, L"FormSectionSurface") != nullptr,
+          L"Saved sections heading sits in a section container");
+    check(text(SC_CARD_FIRST) == L"Section A-A", L"Initial section name");
+    top();
+    Capture(content, L"sections-manual.png", true);
+    press(SC_CARD_FIRST + 3);
+    check(text(SC_NOTICE).Find(L"opened") >= 0, L"Mock open notification");
+    press(SC_CARD_FIRST + 4);
+    check(text(SC_NOTICE).Find(L"regenerated") >= 0, L"Mock regeneration notification");
+    checkSavedStack();
+    press(SC_CARD_FIRST + 5);
+    check(text(SC_CARD_FIRST + 2).Find(L"Delete this section") >= 0, L"Inline removal confirmation");
+    press(SC_CARD_FIRST + 3);
+    check(text(SC_COUNT) == L"03", L"Keep cancels removal");
+    press(SC_CREATE);
+    check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(), L"Empty form cannot generate");
+    check(static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_TWO))->Selected() &&
+              !static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_ONE))->Selected(),
+          L"Direction 2 selected initially");
+    page->SetDlgItemText(SC_NAME, L"   ");
+    press(SC_CUT);
+    press(SC_DIRECTION_ONE);
+    check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(), L"Whitespace name rejected");
+    page->SetDlgItemText(SC_NAME, L"section a-a");
+    Pump();
+    check(text(SC_NAME_ERROR) == L"Section name already exists." &&
+              !page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Duplicate names show an inline warning");
+    page->SetDlgItemText(SC_NAME, L"Section C-C");
+    Pump();
+    check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled() != FALSE, L"Complete form enables generation");
+    check(page->GetDlgItem(SC_DIRECTION_ONE)->IsWindowEnabled() &&
+              page->GetDlgItem(SC_DIRECTION_TWO)->IsWindowEnabled(),
+          L"Both view directions remain enabled after region selection");
+    const int selectionRequests = mockSelection.requests;
+    mockSelection.region->Resize(ManualSectionSelection::Handle::Left, {-500, 0, 0});
+    mockSelection.region->Resize(ManualSectionSelection::Handle::Depth,
+                                 mockSelection.region->origin + mockSelection.region->Side() * 2500);
+    const auto selectedEdge = mockSelection.region->Corners();
+    const double selectedDepth = mockSelection.region->depth,
+                 selectedWidth = mockSelection.region->right - mockSelection.region->left;
+    const int oppositeDirection = 1 - mockSelection.direction;
+    int directionLayouts = 0;
+    const auto watchDirectionLayout = [](HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR,
+                                         DWORD_PTR data) -> LRESULT {
+        if (message == WM_WINDOWPOSCHANGING)
+            ++*reinterpret_cast<int *>(data);
+        return DefSubclassProc(window, message, wp, lp);
+    };
+    const HWND information = page->GetDlgItem(SC_INFORMATION)->m_hWnd;
+    SetWindowSubclass(information, watchDirectionLayout, 422, reinterpret_cast<DWORD_PTR>(&directionLayouts));
+    press(oppositeDirection == 0 ? SC_DIRECTION_ONE : SC_DIRECTION_TWO);
+    RemoveWindowSubclass(information, watchDirectionLayout, 422);
+    check(directionLayouts == 0, L"Draft direction changes do not relayout the whole form");
+    const auto flippedEdge = mockSelection.region->Corners();
+    const auto farReflection = flippedEdge[3] + selectedEdge[3] - selectedEdge[0] * 2;
+    check(farReflection.Dot(farReflection) < 1e-16,
+          L"Direction flip reflects the far edge across the fixed section edge");
+    check(mockSelection.requests == selectionRequests && mockSelection.direction == oppositeDirection &&
+              mockSelection.region->depth == selectedDepth &&
+              mockSelection.region->right - mockSelection.region->left == selectedWidth &&
+              mockSelection.region->Corners()[0].x == selectedEdge[0].x &&
+              mockSelection.region->Corners()[1].x == selectedEdge[1].x,
+          L"Direction flip preserves the section edge and dimensions without another point selection");
+    page->SetDlgItemText(SC_NAME, L"Renamed section");
+    Pump();
+    check(mockSelection.name == L"Renamed section", L"Section name changes reach the current drawing preview");
+    page->SetDlgItemText(SC_NAME, L"Section C-C");
+    Pump();
+    press(SC_DIRECTION_TWO);
+    check(!static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_ONE))->Selected() &&
+              static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_TWO))->Selected(),
+          L"Directions mutually exclusive");
+    tab(1);
+    tab(0);
+    check(text(SC_NAME) == L"Section C-C" && page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Draft preserved across workflow tabs");
+    top();
+    Capture(content, L"sections-new-manual.png", true);
+    page->SendMessage(WM_VSCROLL, SB_BOTTOM);
+    Pump();
+    Capture(content, L"sections-new-manual-bottom.png", true);
+    mockGeneration.failNext = true;
+    press(SC_GENERATE_SECTION);
+    check(text(SC_COUNT) == L"03" && mockSelection.selected && text(SC_NOTICE) == L"Test save failure",
+          L"Failed save preserves the draft and creates no saved card");
+    press(SC_GENERATE_SECTION);
+    check(text(SC_COUNT) == L"04", L"New section added");
+    check(text(SC_CARD_FIRST + 24) == L"Section C-C", L"New section card name");
+    check(text(SC_CARD_FIRST + 26) == L"Sections/Section C-C.dwg", L"Saved path preserves the section name");
+    press(SC_CREATE);
+    press(SC_CANCEL);
+    check(text(SC_COUNT) == L"04", L"Cancel creates no section");
+    press(SC_CREATE);
+    press(SC_BACK);
+    check(text(SC_COUNT) == L"04", L"Back returns to saved list");
+    tab(1);
+    check(text(SC_VIEWS_COUNT) == L"02", L"Two initial investigation views");
+    check(text(SC_CLASH_ID) == L"CL-024", L"Simulated selected clash");
+    {
+        CRect heading, card;
+        page->GetDlgItem(SC_VIEWS_HEADING)->GetWindowRect(&heading);
+        page->GetDlgItem(SC_CARD_FIRST)->GetWindowRect(&card);
+        check(heading.bottom <= card.top, L"Generated views heading does not overlap first card");
+    }
+    press(SC_FOCUS);
+    check(text(SC_NOTICE).Find(L"focused") >= 0, L"Focus notification");
+    top();
+    Capture(content, L"sections-clash.png", true);
+    page->SendMessage(WM_VSCROLL, MAKEWPARAM(SB_THUMBPOSITION, 650));
+    Pump();
+    Capture(content, L"sections-view-options.png", true);
+    press(SC_VIEW_PLAN);
+    press(SC_GENERATE_VIEW);
+    press(SC_GENERATE_VIEW);
+    check(text(SC_VIEWS_COUNT) == L"04", L"Repeated view types are allowed");
+    check(text(SC_CARD_FIRST + 18).Find(L"Plan") >= 0 && text(SC_CARD_FIRST + 26).Find(L"Plan") >= 0,
+          L"Independent repeated Plan entries");
+    check(text(SC_CARD_FIRST + 25) == L"Active", L"Latest generated view active");
+    press(SC_CARD_FIRST + 3);
+    check(text(SC_CARD_FIRST + 1) == L"Active" && text(SC_CARD_FIRST + 25) == L"Inactive",
+          L"Show switches active view");
+    press(SC_VIEW_ELEVATION);
+    press(SC_GENERATE_VIEW);
+    press(SC_VIEW_3D);
+    press(SC_GENERATE_VIEW);
+    check(text(SC_VIEWS_COUNT) == L"06", L"All view types remain reusable");
+    check(text(SC_CARD_FIRST + 34).Find(L"Elevation") >= 0, L"Elevation selection used before generation");
+    page->SendMessage(WM_VSCROLL, SB_BOTTOM);
+    Pump();
+    Capture(content, L"sections-generated-views.png", true);
+    tab(0);
+    check(text(SC_COUNT) == L"04", L"Temporary views excluded from manual sections");
+    checkSavedStack();
+    tab(1);
+    for (int i = 0; i < 6; ++i)
+        press(SC_CARD_FIRST + 5);
+    check(text(SC_VIEWS_COUNT) == L"00" && (page->GetDlgItem(SC_EMPTY)->GetStyle() & WS_VISIBLE),
+          L"Deleting all views shows empty state");
+    page->SendMessage(WM_VSCROLL, SB_BOTTOM);
+    Pump();
+    Capture(content, L"sections-empty-views.png", true);
+    press(SC_GENERATE_VIEW);
+    check(text(SC_CARD_FIRST) == L"View 07", L"Sequential view IDs not reused after deletion");
+    check(text(SC_CARD_FIRST + 1) == L"Active", L"New view active after empty state");
+    tab(0);
+    for (int i = 0; i < 4; ++i) {
+        press(SC_CARD_FIRST + 5);
+        press(SC_CARD_FIRST + 4);
+    }
+    check(text(SC_COUNT) == L"00" && (page->GetDlgItem(SC_EMPTY)->GetStyle() & WS_VISIBLE),
+          L"Deleting all manual sections shows empty state");
+    press(SC_CREATE);
+    page->SetDlgItemText(SC_NAME, L"Section D-D");
+    press(SC_CUT);
+    press(SC_DIRECTION_ONE);
+    press(SC_GENERATE_SECTION);
+    check(text(SC_COUNT) == L"01", L"Create works after removing all sections");
+    for (int i = 0; i < 18; ++i) {
+        tab(1);
+        press(SC_GENERATE_VIEW);
+        tab(0);
+    }
+    for (int i = 0; i < 10; ++i) {
+        press(SC_CREATE);
+        CString name;
+        name.Format(L"Section Test %02d", i + 1);
+        page->SetDlgItemText(SC_NAME, name);
+        press(SC_CUT);
+        press(SC_DIRECTION_ONE);
+        press(SC_GENERATE_SECTION);
+    }
+    for (int width : {420, 540}) {
+        content.MoveWindow(0, 0, width, 700);
+        Pump();
+        for (int mode : {0, 1}) {
+            tab(mode);
+            page->SendMessage(WM_VSCROLL, SB_BOTTOM);
+            Pump();
+            check(page->ScrollPosition() > 0, L"Long section and investigation lists scroll");
+            CRect client;
+            page->GetClientRect(&client);
+            for (HWND child = ::GetWindow(page->m_hWnd, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT)) {
+                if (!(::GetWindowLongPtr(child, GWL_STYLE) & WS_VISIBLE))
+                    continue;
+                CRect rect;
+                ::GetWindowRect(child, &rect);
+                page->ScreenToClient(&rect);
+                check(rect.left >= 0 && rect.right <= client.right, L"Controls fit palette width");
+            }
+        }
+    }
+    content.MoveWindow(0, 0, 420, 900);
+    tab(1);
+    top();
+    Capture(content, L"sections-clash-narrow.png", true);
+    tab(0);
+    press(SC_CREATE);
+    top();
+    Capture(content, L"sections-manual-narrow.png", true);
+    mockSelection.completeImmediately = false;
+    page->SetDlgItemText(SC_NAME, L"Asynchronous region");
+    press(SC_CUT);
+    check(!page->GetDlgItem(SC_CUT)->IsWindowEnabled() && page->GetDlgItem(SC_DIRECTION_ONE)->IsWindowEnabled() &&
+              page->GetDlgItem(SC_DIRECTION_TWO)->IsWindowEnabled() &&
+              !page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Pending point acquisition retains direction controls while disabling selection and generation");
+    press(SC_DIRECTION_ONE);
+    check(mockSelection.direction == 0, L"Direction can change while the editor acquires points");
+    press(SC_CANCEL);
+    check(!mockSelection.busy && !mockSelection.selected, L"Cancel clears pending section interaction");
+    mockSelection.completeImmediately = true;
+    press(SC_CREATE);
+    page->SetDlgItemText(SC_NAME, L"Temporary region");
+    press(SC_CUT);
+    check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled() != FALSE, L"Editor completion enables generation");
+    mockSelection.selected = false;
+    ::PostMessage(page->m_hWnd, ManualSectionSelection::Changed, 0, 0);
+    Pump();
+    check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Cleared drawing interaction invalidates palette selection");
+    press(SC_CUT);
+    press(SC_GENERATE_SECTION);
+    check(!mockSelection.selected, L"Generate releases the temporary region without persisting its geometry");
+    fwprintf(log, L"Sections UI checks: %d errors\n", errors);
+    fflush(log);
+    content.DestroyWindow();
+    check(!mockSelection.selected && !mockSelection.busy, L"Destroying the palette clears its editor interaction");
+    Pump();
+    return errors;
+}
+
 class QaFrame : public CFrameWnd {
     void PostNcDestroy() override {
     }
@@ -320,6 +954,15 @@ public:
             if (!frame.Create(nullptr, L"Network controls QA", WS_OVERLAPPEDWINDOW, CRect(0, 0, 700, 900)))
                 return FALSE;
             frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            if (CString(m_lpCmdLine).Find(L"--sections-only") >= 0) {
+                errors += CheckSectionsUi(frame, log);
+                fclose(log);
+                frame.DestroyWindow();
+                Fonts::Unload();
+                UiStyle::StopGraphics();
+                exitCode_ = errors ? 1 : 0;
+                return FALSE;
+            }
             ProbePage registration;
             RegisteredNetworksPage registered;
             ReportsContent reports;
@@ -381,8 +1024,8 @@ public:
                 NetworkSession::Current() = std::move(previous);
                 registration.LoadForm(NetworkSession::Current().form);
                 fwprintf(log,
-                         L"Multi-level sizing: terminal flow refresh, stale warning removal and Enter synchronization. "
-                         L"Errors: %d\n",
+                         L"Multi-level sizing: terminal flow refresh, stale warning "
+                         L"removal and Enter synchronization. Errors: %d\n",
                          errors);
             }
 
@@ -455,8 +1098,9 @@ public:
                     DuctUi::Application().clear_project_information();
                 registration.LoadForm(NetworkSession::Current().form);
                 fwprintf(log,
-                         L"Connected levels: empty initial list, union of risers, last-connection removal, retained "
-                         L"block types and available connection capacity. Errors: %d\n",
+                         L"Connected levels: empty initial list, union of risers, "
+                         L"last-connection removal, retained block types and available "
+                         L"connection capacity. Errors: %d\n",
                          errors);
             }
 
@@ -470,7 +1114,9 @@ public:
             RemoveWindowSubclass(measuredCombo, ProbeScrollResize, 1);
             if (sizingProbe.attempts != 0 || sizingProbe.sizeMessages != 0)
                 ++errors;
-            fwprintf(log, L"Scroll resize probe: %d resize attempts, %d WM_SIZE messages across 24 wheel events\n",
+            fwprintf(log,
+                     L"Scroll resize probe: %d resize attempts, %d WM_SIZE messages "
+                     L"across 24 wheel events\n",
                      sizingProbe.attempts, sizingProbe.sizeMessages);
 
             CString value;
@@ -576,8 +1222,9 @@ public:
                     }
                     return nullptr;
                 };
-                // WM_PRINT previews do not prove that live sibling HWNDs are unobscured.
-                // Check front-to-back hit order even for controls outside the viewport.
+                // WM_PRINT previews do not prove that live sibling HWNDs are
+                // unobscured. Check front-to-back hit order even for controls outside
+                // the viewport.
                 const auto uncovered = [&](CWnd *control) {
                     if (!control)
                         return false;
@@ -649,7 +1296,8 @@ public:
                         ++errors;
                     registration.SendMessage(WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
                 }
-                // Root keeps its existing selection request; all new selectors stay local.
+                // Root keeps its existing selection request; all new selectors stay
+                // local.
                 click(registration.GetDlgItem(NC_ROOT));
                 if (prototypeRequests.size() != 1 || prototypeRequests[0] != NetworkActions::Action::PickRoot)
                     ++errors;
@@ -846,13 +1494,16 @@ public:
                 Pump();
                 NetworkActions::SetHandler(nullptr);
                 fwprintf(log,
-                         L"Multi-level UI: default scope, native cards, mock riser/connection add/remove with retained "
-                         L"IDs and read-only levels, expandable levels, side-by-side selectors, default/shared editor, "
-                         L"same-card stability and scroll retention, shared field retention, 12 resize/scroll cycles, "
-                         L"root request and prototype domain/action isolation. Errors: %d\n",
+                         L"Multi-level UI: default scope, native cards, mock "
+                         L"riser/connection add/remove with retained IDs and read-only "
+                         L"levels, expandable levels, side-by-side selectors, "
+                         L"default/shared editor, same-card stability and scroll retention, "
+                         L"shared field retention, 12 resize/scroll cycles, root request "
+                         L"and prototype domain/action isolation. Errors: %d\n",
                          errors);
             }
-            // Explicit fixtures for card/search/report checks; product startup remains empty.
+            // Explicit fixtures for card/search/report checks; product startup
+            // remains empty.
             for (int i = 0; i < 3; ++i) {
                 NetworkDraft fixture;
                 fixture.id = i + 1;
@@ -932,8 +1583,9 @@ public:
             if (value.Find(L"queued") < 0)
                 ++errors;
             fwprintf(log,
-                     L"Network delete: named confirmation queues the exact network ID only after Yes; model changes "
-                     L"wait for command execution. Errors: %d\n",
+                     L"Network delete: named confirmation queues the exact network "
+                     L"ID only after Yes; model changes wait for command execution. "
+                     L"Errors: %d\n",
                      errors);
             if (registered.GetDlgItem(8000)->GetStyle() & WS_VISIBLE)
                 ++errors;
@@ -956,8 +1608,8 @@ public:
             NetworkSession::Notify();
             NetworkActions::SetVisibilityHandler(nullptr);
             fwprintf(log,
-                     L"Network toolbar: hide/show, icon state, collapsed card retention, Modify visibility retention, "
-                     L"busy state. Errors: %d\n",
+                     L"Network toolbar: hide/show, icon state, collapsed card retention, "
+                     L"Modify visibility retention, busy state. Errors: %d\n",
                      errors);
             Capture(registered, L"registered-collapsed.png");
             registered.SendMessage(WM_COMMAND, MAKEWPARAM(6000, BN_CLICKED), 0);
@@ -1222,7 +1874,8 @@ public:
                 registration.MoveWindow(0, 0, 540, 700);
                 registration.SendMessage(WM_VSCROLL, SB_BOTTOM);
                 Pump();
-                // The AutoCAD host queues registration instead of writing from a palette callback.
+                // The AutoCAD host queues registration instead of writing from a
+                // palette callback.
                 prototypeRequests.clear();
                 NetworkActions::SetHandler(CapturePrototypeRequest);
                 registration.SendDlgItemMessage(NC_ANALYZE, BM_CLICK);
@@ -1232,7 +1885,8 @@ public:
                     ++errors;
                 NetworkActions::SetHandler(nullptr);
                 prototypeRequests.clear();
-                // Failed persistence keeps the exact analyzed draft available for retry.
+                // Failed persistence keeps the exact analyzed draft available for
+                // retry.
                 NetworkActions::SetDrawingChangeHandler(FailNetworkCommit);
                 registration.SendDlgItemMessage(NC_ANALYZE, BM_CLICK);
                 Pump();
@@ -1303,7 +1957,8 @@ public:
                 registered.GetDlgItemText(NC_COUNT, value);
                 if (value != L"4 of 4 networks")
                     ++errors;
-                // Loading for modification copies geometry and metadata and locks the name.
+                // Loading for modification copies geometry and metadata and locks the
+                // name.
                 registration.LoadDraft(3);
                 Pump();
                 if (!(registration.GetDlgItem(NC_NAME)->GetStyle() & ES_READONLY) || NetworkSession::CanRegister())
@@ -1365,18 +2020,21 @@ public:
                 registration.SendMessage(WM_VSCROLL, SB_TOP);
                 Pump();
                 fwprintf(log,
-                         L"Network checklist: real operation transitions, single fixed action, hidden initial/reset "
-                         L"card, blocked concurrent analysis/registration, failed prerequisites, success, outdated "
+                         L"Network checklist: real operation transitions, single fixed "
+                         L"action, hidden initial/reset card, blocked concurrent "
+                         L"analysis/registration, failed prerequisites, success, outdated "
                          L"data and failed persistence retention checked. Errors: %d\n",
                          errors);
                 fwprintf(log,
-                         L"Network sizing: defaults, conditional fields, method value retention, numeric validation, "
-                         L"root/equipment states, analysis invalidation, registration, root flow, modification copies "
-                         L"and reset. Errors: %d\n",
+                         L"Network sizing: defaults, conditional fields, method value "
+                         L"retention, numeric validation, root/equipment states, "
+                         L"analysis invalidation, registration, root flow, "
+                         L"modification copies and reset. Errors: %d\n",
                          errors);
             }
             {
-                // Observation must preserve the analyzer's result and early-return behavior.
+                // Observation must preserve the analyzer's result and early-return
+                // behavior.
                 using namespace dsd::application;
                 DuctNetwork empty;
                 const SourcePath root{"OBS", L"Ducts", {{0, 0}, {1000, 0}}};
@@ -1415,13 +2073,15 @@ public:
                         ++errors;
                 }
                 fwprintf(log,
-                         L"Analyzer observation: unchanged issues and skipped dependent checks on missing "
-                         L"segments/root; actual failed/valid segment metadata. Errors: %d\n",
+                         L"Analyzer observation: unchanged issues and skipped "
+                         L"dependent checks on missing segments/root; actual "
+                         L"failed/valid segment metadata. Errors: %d\n",
                          errors);
             }
             fwprintf(log,
-                     L"Native controls: 20 scroll/resize cycles, original label positions restored; dark scrollbar "
-                     L"drag, track click, wheel and auto-hide; explicit card fixtures and search checked. Errors: %d\n",
+                     L"Native controls: 20 scroll/resize cycles, original label positions "
+                     L"restored; dark scrollbar drag, track click, wheel and auto-hide; "
+                     L"explicit card fixtures and search checked. Errors: %d\n",
                      errors);
             registration.ShowWindow(SW_HIDE);
             registered.ShowWindow(SW_HIDE);
@@ -1561,7 +2221,8 @@ public:
                         segment->SendMessage(WM_VSCROLL, SB_TOP);
                         Pump();
                     }
-                    // Batch selections retain the first item's values and deduplicate IDs.
+                    // Batch selections retain the first item's values and deduplicate
+                    // IDs.
                     auto &batch = *NetworkSession::Current().network;
                     update_network_item_metadata(batch, NetworkItemType::Segment, "DUCT-002",
                                                  {{"flow", "120"}, {"width", "300"}, {"height", "200"}});
@@ -1588,7 +2249,8 @@ public:
                         ++errors;
                     segment->SendDlgItemMessage(PC_APPLY, BM_CLICK);
                     Pump();
-                    // Completion and the pickfirst reactor can both report an empty selection.
+                    // Completion and the pickfirst reactor can both report an empty
+                    // selection.
                     PropertiesSession::Clear();
                     PropertiesSession::Clear();
                     Pump();
@@ -1701,9 +2363,10 @@ public:
                 }
                 NetworkActions::SetHandler(nullptr);
                 fwprintf(log,
-                         L"Properties: actual metadata, automatic subtabs, Apply clears selection while retaining the "
-                         L"tab, failed edits retain selection, discarded edits, reset, stale selection and "
-                         L"resize/scroll checks. Errors: %d\n",
+                         L"Properties: actual metadata, automatic subtabs, Apply "
+                         L"clears selection while retaining the tab, failed edits "
+                         L"retain selection, discarded edits, reset, stale selection "
+                         L"and resize/scroll checks. Errors: %d\n",
                          errors);
             }
 
@@ -1857,9 +2520,9 @@ public:
                         content.MoveWindow(0, 0, 540, 1000);
                         change(0);
                         fwprintf(log,
-                                 L"3D Geometry UI: scope radios, conditional/retained mock network, content "
-                                 L"validation, preview status, tab retention, 12 resize/scroll cycles and no drawing "
-                                 L"actions. Errors: %d\n",
+                                 L"3D Geometry UI: scope radios, conditional/retained mock "
+                                 L"network, content validation, preview status, tab retention, "
+                                 L"12 resize/scroll cycles and no drawing actions. Errors: %d\n",
                                  errors);
                     }
 
@@ -1906,7 +2569,8 @@ public:
                     if (value != L"300")
                         ++errors;
                     auto *layerSearch = static_cast<SearchableComboBox *>(geometry->GetDlgItem(DG_DUCT_LAYER));
-                    // The legacy common-controls host does not implement CB_GETMINVISIBLE (returns zero).
+                    // The legacy common-controls host does not implement CB_GETMINVISIBLE
+                    // (returns zero).
                     const auto minVisible = layerSearch->SendMessage(CB_GETMINVISIBLE);
                     if (layerSearch->GetCount() != 204 || (minVisible != 0 && minVisible != 6))
                         ++errors;
@@ -2056,8 +2720,9 @@ public:
                 NetworkActions::SetTextStyleProvider(nullptr);
                 NetworkActions::SetAnnotationHandler(nullptr);
                 fwprintf(log,
-                         L"Drawing Generation: tabs, network synchronization, defaults, validation, geometry requests, "
-                         L"retained edits and resize/scroll cycles. Errors: %d\n",
+                         L"Drawing Generation: tabs, network synchronization, "
+                         L"defaults, validation, geometry requests, retained edits and "
+                         L"resize/scroll cycles. Errors: %d\n",
                          errors);
             }
 
@@ -2275,8 +2940,9 @@ public:
                 NetworkActions::SetAnnotationHandler(nullptr);
                 NetworkActions::SetVisibilityHandler(nullptr);
                 fwprintf(log,
-                         L"Analysis UI: ready/running/completed/cancelled/failed simulation, retry, atomic result "
-                         L"retention, markers, details, Sections isolation and resize checks. Errors: %d\n",
+                         L"Analysis UI: ready/running/completed/cancelled/failed "
+                         L"simulation, retry, atomic result retention, markers, "
+                         L"details, Sections isolation and resize checks. Errors: %d\n",
                          errors);
             }
 
@@ -2375,8 +3041,9 @@ public:
                     network.DestroyWindow();
                 }
                 fwprintf(log,
-                         L"Network container: header above rounded tabs, tab notifications, retained values, section "
-                         L"surfaces and 12 resize/scroll cycles. Errors: %d\n",
+                         L"Network container: header above rounded tabs, tab "
+                         L"notifications, retained values, section surfaces and 12 "
+                         L"resize/scroll cycles. Errors: %d\n",
                          errors);
             }
 
@@ -2565,7 +3232,8 @@ public:
                 Capture(reports, L"reports-export-narrow.png");
                 press(exportPage, RC_EXPORT_BACK);
                 press(system, RC_SYSTEM_BACK);
-                // Removed systems stop contributing immediately; scope and explicit selections stay intact.
+                // Removed systems stop contributing immediately; scope and explicit
+                // selections stay intact.
                 auto drafts = NetworkSession::Drafts();
                 NetworkSession::Drafts().clear();
                 press(selection, RC_SELECTION_NEXT);
@@ -2592,9 +3260,11 @@ public:
                 }
             }
             fwprintf(log,
-                     L"Reports wizard: independent tri-state groups, full-row mouse/keyboard selection, sequential "
-                     L"Next/Back with no tabs, all/selected systems, zero/stale system validation, folder and workbook "
-                     L"options, live export summary, recreation and resize retention. Errors: %d\n",
+                     L"Reports wizard: independent tri-state groups, full-row "
+                     L"mouse/keyboard selection, sequential Next/Back with no tabs, "
+                     L"all/selected systems, zero/stale system validation, folder "
+                     L"and workbook options, live export summary, recreation and "
+                     L"resize retention. Errors: %d\n",
                      errors);
             if (!projectInfo.CreatePage(&frame, 104))
                 ++errors;
@@ -2846,7 +3516,8 @@ public:
                         ++errors;
                     levels.SetDlgItemText(PI_LEVEL_NAME, L"Ground Floor");
                     levels.SetDlgItemText(PI_LEVEL_ELEVATION, L"-400");
-                    // Native checks inject a boundary reference through the same UI draft the adapter fills.
+                    // Native checks inject a boundary reference through the same UI draft
+                    // the adapter fills.
                     ProjectInfo::Editor().level->record.boundary_handle = "AB1";
                     levels.SendMessage(WM_DSD_LEVEL_AREA_CHANGED);
                     press(PI_SAVE_LEVEL);
@@ -2949,11 +3620,11 @@ public:
                     press(PI_CANCEL);
                     levels.DestroyWindow();
                 }
-                fwprintf(
-                    log,
-                    L"Building levels: hidden legacy field, inline validation, signed elevations, unique names, stable "
-                    L"IDs, edit cancellation, project Save/Cancel, dependency guard, reload and resize. Errors: %d\n",
-                    errors);
+                fwprintf(log,
+                         L"Building levels: hidden legacy field, inline validation, signed "
+                         L"elevations, unique names, stable IDs, edit cancellation, project "
+                         L"Save/Cancel, dependency guard, reload and resize. Errors: %d\n",
+                         errors);
             }
 
             {
@@ -2979,8 +3650,8 @@ public:
                 if (!rejected)
                     ++errors;
                 fwprintf(log,
-                         L"Project persistence codec: levels and boundary handles round trip; duplicate levels "
-                         L"rejected. Errors: %d\n",
+                         L"Project persistence codec: levels and boundary handles "
+                         L"round trip; duplicate levels rejected. Errors: %d\n",
                          errors);
             }
 
@@ -2988,9 +3659,10 @@ public:
             if (!ProjectInfo::Editing() || ProjectInfo::Application().project_information())
                 ++errors;
             fwprintf(log,
-                     L"Project information: optional fields, application registration, Save/Modify read-only and "
-                     L"text-color toggle, centered native text, multiline notes, keyboard focus scrolling, hide/show "
-                     L"and recreation retention, session reset. Errors: %d\n",
+                     L"Project information: optional fields, application registration, "
+                     L"Save/Modify read-only and text-color toggle, centered native text, "
+                     L"multiline notes, keyboard focus scrolling, hide/show and "
+                     L"recreation retention, session reset. Errors: %d\n",
                      errors);
             fflush(log);
             registration.DestroyWindow();
@@ -3002,7 +3674,10 @@ public:
         if (missing || wcscmp(Fonts::Face(FW_NORMAL), L"Segoe UI") != 0 ||
             wcscmp(Fonts::Face(FW_MEDIUM), L"Segoe UI") != 0 || wcscmp(Fonts::Face(FW_SEMIBOLD), L"Segoe UI") != 0)
             ++errors;
-        fwprintf(log, L"Private font load/unload and missing-font fallback: final errors %d\n", errors);
+        fwprintf(log,
+                 L"Private font load/unload and missing-font fallback: final "
+                 L"errors %d\n",
+                 errors);
         {
             int deletionDrawing = 0;
             DuctUi::SetDrawingKeyProvider(DrawingKeyFixture);
@@ -3049,7 +3724,8 @@ public:
                 NetworkSession::Drafts().size() != 2 || !NetworkSession::Current().network ||
                 !PropertiesSession::Read() || NetworkSession::NextId() != 9)
                 ++errors;
-            // Deleting another network preserves the current editing copy and its selection.
+            // Deleting another network preserves the current editing copy and its
+            // selection.
             NetworkSession::DeleteRegistered("NET-002");
             if (!NetworkSession::Current().network || NetworkSession::Current().network->id != "NET-001" ||
                 !PropertiesSession::Read() || NetworkSession::NextId() != 9)
@@ -3064,8 +3740,9 @@ public:
             DuctUi::SetDrawingKeyProvider(nullptr);
             simulatedDrawing = nullptr;
             fwprintf(log,
-                     L"Network deletion: transaction rejection retains edits, other drafts remain intact, inconsistent "
-                     L"networks delete, selected properties clear, IDs are not reused. Errors: %d\n",
+                     L"Network deletion: transaction rejection retains edits, other "
+                     L"drafts remain intact, inconsistent networks delete, selected "
+                     L"properties clear, IDs are not reused. Errors: %d\n",
                      errors);
         }
         {
@@ -3099,10 +3776,10 @@ public:
             DuctUi::ReleaseDrawingSession(&secondDrawing);
             DuctUi::SetDrawingKeyProvider(nullptr);
             simulatedDrawing = nullptr;
-            fwprintf(
-                log,
-                L"Drawing sessions: isolated project data, registered UI records and network counters. Errors: %d\n",
-                errors);
+            fwprintf(log,
+                     L"Drawing sessions: isolated project data, registered UI "
+                     L"records and network counters. Errors: %d\n",
+                     errors);
         }
         {
             int drawingA = 0, drawingB = 0;
@@ -3219,8 +3896,9 @@ public:
             DuctUi::SetDrawingKeyProvider(nullptr);
             simulatedDrawing = nullptr;
             fwprintf(log,
-                     L"Drawing close: cached card layout, 12 visible/hidden resize cycles, cross-drawing ID "
-                     L"collisions, stale expand/modify/eye actions, reused drawing keys, deferred last-drawing refresh "
+                     L"Drawing close: cached card layout, 12 visible/hidden resize "
+                     L"cycles, cross-drawing ID collisions, stale expand/modify/eye "
+                     L"actions, reused drawing keys, deferred last-drawing refresh "
                      L"and shutdown cancellation. Errors: %d\n",
                      errors);
         }

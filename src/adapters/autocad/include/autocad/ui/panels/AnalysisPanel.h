@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/layout/TabbedContent.h"
 #include "autocad/ui/model/CollisionSimulation.h"
+#include "autocad/ui/panels/SectionsPanel.h"
 
 enum CollisionControl : UINT {
     CC_TITLE = 20000,
@@ -116,15 +117,6 @@ public:
         return m_operation.Results().at(index);
     }
 #endif
-};
-
-class AnalysisSectionsPage final : public ScrollPage {
-protected:
-    void LayoutContent() override;
-    afx_msg int OnCreate(LPCREATESTRUCT cs);
-    DECLARE_MESSAGE_MAP()
-public:
-    void LoadPreviewRegion(const DuctUi::Demo::Clash &clash);
 };
 
 class AnalysisContent final : public TabbedContent {

@@ -13,6 +13,7 @@ DuctNetwork MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::ve
                                                 const std::vector<LevelBoundary> &boundaries) const {
     if (!draft.multi_level || !draft.root || draft.root->vertices.empty())
         throw std::invalid_argument("A multi-level draft requires a root");
+    draft.single_level.reset();
     const double tolerance = draft.options.connection_tolerance_mm;
     const auto root_level = find_level(boundaries, draft.root->vertices.front(), tolerance).level.id;
     const auto candidates = draft.lines;
@@ -46,6 +47,7 @@ DuctNetwork MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::ve
         level.item_ids.clear();
         DuctNetwork local = draft;
         local.multi_level.reset();
+        local.single_level.reset();
         local.lines.clear();
         local.air_terminal_block_names = level.air_terminal_block_names;
         local.damper_block_name = level.damper_block_name;

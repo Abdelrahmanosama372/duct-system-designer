@@ -148,17 +148,12 @@ CString ElapsedText(std::chrono::milliseconds elapsed) {
     text.Format(L"%02lld:%02lld", static_cast<long long>(seconds / 60), static_cast<long long>(seconds % 60));
     return text;
 }
-
-constexpr UINT SC_TITLE = 20400, SC_SUBTITLE = 20401, SC_SECTION = 20402, SC_NOTICE = 20403;
 } // namespace
 
 BEGIN_MESSAGE_MAP(CollisionDetectionPage, ScrollPage)
 ON_WM_CREATE()
 ON_WM_TIMER()
 ON_WM_DESTROY()
-END_MESSAGE_MAP()
-BEGIN_MESSAGE_MAP(AnalysisSectionsPage, ScrollPage)
-ON_WM_CREATE()
 END_MESSAGE_MAP()
 BEGIN_MESSAGE_MAP(AnalysisContent, TabbedContent)
 ON_WM_CREATE()
@@ -185,7 +180,8 @@ void CollisionDetectionPage::CreateResults() {
         AfxThrowResourceException();
     header->SetFont(&m_font);
     m_controls.push_back(std::move(header));
-    // Empty native rows are populated only from a successfully committed preview result.
+    // Empty native rows are populated only from a successfully committed preview
+    // result.
     for (std::size_t i = 0; i < DuctUi::Demo::Clashes.size(); ++i) {
         auto row = std::make_unique<ClashRow>();
         if (!row->Create(L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, CRect(0, 0, 1, 1), this,
@@ -457,8 +453,9 @@ void CollisionDetectionPage::ShowDetails(std::size_t index) {
     m_resultsScroll = m_scroll;
     m_selected = index;
     m_details = true;
-    // Preview inspection reads the committed record. Drawing navigation/highlights
-    // and region selection are deliberately left to the future AutoCAD adapter.
+    // Preview inspection reads the committed record. Drawing
+    // navigation/highlights and region selection are deliberately left to the
+    // future AutoCAD adapter.
     SetDlgItemText(CC_CLASH_ID, clash.id);
     SetDlgItemText(CC_FIRST_ID, clash.first.id);
     SetDlgItemText(CC_FIRST_SYSTEM, clash.first.system);
@@ -634,38 +631,6 @@ void CollisionDetectionPage::LayoutContent() {
     Place(CC_MARKERS_HEADING, 28, markersTop + 12, full, 28);
     Place(CC_MARKERS, 28 + (full - actionWidth) / 2, markersTop + 58, actionWidth, 36);
     m_contentHeight = markersEnd + 32;
-}
-
-void AnalysisSectionsPage::LayoutContent() {
-    const int full = PageWidth() - 56;
-    Sections({{120, 254}});
-    Place(SC_TITLE, 28, 20, full, 44);
-    Place(SC_SUBTITLE, 28, 76, full, 32);
-    Place(SC_SECTION, 28, 134, full, 28);
-    Place(SC_NOTICE, 28, 182, full, 48);
-    m_contentHeight = 286;
-}
-
-int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
-    UiStyle::SetVisualStyle(*this, UiStyle::GraphiteTechnicalBlueStyle);
-    if (ScrollPage::OnCreate(cs) == -1)
-        return -1;
-    ReferenceTypography();
-    Label(L"Sections", SC_TITLE, true).SetFont(&m_title);
-    static_cast<UiHeading *>(GetDlgItem(SC_TITLE))->SetPlainTitle();
-    Label(L"Section tools", SC_SUBTITLE);
-    Label(L"Section configuration", SC_SECTION, true);
-    static_cast<UiHeading *>(GetDlgItem(SC_SECTION))->SetNumber(1);
-    Label(L"This tab is reserved for section configuration.", SC_NOTICE);
-    m_layoutReady = true;
-    Relayout();
-    return 0;
-}
-
-void AnalysisSectionsPage::LoadPreviewRegion(const DuctUi::Demo::Clash &clash) {
-    CString text;
-    text.Format(L"Clash region preview: %s\nLocation: %.0f, %.0f, %.0f mm", clash.id, clash.x, clash.y, clash.z);
-    SetDlgItemText(SC_NOTICE, text);
 }
 
 int AnalysisContent::OnCreate(LPCREATESTRUCT cs) {

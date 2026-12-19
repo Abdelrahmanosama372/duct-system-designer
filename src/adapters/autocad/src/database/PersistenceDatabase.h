@@ -1,4 +1,5 @@
 #pragma once
+#include "acadstrc.h"
 #include "acestext.h"
 #include "autocad/ui/platform/ObjectArx.h"
 #include "dbsymtb.h"
