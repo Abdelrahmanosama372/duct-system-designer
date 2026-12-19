@@ -50,6 +50,8 @@ add_library(DuctSystemDesignerUi MODULE
     src/database/NetworkInteraction.cpp
     src/database/GeneratedGeometry.cpp
     src/database/Generated3DGeometry.cpp
+    src/database/SolidBuilder.cpp
+    src/database/SectionDiagnostic.cpp
     src/database/AnnotationWriter.cpp
     src/database/NodNetworkRepository.cpp
     src/database/PersistentDrawingEntities.cpp
@@ -101,6 +103,7 @@ target_link_libraries(DuctSystemDesignerUi PRIVATE ObjectARX::ObjectARX)
 target_link_libraries(DuctSystemDesignerUi PRIVATE gdiplus uxtheme comctl32)
 target_link_options(DuctSystemDesignerUi PRIVATE
     "/DEF:${OBJECTARX_DEFINITION_FILE}" /INCREMENTAL:NO)
+include(cmake/SectionDiagnostic.cmake)
 # AutoCAD and these SDK libraries use the release MFC/CRT. Reject Debug explicitly.
 add_custom_command(TARGET DuctSystemDesignerUi PRE_BUILD
     COMMAND "${CMAKE_COMMAND}" -DUI_CONFIG=$<CONFIG>

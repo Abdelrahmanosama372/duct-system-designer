@@ -32,6 +32,7 @@ add_executable(geometry_tests
     unit/geometry/test_plan_paths.cpp
     unit/geometry/test_rectangular_geometry_builder.cpp
     unit/geometry/test_placement.cpp
+    unit/geometry/test_section_volume.cpp
     integration/test_rectangular_geometry_pipeline.cpp
 )
 target_link_libraries(geometry_tests PRIVATE dsd::core GTest::gtest_main)
