@@ -141,7 +141,8 @@ jobs:
         run: |
           cmake --build $env:BUILD_DIR --config Release --parallel 4 --target `
             DuctSystemDesignerUi DuctUiNativeChecks sizing_tests ductsystem_tests `
-            geometry_tests application_tests pressureloss_tests report_tests machine_fingerprint_tests
+            geometry_tests application_tests pressureloss_tests report_tests machine_fingerprint_tests `
+            licensing_tests licensing_windows_tests
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
 
       - name: Run existing CTest suite

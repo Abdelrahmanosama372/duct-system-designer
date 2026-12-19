@@ -91,7 +91,7 @@ add_library(DuctSystemDesignerUi MODULE
 )
 add_library(DuctUi::Designer ALIAS DuctSystemDesignerUi)
 dsd_add_application_sources(DuctSystemDesignerUi)
-dsd_add_windows_identity_sources(DuctSystemDesignerUi)
+dsd_add_windows_licensing_sources(DuctSystemDesignerUi)
 dsd_add_report_export_sources(DuctSystemDesignerUi)
 target_compile_features(DuctSystemDesignerUi PRIVATE cxx_std_20)
 target_compile_definitions(DuctSystemDesignerUi PRIVATE

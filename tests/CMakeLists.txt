@@ -116,3 +116,35 @@ if(WIN32)
         set_tests_properties(MachineIdentityIntegration PROPERTIES LABELS "windows;integration" TIMEOUT 180)
     endif()
 endif()
+
+add_executable(licensing_tests
+    application/licensing/test_license_manager.cpp
+    application/licensing/test_license_token.cpp
+    application/licensing/test_license_server_client.cpp)
+dsd_add_licensing_sources(licensing_tests)
+target_link_libraries(licensing_tests PRIVATE GTest::gtest_main)
+set_target_properties(licensing_tests PROPERTIES CXX_EXTENSIONS OFF)
+gtest_discover_tests(licensing_tests NO_PRETTY_VALUES)
+
+if(WIN32)
+    add_executable(licensing_windows_tests windows/test_license_services.cpp
+        "${PROJECT_SOURCE_DIR}/src/application/src/licensing/machine_identity.cpp")
+    dsd_add_licensing_sources(licensing_windows_tests)
+    dsd_add_windows_licensing_sources(licensing_windows_tests)
+    target_link_libraries(licensing_windows_tests PRIVATE GTest::gtest_main)
+    target_compile_definitions(licensing_windows_tests PRIVATE
+        DSD_LICENSE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/licensing")
+    set_target_properties(licensing_windows_tests PROPERTIES CXX_EXTENSIONS OFF)
+    gtest_discover_tests(licensing_windows_tests NO_PRETTY_VALUES)
+
+    option(DSD_TEST_LICENSE_SERVER_INTEGRATION "Build opt-in tests against the actual Apps Script deployment" OFF)
+    if(DSD_TEST_LICENSE_SERVER_INTEGRATION)
+        add_executable(license_server_integration_tests windows/test_license_server_live.cpp
+            "${PROJECT_SOURCE_DIR}/src/application/src/licensing/machine_identity.cpp")
+        dsd_add_licensing_sources(license_server_integration_tests)
+        dsd_add_windows_licensing_sources(license_server_integration_tests)
+        target_link_libraries(license_server_integration_tests PRIVATE GTest::gtest_main)
+        add_test(NAME LicenseServerLive COMMAND license_server_integration_tests)
+        set_tests_properties(LicenseServerLive PROPERTIES LABELS "windows;integration;licensing" TIMEOUT 300)
+    endif()
+endif()
