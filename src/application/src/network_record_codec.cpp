@@ -144,6 +144,7 @@ class Reader {
 
 public:
     static constexpr bool reading = true;
+    std::uint32_t schema_version = SchemaVersion;
 
     explicit Reader(std::string_view bytes) : bytes_(bytes) {
         if (bytes.size() > MaxBytes)
@@ -441,6 +442,11 @@ template <class A, class T> void fields(A &a, T &x) {
           x.damper_block_name, x.segmented_lines_infos, x.excluded_spans, x.segmented_lines_vis_rectangles,
           x.air_terminal_blocks_infos, x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index, x.multi_level);
+        if constexpr (A::reading) {
+            if (a.schema_version >= 10)
+                a(x.single_level);
+        } else
+            a(x.single_level);
     } else if constexpr (std::is_same_v<U, LevelNetwork>)
         a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name, x.floor_elevation_mm,
           x.boundary_handle);
@@ -592,8 +598,9 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || version != SchemaVersion)
+    if (magic != "DSD-NOD" || (version != 9 && version != SchemaVersion))
         throw std::invalid_argument("Unsupported network persistence format/version");
+    reader.schema_version = version;
     T value{};
     reader(value);
     reader.finish();
@@ -624,6 +631,11 @@ NetworkRecord NetworkRecordCodec::decode_network(std::string_view data) {
         for (const auto &name : network.air_terminal_block_names)
             if (name.empty() || !names.insert(name).second)
                 throw std::invalid_argument("Invalid saved air terminal block types");
+    }
+    if (network.single_level) {
+        if (network.multi_level)
+            throw std::invalid_argument("Network cannot have both single and multi-level assignments");
+        validate_building_levels({*network.single_level});
     }
     if (network.multi_level) {
         // Validate saved references against saved elevations, not today's project settings.

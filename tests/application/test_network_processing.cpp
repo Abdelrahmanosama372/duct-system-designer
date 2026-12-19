@@ -1,9 +1,29 @@
+#include "application/multi_level_drawing.hpp"
 #include "network_test_helpers.hpp"
 #include <limits>
 #include <set>
 
 namespace dsd::application::test {
 namespace {
+TEST(NetworkProcessingTest, AssignsSingleLevelFromBoundaryAndClearsItOutsideLevels) {
+    auto n = draft({path("A", {{0, 0}, {4000, 0}})});
+    const LevelBoundary floor{{"LVL-002", L"First floor", 4000, "F1"},
+                              {{{-100, -100}, {5000, -100}, {5000, 100}, {-100, 100}}}};
+    DsdApplication app;
+    auto prepared = app.prepare_network(n, {}, {floor});
+    ASSERT_TRUE(prepared.single_level);
+    EXPECT_EQ(*prepared.single_level, floor.level);
+    auto distant = floor;
+    for (auto &corner : distant.corners)
+        corner.x += 10000;
+    EXPECT_FALSE(app.prepare_network(prepared, {}, {distant}).single_level);
+    EXPECT_FALSE(app.prepare_network(prepared, {}).single_level);
+    EXPECT_THROW((void)app.prepare_network(n, {}, {floor, floor}), std::invalid_argument);
+    auto partial = floor;
+    partial.corners[1].x = partial.corners[2].x = 2000;
+    EXPECT_THROW((void)app.prepare_network(n, {}, {partial}), std::invalid_argument);
+}
+
 TEST(NetworkProcessingTest, ProjectsAllSourceAndOutputGeometryToXYRegardlessOfZ) {
     const double ignored_z = std::numeric_limits<double>::quiet_NaN();
     auto input = draft({path("A", {{0, 0, 100}, {2000, 0, 800}}), path("B", {{2000, 0, -900}, {3000, 0, 200}})});

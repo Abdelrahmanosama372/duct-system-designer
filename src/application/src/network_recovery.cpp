@@ -21,6 +21,14 @@ RecoveryPlan NetworkRecoveryService::plan(const NetworkRecord &record,
         sources.emplace(block.raw_block.source_id, true);
     for (const auto &block : network.damper_blocks_infos)
         sources.emplace(block.raw_block.source_id, true);
+    if (network.single_level) {
+        const auto &level = *network.single_level;
+        const auto current = std::find_if(project_levels.begin(), project_levels.end(),
+                                          [&](const auto &candidate) { return candidate.id == level.id; });
+        if (current == project_levels.end() || current->boundary_handle.empty())
+            result.missing_sources.push_back("level:" + level.id);
+        sources.emplace(level.boundary_handle, false);
+    }
     if (network.multi_level) {
         for (const auto &level : network.multi_level->levels) {
             const auto current = std::find_if(project_levels.begin(), project_levels.end(),

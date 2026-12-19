@@ -294,10 +294,33 @@ TEST_F(NetworkPersistenceTest, PersistsSelectedTerminalBlockTypes) {
     EXPECT_TRUE(restored.registered.network.air_terminal_block_names.empty());
 }
 
-TEST_F(NetworkPersistenceTest, RejectsPreviousSchemaVersionsForNetworksAndProjectHeaders) {
+TEST_F(NetworkPersistenceTest, ReadsVersionNineWithoutAFloorAssignment) {
+    auto record = sample();
+    record.registered.network.color_index = 173;
+    record.registered.network.multi_level.reset();
+    record.registered.network.single_level.reset();
+    auto network = NetworkRecordCodec::encode_network(record);
+    // Version 9 has the same network layout, without the new optional floor.
+    std::string marker(24, '\0');
+    marker[0] = static_cast<char>(173); // color, no multi-level, no single-level
+    const auto offset = network.find(marker);
+    ASSERT_NE(offset, std::string::npos);
+    network.erase(offset + 16, 8);
+    network[15] = 9;
+    update_checksum(network);
+    const auto decoded = NetworkRecordCodec::decode_network(network);
+    EXPECT_FALSE(decoded.registered.network.single_level);
+    EXPECT_EQ(decoded.registered.network.id, record.registered.network.id);
+    auto header = NetworkRecordCodec::encode_header({});
+    header[15] = 9;
+    update_checksum(header);
+    EXPECT_NO_THROW((void)NetworkRecordCodec::decode_header(header));
+}
+
+TEST_F(NetworkPersistenceTest, RejectsUnsupportedSchemaVersionsForNetworksAndProjectHeaders) {
     const auto network = NetworkRecordCodec::encode_network(sample());
     const auto header = NetworkRecordCodec::encode_header({});
-    for (std::uint32_t version = 1; version < SchemaVersion; ++version) {
+    for (std::uint32_t version = 1; version < 9; ++version) {
         auto old_network = network;
         old_network[15] = static_cast<char>(version);
         update_checksum(old_network);

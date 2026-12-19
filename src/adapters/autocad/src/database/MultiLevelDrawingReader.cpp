@@ -6,7 +6,7 @@
 namespace Autocad {
 std::vector<dsd::application::LevelBoundary>
 MultiLevelDrawingReader::ReadLevels(AcDbDatabase &database, const std::vector<dsd::application::BuildingLevel> &levels,
-                                    double scale) const {
+                                    double scale, bool allow_empty) const {
     using namespace Persistence::detail;
     std::vector<dsd::application::LevelBoundary> result;
     for (const auto &level : levels) {
@@ -40,7 +40,7 @@ MultiLevelDrawingReader::ReadLevels(AcDbDatabase &database, const std::vector<ds
         }
         result.push_back({level, dsd::application::connection_rectangle(path)});
     }
-    if (result.empty())
+    if (result.empty() && !allow_empty)
         throw std::invalid_argument("Save building levels and their boundaries in this drawing first");
     return result;
 }

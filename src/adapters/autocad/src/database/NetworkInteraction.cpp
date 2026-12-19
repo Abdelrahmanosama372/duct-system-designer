@@ -1026,6 +1026,11 @@ void Autocad::Network::ExecutePendingAction() {
         std::vector<LevelBoundary> boundaries;
         if (draft.multi_level)
             boundaries = level_boundaries(*database, scale);
+        else if (const auto &project = DuctUi::Application().project_information();
+                 project && std::any_of(project->building_levels.begin(), project->building_levels.end(),
+                                        [](const auto &level) { return !level.boundary_handle.empty(); }))
+            boundaries =
+                Autocad::MultiLevelDrawingReader{}.ReadLevels(*database, project->building_levels, scale, true);
         if (operation.multi_level) {
             edit_multi_level(draft, *operation.multi_level, space, scale, boundaries);
         } else if (operation.action == NetworkActions::Action::PickRoot) {
