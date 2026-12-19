@@ -36,6 +36,7 @@ void append_floor(MultiLevelAssembly &a, const std::vector<std::size_t> &indices
                   const FittingSizingConfig &fittings) {
     auto local = a.inputs.network;
     local.multi_level.reset();
+    local.single_level.reset();
     local.flow_source = NetworkFlowSource::ManualDuctFlows;
     local.segmented_lines_infos.clear();
     local.lines.clear();

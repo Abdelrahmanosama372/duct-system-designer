@@ -213,6 +213,15 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     result.plan_geometry = visitor.representations();
     result.placements =
         spatial_placements(system, result.topology, plan_contexts, result.item_components);
+    if (network.single_level) {
+        validate_building_levels({*network.single_level});
+        const double floor = network.single_level->elevation_mm;
+        for (auto& [id, frame] : result.placements)
+            frame.origin.z += floor;
+        for (auto& terminal : result.topology.air_terminals)
+            if (const auto neck = positive_metadata_value(terminal.block.metadata, "elevation"))
+                terminal.absolute_neck_elevation = *neck + floor;
+    }
     result.system = std::make_shared<const ductsystem::DuctSystem>(std::move(system));
     return result;
 }

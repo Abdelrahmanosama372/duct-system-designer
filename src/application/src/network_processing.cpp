@@ -56,6 +56,32 @@ DuctNetwork DsdApplication::prepare_network(DuctNetwork draft,
     detail::prune_excluded_equipment(draft);
     draft.network_ids_tree = detail::build_network_ids_tree(draft);
 
+    draft.single_level.reset();
+    // Every retained segment must belong to the same floor. A network entirely
+    // outside saved boundaries keeps the zero datum.
+    bool unassigned = false;
+    for (const auto& segment : draft.segmented_lines_infos) {
+        for (auto point : {segment.raw_line.start, segment.raw_line.end}) {
+            const LevelBoundary* match = nullptr;
+            for (const auto& boundary : boundaries) {
+                if (!contains_xy(boundary, point, draft.options.connection_tolerance_mm))
+                    continue;
+                if (match)
+                    throw std::invalid_argument("Network belongs to overlapping building levels");
+                match = &boundary;
+            }
+            if (!match) {
+                unassigned = true;
+                continue;
+            }
+            if (draft.single_level && draft.single_level->id != match->level.id)
+                throw std::invalid_argument("Single-level network crosses building levels");
+            draft.single_level = match->level;
+        }
+    }
+    if (draft.single_level && unassigned)
+        throw std::invalid_argument("Single-level network extends outside its building level");
+
     draft.segmented_lines_vis_rectangles.clear();
     draft.air_terminals_blocks_vis_rectangles.clear();
     draft.damper_blocks_vis_rectangles.clear();

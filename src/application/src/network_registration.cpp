@@ -34,6 +34,11 @@ NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network
     return network_analyzer_.analyze(network,observer);
 }
 void DsdApplication::register_network(DuctNetwork network) {
+    if (network.single_level) {
+        if (network.multi_level)
+            throw std::invalid_argument("Network cannot have both single and multi-level assignments");
+        validate_building_levels({*network.single_level});
+    }
     if (network.multi_level) {
         if (!project_information_)throw std::invalid_argument("Save building levels before registration");
         validate_multi_level_definition(*network.multi_level,project_information_->building_levels);
