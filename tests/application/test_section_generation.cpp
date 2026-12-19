@@ -5,6 +5,50 @@
 
 namespace dsd::application::test {
 namespace {
+TEST(SectionRegionState, EditsDoNotReplaceTheGeneratedDefinitionUntilGenerationSucceeds) {
+    const SectionDefinition original{{0, 0, 0}, {4000, 0, 0}, 2000};
+    SectionRegionState region(original);
+    EXPECT_FALSE(region.needs_regeneration());
+    auto changed = original;
+    changed.depth = 3500;
+    region.edit(changed);
+    EXPECT_TRUE(region.needs_regeneration());
+    EXPECT_DOUBLE_EQ(region.current().depth, 3500);
+    // Failed generation does not call generated(), so the pending edit survives.
+    EXPECT_TRUE(region.needs_regeneration());
+    region.generated();
+    EXPECT_FALSE(region.needs_regeneration());
+    EXPECT_DOUBLE_EQ(region.current().depth, 3500);
+}
+
+TEST(SectionRegionState, ReversingTwiceAndRestoringDimensionsClearsTheDirtyState) {
+    const SectionDefinition original{{50, 100, 0}, {4050, 100, 0}, 2000};
+    SectionRegionState region(original);
+    auto changed = original;
+    changed.reverse = true;
+    region.edit(changed);
+    EXPECT_TRUE(region.needs_regeneration());
+    changed.reverse = false;
+    region.edit(changed);
+    EXPECT_FALSE(region.needs_regeneration());
+    changed.first.x = -450;
+    region.edit(changed);
+    EXPECT_TRUE(region.needs_regeneration());
+    region.edit(original);
+    EXPECT_FALSE(region.needs_regeneration());
+}
+
+TEST(SectionRegionState, EditingOneSectionDoesNotChangeAnotherSectionsPendingDefinition) {
+    const SectionDefinition original{{0, 0, 0}, {4000, 0, 0}, 2000};
+    SectionRegionState first(original), second(original);
+    auto changed = original;
+    changed.depth = 3000;
+    first.edit(changed);
+    EXPECT_TRUE(first.needs_regeneration());
+    EXPECT_FALSE(second.needs_regeneration());
+    EXPECT_DOUBLE_EQ(second.current().depth, 2000);
+}
+
 LevelBoundary boundary(std::string id, double elevation, double x = 0) {
     return {{id, L"Floor", elevation, "A1"}, {{{x - 100, -100}, {x + 5000, -100}, {x + 5000, 3000}, {x - 100, 3000}}}};
 }

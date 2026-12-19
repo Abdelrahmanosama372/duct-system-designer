@@ -18,4 +18,12 @@ struct Selection {
 };
 
 std::optional<Selection> Current(HWND owner);
+using SavedChangedHandler = void (*)(HWND, const std::wstring &, const Selection &);
+void SetSavedChangedHandler(SavedChangedHandler handler);
+void ShowSaved(HWND owner, const std::wstring &path, const CString &name, const Selection &selection,
+               bool activate = false);
+void HideSaved(const std::wstring &path);
+void HideOwned(HWND owner);
+bool SavedVisible(const std::wstring &path);
+void EnableEditing(bool enabled);
 } // namespace Autocad::ManualSections

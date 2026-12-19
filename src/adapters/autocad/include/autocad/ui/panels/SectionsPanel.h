@@ -56,6 +56,7 @@ class AnalysisSectionsPage final : public ScrollPage {
     struct ManualSection {
         int id;
         CString name, path;
+        bool visible = false, needs_regeneration = false;
     };
 
     struct InvestigationView {
@@ -63,7 +64,7 @@ class AnalysisSectionsPage final : public ScrollPage {
     };
 
     struct Card {
-        UINT title, status, path, open, regenerate, remove;
+        UINT title, status, path, open, regenerate, remove, eye, reverse;
     };
 
     std::vector<ManualSection> m_manual;
@@ -84,6 +85,7 @@ class AnalysisSectionsPage final : public ScrollPage {
     void Notify(const CString &message, bool success = true);
     void RefreshSaved();
     bool m_generating = false, m_noticeError = false;
+    CToolTipCtrl m_tooltips;
     void SetDirection(int direction);
     void SelectViewType(int type);
     void GenerateSection();
@@ -100,6 +102,7 @@ protected:
     afx_msg LRESULT OnSectionSelectionChanged(WPARAM, LPARAM);
     afx_msg LRESULT OnSectionGenerationChanged(WPARAM, LPARAM);
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
+    BOOL PreTranslateMessage(MSG *message) override;
     DECLARE_MESSAGE_MAP()
 public:
     void LoadPreviewRegion(const DuctUi::Demo::Clash &clash);

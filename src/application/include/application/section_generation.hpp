@@ -10,6 +10,33 @@ struct SectionDefinition {
     bool reverse = false;
 };
 
+// Pending edits are independent of the last successfully generated DWG.
+class SectionRegionState {
+    SectionDefinition generated_, current_;
+
+public:
+    explicit SectionRegionState(SectionDefinition generated) : generated_(generated), current_(generated) {
+    }
+
+    const SectionDefinition &current() const {
+        return current_;
+    }
+
+    const SectionDefinition &generated_definition() const {
+        return generated_;
+    }
+
+    void edit(SectionDefinition value) {
+        current_ = value;
+    }
+
+    void generated() {
+        generated_ = current_;
+    }
+
+    bool needs_regeneration() const;
+};
+
 struct SectionPlan {
     geometry::SectionVolume volume;
     std::optional<LevelBoundary> level;

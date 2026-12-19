@@ -1,6 +1,7 @@
 #include "autocad/database/SectionGeneration.h"
 #include "PersistenceDatabase.h"
 #include "acdocman.h"
+#include "aced.h"
 #include "application/section_generation.hpp"
 #include "autocad/database/DrawingPersistence.h"
 #include "autocad/database/ManualSections.h"
@@ -9,13 +10,16 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
+#include "dbcolor.h"
 #include "dbdict.h"
 #include "dbents.h"
 #include "dbhatch.h"
+#include "dbpl.h"
 #include "dbxrecrd.h"
 #include "dbxutil.h"
 #include <array>
 #include <atlconv.h>
+#include <cstdint>
 #include <cwctype>
 #include <filesystem>
 #include <iterator>
@@ -41,6 +45,21 @@ struct Pending {
 
 std::optional<Pending> pending;
 std::map<HWND, Bridge::Status> statuses;
+
+struct SavedEdit {
+    AcApDocument *document;
+    AcDbObjectId space;
+    HWND owner;
+    fs::path path;
+    SectionRegionState region;
+};
+
+std::map<std::wstring, SavedEdit> edits;
+std::wstring edit_key(AcDbDatabase &db, AcDbObjectId space, const fs::path &path);
+std::optional<SectionDefinition> read_pending(AcDbDatabase &db, AcDbObjectId space, const fs::path &path);
+SavedEdit &saved_edit(HWND owner, AcDbDatabase &db, AcDbObjectId space, const fs::path &path);
+void persist_edit(AcDbDatabase &db, const SavedEdit &edit);
+void show_edit(const SavedEdit &edit);
 
 std::wstring key(std::wstring value) {
     for (auto &ch : value)
@@ -80,8 +99,16 @@ std::vector<Bridge::Record> list_files(AcDbDatabase &database) {
         return result;
     for (const auto &entry : fs::directory_iterator(directory))
         if (entry.is_regular_file() && key(entry.path().extension().wstring()) == L".DWG" &&
-            !entry.path().filename().wstring().starts_with(L"~DSD-"))
-            result.push_back({entry.path().stem().c_str(), entry.path().c_str()});
+            !entry.path().filename().wstring().starts_with(L"~DSD-")) {
+            const auto path = entry.path();
+            bool dirty = false;
+            const auto found = edits.find(edit_key(database, database.currentSpaceId(), path));
+            if (found != edits.end())
+                dirty = found->second.region.needs_regeneration();
+            else if (read_pending(database, database.currentSpaceId(), path))
+                dirty = saved_edit(nullptr, database, database.currentSpaceId(), path).region.needs_regeneration();
+            result.push_back({path.stem().c_str(), path.c_str(), ManualSections::SavedVisible(path.wstring()), dirty});
+        }
     std::sort(result.begin(), result.end(),
               [](const auto &a, const auto &b) { return a.name.CompareNoCase(b.name) < 0; });
     return result;
@@ -128,15 +155,20 @@ bool queue(Pending request) {
     const auto owner = request.owner;
     const auto action = request.action;
     pending = std::move(request);
-    const wchar_t *message = action == Bridge::Action::Open         ? L"Opening section drawing..."
-                             : action == Bridge::Action::Remove     ? L"Deleting section drawing..."
-                             : action == Bridge::Action::Regenerate ? L"Regenerating section drawing..."
-                                                                    : L"Generating section drawing...";
+    ManualSections::EnableEditing(false);
+    const wchar_t *message = action == Bridge::Action::Open            ? L"Opening section drawing..."
+                             : action == Bridge::Action::Remove        ? L"Deleting section drawing..."
+                             : action == Bridge::Action::Regenerate    ? L"Regenerating section drawing..."
+                             : action == Bridge::Action::ToggleRegion  ? L"Updating section region visibility..."
+                             : action == Bridge::Action::ReverseRegion ? L"Updating section direction..."
+                             : action == Bridge::Action::SaveRegion    ? L"Saving section region changes..."
+                                                                       : L"Generating section drawing...";
     report(owner, {true, false, false, message, action});
     if (acDocManager->sendStringToExecute(pending->document, L"_DSD_GENERATE_SECTION ", true, false, false) ==
         Acad::eOk)
         return true;
     pending.reset();
+    ManualSections::EnableEditing(true);
     report(owner,
            {false, true, false, L"Could not queue section generation. Finish the active command and retry.", action});
     return false;
@@ -200,8 +232,11 @@ void require_closed(const fs::path &path) {
 }
 
 void detach(HWND owner) {
-    if (pending && pending->owner == owner)
+    if (pending && pending->owner == owner) {
         pending.reset();
+        ManualSections::EnableEditing(true);
+    }
+    ManualSections::HideOwned(owner);
     statuses.erase(owner);
 }
 
@@ -264,7 +299,153 @@ SectionDefinition read_definition(const fs::path &path, AcDbDatabase &source, Ac
     return definition;
 }
 
-AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color) {
+std::wstring edit_key(AcDbDatabase &db, AcDbObjectId space, const fs::path &path) {
+    return std::to_wstring(reinterpret_cast<std::uintptr_t>(&db)) + L":" +
+           wide(handle(*open<AcDbBlockTableRecord>(space))) + L":" + key(path.lexically_normal().wstring());
+}
+
+std::wstring record_key(const fs::path &path) {
+    // Bounded, stable dictionary key. Payload path validation detects collisions.
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (wchar_t ch : key(path.filename().wstring())) {
+        hash ^= static_cast<std::uint16_t>(ch);
+        hash *= 1099511628211ULL;
+    }
+    return L"SECTION_" + std::to_wstring(hash);
+}
+
+std::optional<SectionDefinition> read_pending(AcDbDatabase &db, AcDbObjectId space, const fs::path &path) {
+    auto nod = open<AcDbDictionary>(db.namedObjectsDictionaryId());
+    if (!nod->has(L"DSD_SECTION_REGIONS"))
+        return {};
+    AcDbObjectId id;
+    check(nod->getAt(L"DSD_SECTION_REGIONS", id), "Could not find saved region edits.");
+    auto dictionary = open<AcDbDictionary>(id);
+    const auto name = record_key(path);
+    if (!dictionary->has(name.c_str()))
+        return {};
+    check(dictionary->getAt(name.c_str(), id), "Could not find pending section region.");
+    auto record = open<AcDbXrecord>(id);
+    resbuf *raw = nullptr;
+    check(record->rbChain(&raw), "Could not read pending section region.");
+    std::unique_ptr<resbuf, Release> guard(raw);
+    std::array<resbuf *, 7> values{};
+    const int types[]{90, 1, 1, 10, 11, 40, 70};
+    auto *item = raw;
+    for (int i = 0; i < 7; ++i) {
+        if (!item || item->restype != types[i])
+            throw std::runtime_error("Invalid pending section region.");
+        values[i] = item;
+        item = item->rbnext;
+    }
+    if (item || values[0]->resval.rlong != 1 || !values[1]->resval.rstring || !values[2]->resval.rstring ||
+        (values[6]->resval.rint != 0 && values[6]->resval.rint != 1))
+        throw std::runtime_error("Unsupported pending section region.");
+    if (key(values[1]->resval.rstring) != key(path.lexically_normal().wstring()))
+        throw std::runtime_error("Pending section region key collision.");
+    if (key(values[2]->resval.rstring) != key(wide(handle(*open<AcDbBlockTableRecord>(space)))))
+        return {};
+    const auto &a = values[3]->resval.rpoint;
+    const auto &b = values[4]->resval.rpoint;
+    SectionDefinition definition{
+        {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, values[5]->resval.rreal, values[6]->resval.rint != 0};
+    (void)dsd::geometry::SectionVolume{definition.first, definition.second, definition.depth, definition.reverse};
+    return definition;
+}
+
+SavedEdit &saved_edit(HWND owner, AcDbDatabase &db, AcDbObjectId space, const fs::path &path) {
+    const auto id = edit_key(db, space, path);
+    auto found = edits.find(id);
+    if (found == edits.end()) {
+        const auto generated = read_definition(path, db, space);
+        SectionRegionState state(generated);
+        if (const auto value = read_pending(db, space, path))
+            state.edit(*value);
+        found = edits.emplace(id, SavedEdit{acDocManager->document(&db), space, owner, path, std::move(state)}).first;
+    }
+    if (owner)
+        found->second.owner = owner;
+    return found->second;
+}
+
+void persist_edit(AcDbDatabase &db, const SavedEdit &edit) {
+    // Validate any existing payload before updating its bounded dictionary key.
+    (void)read_pending(db, edit.space, edit.path);
+    Transaction transaction(db);
+    auto *nod = get<AcDbDictionary>(db, db.namedObjectsDictionaryId(), AcDb::kForWrite);
+    AcDbObjectId dictionaryId;
+    const bool dirty = edit.region.needs_regeneration();
+    if (!nod->has(L"DSD_SECTION_REGIONS")) {
+        if (!dirty) {
+            transaction.commit();
+            return;
+        }
+        auto dictionary = std::make_unique<AcDbDictionary>();
+        check(nod->setAt(L"DSD_SECTION_REGIONS", dictionary.get(), dictionaryId), "Could not save region edits.");
+        adopted(db, dictionary.release());
+    } else
+        check(nod->getAt(L"DSD_SECTION_REGIONS", dictionaryId), "Could not access saved region edits.");
+    auto *dictionary = get<AcDbDictionary>(db, dictionaryId, AcDb::kForWrite);
+    const auto name = record_key(edit.path);
+    AcDbObjectId id;
+    if (!dirty) {
+        if (dictionary->has(name.c_str())) {
+            check(dictionary->remove(name.c_str(), id), "Could not clear generated region edits.");
+            check(get<AcDbXrecord>(db, id, AcDb::kForWrite)->erase(), "Could not clear generated region record.");
+        }
+        transaction.commit();
+        return;
+    }
+    AcDbXrecord *record = nullptr;
+    if (dictionary->has(name.c_str())) {
+        check(dictionary->getAt(name.c_str(), id), "Could not access pending region.");
+        record = get<AcDbXrecord>(db, id, AcDb::kForWrite);
+    } else {
+        auto created = std::make_unique<AcDbXrecord>();
+        check(dictionary->setAt(name.c_str(), created.get(), id), "Could not create pending region.");
+        record = created.release();
+        adopted(db, record);
+    }
+    const auto &def = edit.region.current();
+    ads_point a{def.first.x, def.first.y, def.first.z}, b{def.second.x, def.second.y, def.second.z};
+    const auto file = edit.path.lexically_normal().wstring();
+    const auto space = wide(handle(*open<AcDbBlockTableRecord>(edit.space)));
+    std::unique_ptr<resbuf, Release> data(acutBuildList(90, 1, 1, file.c_str(), 1, space.c_str(), 10, a, 11, b, 40,
+                                                        def.depth, 70, def.reverse ? 1 : 0, 0));
+    if (!data)
+        throw std::bad_alloc{};
+    check(record->setFromRbChain(*data), "Could not persist section region changes.");
+    transaction.commit();
+}
+
+void show_edit(const SavedEdit &edit) {
+    double units = 1;
+    const auto &db = *edit.document->database();
+    if (db.insunits() != AcDb::kUnitsUndefined)
+        check(acdbGetUnitsConversion(AcDb::kUnitsMillimeters, db.insunits(), units),
+              "Could not convert section preview units.");
+    const auto &def = edit.region.current();
+    const auto region =
+        ManualSectionSelection::Region::Create({def.first.x * units, def.first.y * units, def.first.z * units},
+                                               {def.second.x * units, def.second.y * units, def.second.z * units},
+                                               {0, 0, 1}, def.depth * units, units, def.reverse ? 1 : 0);
+    ManualSections::ShowSaved(edit.owner, edit.path.wstring(), edit.path.stem().c_str(),
+                              {region, units, edit.document, edit.space});
+}
+
+void region_edited(HWND owner, const std::wstring &path, const ManualSections::Selection &selection) {
+    try {
+        auto &edit = saved_edit(owner, *selection.document->database(), selection.space, path);
+        edit.region.edit(selection_definition(selection));
+        queue({owner, selection.document, selection.space, Bridge::Action::SaveRegion, fs::path(path).stem().wstring(),
+               path, edit.region.current()});
+    } catch (const std::exception &error) {
+        report(owner, {false, true, false, CString(error.what()), Bridge::Action::SaveRegion});
+    }
+}
+
+AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color,
+                        const std::optional<AcCmColor> &sourceColor = {}) {
     auto table = open<AcDbLayerTable>(db.layerTableId(), AcDb::kForWrite);
     AcDbObjectId id;
     if (table->has(name.c_str())) {
@@ -275,7 +456,7 @@ AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color)
     check(record->setName(name.c_str()), "Invalid section layer name.");
     AcCmColor value;
     value.setColorIndex(color);
-    record->setColor(value);
+    record->setColor(sourceColor.value_or(value));
     check(table->add(id, record.get()), "Could not create section layer.");
     record.release()->close();
     return id;
@@ -315,40 +496,70 @@ void add_level(AcDbDatabase &db, const BuildingLevel &level, double width, AcDbO
     append(db, std::make_unique<AcDbLine>(AcGePoint3d{x - r, y, 0}, AcGePoint3d{x + r, y, 0}), layerId);
     append(db, std::make_unique<AcDbLine>(AcGePoint3d{x, y - r, 0}, AcGePoint3d{x, y + r, 0}), layerId);
     for (double sign : {1.0, -1.0}) {
+        // Let AutoCAD extract an explicitly closed sector boundary. A raw hatch
+        // vertex array does not carry AcDbPolyline's closed flag.
+        auto boundary = std::make_unique<AcDbPolyline>(3);
+        check(boundary->addVertexAt(0, {x, y}), "Could not start level marker sector.");
+        check(boundary->addVertexAt(1, {x + sign * r, y}, std::tan(std::numbers::pi / 8)),
+              "Could not draw level marker quarter arc.");
+        check(boundary->addVertexAt(2, {x, y + sign * r}), "Could not finish level marker sector.");
+        boundary->setClosed(true);
+        const auto boundaryId = append(db, std::move(boundary), layerId);
+
         auto hatch = std::make_unique<AcDbHatch>();
         hatch->setDatabaseDefaults(&db);
         check(hatch->setPattern(AcDbHatch::kPreDefined, L"SOLID"), "Could not configure level marker fill.");
         check(hatch->setAssociative(false), "Could not configure level marker.");
-        AcGePoint2dArray vertices;
-        AcGeDoubleArray bulges;
-        vertices.append({x, y});
-        vertices.append({x + sign * r, y});
-        vertices.append({x, y + sign * r});
-        bulges.append(0);
-        bulges.append(std::tan(std::numbers::pi / 8));
-        bulges.append(0);
-        check(hatch->appendLoop(AcDbHatch::kExternal, vertices, bulges), "Could not draw filled level quadrant.");
         const auto id = append(db, std::move(hatch), layerId);
         auto stored = open<AcDbHatch>(id, AcDb::kForWrite);
+        AcDbObjectIdArray boundaries;
+        boundaries.append(boundaryId);
+        check(stored->appendLoop(AcDbHatch::kExternal, boundaries), "Could not draw filled level quadrant.");
         check(stored->evaluateHatch(), "Could not evaluate level marker fill.");
+        double area = 0;
+        check(stored->getArea(area), "Could not verify level marker fill.");
+        const double expectedArea = std::numbers::pi * r * r / 4;
+        if (std::abs(area - expectedArea) > expectedArea * 1e-6)
+            throw std::runtime_error("Level marker fill did not form a complete quarter circle.");
+        // The non-associative hatch retains the extracted loop. Remove its
+        // construction polyline so only the circle, cross and fill remain.
+        check(open<AcDbPolyline>(boundaryId, AcDb::kForWrite)->erase(),
+              "Could not remove level marker construction boundary.");
     }
     CString caption;
     caption.Format(L"%s  %+.3f m", level.name.c_str(), y / 1000);
     append(db, std::make_unique<AcDbText>(AcGePoint3d{x, y + 110, 0}, caption, AcDbObjectId::kNull, 75), layerId);
 }
 
-void write_drawing(AcDbDatabase &output, SectionProjection &projection, const SectionPlan &plan,
+void write_drawing(AcDbDatabase &output, AcDbDatabase &source, SectionProjection &projection, const SectionPlan &plan,
                    const std::wstring &name) {
     check(output.setInsunits(AcDb::kUnitsMillimeters), "Could not set output units.");
     const auto hidden = hidden_type(output);
+    // Generated network outlines are ByLayer. Their visible color may differ
+    // from the registration palette and may be an RGB True Color.
+    std::map<std::wstring, AcCmColor> sourceColors;
+    {
+        auto layers = open<AcDbLayerTable>(source.layerTableId());
+        for (const auto &curve : projection.curves) {
+            if (sourceColors.contains(curve.layer) || !layers->has(curve.layer.c_str()))
+                continue;
+            AcDbObjectId id;
+            check(layers->getAt(curve.layer.c_str(), id), "Could not find source network layer.");
+            sourceColors.emplace(curve.layer, open<AcDbLayerTableRecord>(id)->color());
+        }
+    }
     AcDbExtents bounds;
     for (auto &curve : projection.curves) {
         AcDbExtents extents;
         check(curve.entity->getGeomExtents(extents), "Could not measure section geometry.");
         bounds.addExt(extents);
-        const auto id = append(output, std::move(curve.entity), make_layer(output, curve.layer, curve.color));
+        const auto sourceColor = sourceColors.find(curve.layer);
+        const bool byLayer = sourceColor != sourceColors.end();
+        const auto layerId = make_layer(output, curve.layer, curve.color,
+                                        byLayer ? std::optional<AcCmColor>(sourceColor->second) : std::nullopt);
+        const auto id = append(output, std::move(curve.entity), layerId);
         auto stored = open<AcDbEntity>(id, AcDb::kForWrite);
-        check(stored->setColorIndex(curve.color), "Could not preserve network color.");
+        check(stored->setColorIndex(byLayer ? 256 : curve.color), "Could not preserve network color.");
         if (curve.hidden)
             check(stored->setLinetype(hidden), "Could not assign hidden linetype.");
         else
@@ -424,13 +635,41 @@ void open_file(void *value) {
     }
 }
 
+class RegionHistory final : public AcEditorReactor {
+    void commandEnded(const ACHAR *command) override {
+        CString name(command);
+        name.MakeUpper();
+        name.TrimLeft(L"_.");
+        if (name != L"U" && name != L"UNDO" && name != L"REDO" && name != L"MREDO")
+            return;
+        auto *doc = acDocManager->mdiActiveDocument();
+        if (!doc || pending)
+            return;
+        try {
+            for (auto &[id, edit] : edits) {
+                if (edit.document != doc || edit.space != doc->database()->currentSpaceId())
+                    continue;
+                edit.region.edit(
+                    read_pending(*doc->database(), edit.space, edit.path).value_or(edit.region.generated_definition()));
+                if (ManualSections::SavedVisible(edit.path.wstring()))
+                    show_edit(edit);
+                report(edit.owner, {false, true, true, L"Section region history updated.", Bridge::Action::SaveRegion});
+            }
+        } catch (const std::exception &error) {
+            acutPrintf(L"\nSection region history: %hs", error.what());
+        }
+    }
+} history;
+
 class Documents final : public AcApDocManagerReactor {
     void documentToBeDestroyed(AcApDocument *doc) override {
+        std::erase_if(edits, [&](const auto &pair) { return pair.second.document == doc; });
         if (pending && pending->document == doc) {
             report(pending->owner,
                    {false, true, false, L"Section operation cancelled because its source drawing closed.",
                     pending->action});
             pending.reset();
+            ManualSections::EnableEditing(true);
         }
     }
 
@@ -440,6 +679,7 @@ class Documents final : public AcApDocManagerReactor {
                    {false, true, false, L"Section operation cancelled because the active drawing changed.",
                     pending->action});
             pending.reset();
+            ManualSections::EnableEditing(true);
         }
         for (const auto &[owner, state] : statuses)
             if (::IsWindow(owner))
@@ -450,11 +690,18 @@ class Documents final : public AcApDocManagerReactor {
 
 void Initialize() {
     Bridge::SetHandlers({generate, action, status, list, validate, detach});
+    ManualSections::SetSavedChangedHandler(region_edited);
     acDocManager->addReactor(&documents);
+    acedEditor->addReactor(&history);
 }
 
 void Shutdown() {
     Bridge::SetHandlers({});
+    ManualSections::SetSavedChangedHandler(nullptr);
+    ManualSections::HideOwned(nullptr);
+    ManualSections::EnableEditing(true);
+    edits.clear();
+    acedEditor->removeReactor(&history);
     acDocManager->removeReactor(&documents);
     pending.reset();
     statuses.clear();
@@ -465,6 +712,13 @@ void ExecutePending() {
         return;
     const auto request = *pending;
     pending.reset();
+
+    struct EditingGuard {
+        ~EditingGuard() {
+            ManualSections::EnableEditing(true);
+        }
+    } guard;
+
     try {
         if (!::IsWindow(request.owner) || acDocManager->mdiActiveDocument() != request.document ||
             request.document->database()->currentSpaceId() != request.space)
@@ -474,17 +728,49 @@ void ExecutePending() {
             acDocManager->executeInApplicationContext(open_file, new Pending(request));
             return;
         }
+        if (request.action == Bridge::Action::ToggleRegion || request.action == Bridge::Action::ReverseRegion ||
+            request.action == Bridge::Action::SaveRegion) {
+            auto &edit = saved_edit(request.owner, source, request.space, request.file);
+            if (request.action == Bridge::Action::ToggleRegion) {
+                if (ManualSections::SavedVisible(request.file.wstring()))
+                    ManualSections::HideSaved(request.file.wstring());
+                else
+                    show_edit(edit);
+            } else {
+                if (request.action == Bridge::Action::ReverseRegion) {
+                    auto definition = edit.region.current();
+                    definition.reverse = !definition.reverse;
+                    edit.region.edit(definition);
+                }
+                persist_edit(source, edit);
+                if (ManualSections::SavedVisible(request.file.wstring()))
+                    show_edit(edit);
+            }
+            CString message = request.action == Bridge::Action::ToggleRegion ? L"Section region visibility updated."
+                              : edit.region.needs_regeneration()
+                                  ? L"Section region updated. Regenerate to apply changes."
+                                  : L"Section region restored to its generated definition.";
+            report(request.owner, {false, true, true, message, request.action});
+            return;
+        }
         if (request.action == Bridge::Action::Remove) {
             require_closed(request.file);
             if (!::DeleteFileW(request.file.c_str()))
                 throw std::runtime_error("Could not delete section DWG. Close it first.");
+            ManualSections::HideSaved(request.file.wstring());
+            const auto found = edits.find(edit_key(source, request.space, request.file));
+            if (found != edits.end()) {
+                found->second.region.generated();
+                persist_edit(source, found->second);
+                edits.erase(found);
+            }
             report(request.owner, {false, true, true, CString(request.name.c_str()) + L" deleted.", request.action});
             return;
         }
         auto work = request;
         if (request.action == Bridge::Action::Regenerate) {
             require_closed(work.file);
-            work.definition = read_definition(work.file, source, work.space);
+            work.definition = saved_edit(work.owner, source, work.space, work.file).region.current();
         } else {
             const auto error = validate(work.name.c_str());
             if (!error.IsEmpty())
@@ -517,7 +803,7 @@ void ExecutePending() {
         if (projection.curves.empty())
             throw std::runtime_error("No modeled network geometry intersects the section volume.");
         AcDbDatabase output(true, false);
-        write_drawing(output, projection, plan, work.name);
+        write_drawing(output, source, projection, plan, work.name);
         store_definition(output, source, work);
         save_drawing(output, work.file, work.action == Bridge::Action::Regenerate);
         CString message(work.name.c_str());
@@ -525,8 +811,25 @@ void ExecutePending() {
         if (!plan.level)
             message += L"No level information; no vertical limits were applied. ";
         message += L"Use Open to view the saved drawing.";
+        auto &edit = saved_edit(work.owner, source, work.space, work.file);
+        edit.region.edit(*work.definition);
+        edit.region.generated();
+        try {
+            persist_edit(source, edit);
+        } catch (const std::exception &error) {
+            message += L" Pending region state could not be cleared: ";
+            message += CString(error.what());
+        }
         if (work.action == Bridge::Action::Generate)
             ManualSectionSelection::Clear(work.owner);
+        if (work.action == Bridge::Action::Generate || ManualSections::SavedVisible(work.file.wstring())) {
+            try {
+                show_edit(edit);
+            } catch (const std::exception &error) {
+                message += L" Region preview could not be shown: ";
+                message += CString(error.what());
+            }
+        }
         report(work.owner, {false, true, true, message, work.action});
         acutPrintf(L"\nSection saved: %s (%d visible, %d hidden curves)", work.file.c_str(), projection.visible,
                    projection.hidden);
