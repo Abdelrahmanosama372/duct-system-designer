@@ -9,6 +9,7 @@
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
+#include "dbcolor.h"
 #include "dbdict.h"
 #include "dbents.h"
 #include "dbhatch.h"
@@ -264,7 +265,8 @@ SectionDefinition read_definition(const fs::path &path, AcDbDatabase &source, Ac
     return definition;
 }
 
-AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color) {
+AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color,
+                        const std::optional<AcCmColor> &sourceColor = {}) {
     auto table = open<AcDbLayerTable>(db.layerTableId(), AcDb::kForWrite);
     AcDbObjectId id;
     if (table->has(name.c_str())) {
@@ -275,7 +277,7 @@ AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color)
     check(record->setName(name.c_str()), "Invalid section layer name.");
     AcCmColor value;
     value.setColorIndex(color);
-    check(record->setColor(value), "Could not set layer color.");
+    check(record->setColor(sourceColor.value_or(value)), "Could not set layer color.");
     check(table->add(id, record.get()), "Could not create section layer.");
     record.release()->close();
     return id;
@@ -337,18 +339,35 @@ void add_level(AcDbDatabase &db, const BuildingLevel &level, double width, AcDbO
     append(db, std::make_unique<AcDbText>(AcGePoint3d{x, y + 110, 0}, caption, AcDbObjectId::kNull, 75), layerId);
 }
 
-void write_drawing(AcDbDatabase &output, SectionProjection &projection, const SectionPlan &plan,
+void write_drawing(AcDbDatabase &output, AcDbDatabase &source, SectionProjection &projection, const SectionPlan &plan,
                    const std::wstring &name) {
     check(output.setInsunits(AcDb::kUnitsMillimeters), "Could not set output units.");
     const auto hidden = hidden_type(output);
+    // Generated network outlines are ByLayer. Their visible color may differ
+    // from the registration palette and may be an RGB True Color.
+    std::map<std::wstring, AcCmColor> sourceColors;
+    {
+        auto layers = open<AcDbLayerTable>(source.layerTableId());
+        for (const auto &curve : projection.curves) {
+            if (sourceColors.contains(curve.layer) || !layers->has(curve.layer.c_str()))
+                continue;
+            AcDbObjectId id;
+            check(layers->getAt(curve.layer.c_str(), id), "Could not find source network layer.");
+            sourceColors.emplace(curve.layer, open<AcDbLayerTableRecord>(id)->color());
+        }
+    }
     AcDbExtents bounds;
     for (auto &curve : projection.curves) {
         AcDbExtents extents;
         check(curve.entity->getGeomExtents(extents), "Could not measure section geometry.");
         bounds.addExt(extents);
-        const auto id = append(output, std::move(curve.entity), make_layer(output, curve.layer, curve.color));
+        const auto sourceColor = sourceColors.find(curve.layer);
+        const bool byLayer = sourceColor != sourceColors.end();
+        const auto layerId = make_layer(output, curve.layer, curve.color,
+                                        byLayer ? std::optional<AcCmColor>(sourceColor->second) : std::nullopt);
+        const auto id = append(output, std::move(curve.entity), layerId);
         auto stored = open<AcDbEntity>(id, AcDb::kForWrite);
-        check(stored->setColorIndex(curve.color), "Could not preserve network color.");
+        check(stored->setColorIndex(byLayer ? 256 : curve.color), "Could not preserve network color.");
         if (curve.hidden)
             check(stored->setLinetype(hidden), "Could not assign hidden linetype.");
         else
@@ -517,7 +536,7 @@ void ExecutePending() {
         if (projection.curves.empty())
             throw std::runtime_error("No modeled network geometry intersects the section volume.");
         AcDbDatabase output(true, false);
-        write_drawing(output, projection, plan, work.name);
+        write_drawing(output, source, projection, plan, work.name);
         store_definition(output, source, work);
         save_drawing(output, work.file, work.action == Bridge::Action::Regenerate);
         CString message(work.name.c_str());
