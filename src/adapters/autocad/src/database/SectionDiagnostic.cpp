@@ -55,7 +55,7 @@ AcDbObjectId layer(AcDbDatabase &database, const wchar_t *name, short color) {
     check(record->setName(name), "Could not name diagnostic layer");
     AcCmColor value;
     value.setColorIndex(color);
-    check(record->setColor(value), "Could not color diagnostic layer");
+    record->setColor(value);
     check(table->add(id, record.get()), "Could not create diagnostic layer");
     record.release()->close();
     return id;
