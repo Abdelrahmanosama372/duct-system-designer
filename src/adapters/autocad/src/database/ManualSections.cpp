@@ -27,6 +27,35 @@ constexpr COLORREF boundaryColor = RGB(66, 174, 181); // Brighter dashed perimet
 constexpr COLORREF sectionColor = RGB(49, 140, 150);  // Muted teal arrows and label #318C96.
 constexpr int transientOrder = 129;
 
+// ObjectARX display/capture calls can dispatch window messages synchronously.
+// Never re-enter section interaction while its owning state is being changed.
+unsigned interactionDepth = 0, redrawSuppression = 0;
+
+struct InteractionScope {
+    InteractionScope() {
+        ++interactionDepth;
+    }
+
+    ~InteractionScope() {
+        --interactionDepth;
+    }
+};
+
+struct SuppressRedraw {
+    SuppressRedraw() {
+        ++redrawSuppression;
+    }
+
+    ~SuppressRedraw() {
+        --redrawSuppression;
+    }
+};
+
+void refresh_display() {
+    if (!redrawSuppression)
+        acedUpdateDisplay();
+}
+
 AcGePoint3d ge(Point p) {
     return {p.x, p.y, p.z};
 }
@@ -362,7 +391,7 @@ public:
         AcArray<int> viewportIds;
         if (auto *manager = acgiGetTransientManager())
             manager->updateTransient(this, viewportIds);
-        acedUpdateDisplay();
+        refresh_display();
     }
 
     std::optional<ViewState> View(int number) {
@@ -436,32 +465,37 @@ void end_capture() {
     restore_cursor();
 }
 
+void erase_drawable(std::unique_ptr<Preview> drawable) {
+    if (!drawable)
+        return;
+    AcArray<int> views;
+    if (auto *manager = acgiGetTransientManager())
+        manager->eraseTransient(drawable.get(), views);
+    // Ownership remains local until removal has returned; callbacks cannot find
+    // the drawable in preview/savedOverlays and attempt to erase it a second time.
+}
+
 void erase_preview() {
-    if (preview) {
-        AcArray<int> views;
-        if (auto *manager = acgiGetTransientManager())
-            manager->eraseTransient(preview.get(), views);
-        preview.reset();
-    }
+    erase_drawable(std::move(preview));
 }
 
 void clear(HWND owner) {
+    InteractionScope interaction;
     if (!workflow || (owner && workflow->owner != owner))
         return;
     if (!workflow->savedPath.empty()) {
         deactivate_saved();
         return;
     }
-    if (workflow->busy && executingToken == workflow->token && acDocManager->mdiActiveDocument() == workflow->document)
-        acDocManager->sendStringToExecute(workflow->document, L"\x03\x03", true, false, false);
-    end_capture();
-    erase_preview();
-    workflow->busy = false;
-    workflow->region.reset();
-    workflow->message.Empty();
-    notify();
+    auto previous = std::move(*workflow);
     workflow.reset();
-    acedUpdateDisplay();
+    end_capture();
+    if (previous.busy && executingToken == previous.token && acDocManager->mdiActiveDocument() == previous.document)
+        acDocManager->sendStringToExecute(previous.document, L"\x03\x03", true, false, false);
+    erase_preview();
+    if (::IsWindow(previous.owner))
+        ::PostMessage(previous.owner, ManualSectionSelection::Changed, 0, 0);
+    refresh_display();
 }
 
 bool current() {
@@ -478,6 +512,7 @@ Status status(HWND owner) {
 }
 
 void show_preview() {
+    InteractionScope interaction;
     if (!workflow || !workflow->region)
         return;
     if (!preview) {
@@ -496,6 +531,7 @@ void show_preview() {
 }
 
 void change_direction(HWND owner, int direction) {
+    InteractionScope interaction;
     if (!workflow || workflow->owner != owner || !workflow->savedPath.empty())
         return;
     if (!current()) {
@@ -514,6 +550,7 @@ void change_direction(HWND owner, int direction) {
 }
 
 void change_name(HWND owner, const CString &value) {
+    InteractionScope interaction;
     if (!workflow || workflow->owner != owner || !workflow->savedPath.empty())
         return;
     CString name = value;
@@ -530,6 +567,7 @@ void change_name(HWND owner, const CString &value) {
 }
 
 bool request(HWND owner, int direction) {
+    InteractionScope interaction;
     if (workflow && !workflow->savedPath.empty())
         deactivate_saved();
     if (workflow && workflow->busy)
@@ -699,6 +737,7 @@ void hover(int handle) {
 }
 
 void finish_drag(bool cancelled) {
+    InteractionScope interaction;
     if (!drag || !workflow)
         return;
     if (cancelled)
@@ -718,36 +757,47 @@ void finish_drag(bool cancelled) {
 }
 
 void deactivate_saved() {
+    InteractionScope interaction;
     if (!workflow || workflow->savedPath.empty())
         return;
     if (drag)
         workflow->region = drag->original;
     end_capture();
-    auto &saved = savedOverlays.at(workflow->savedPath);
-    saved.state = *workflow;
-    saved.state.hover = -1;
-    if (preview)
-        preview->Update(*workflow->region, -1, -1, workflow->name, workflow->unitsPerMm, false);
-    saved.drawable = std::move(preview);
+    auto previous = std::move(*workflow);
     workflow.reset();
+    const auto found = savedOverlays.find(previous.savedPath);
+    if (found == savedOverlays.end()) {
+        erase_preview();
+        return;
+    }
+    previous.hover = -1;
+    found->second.state = std::move(previous);
+    found->second.drawable = std::move(preview);
+    const auto &saved = found->second;
+    if (saved.drawable)
+        saved.drawable->Update(*saved.state.region, -1, -1, saved.state.name, saved.state.unitsPerMm, false);
 }
 
 void hide_saved(const std::wstring &path) {
-    if (workflow && workflow->savedPath == path)
-        deactivate_saved();
-    const auto found = savedOverlays.find(path);
-    if (found == savedOverlays.end())
-        return;
-    if (found->second.drawable) {
-        AcArray<int> views;
-        if (auto *manager = acgiGetTransientManager())
-            manager->eraseTransient(found->second.drawable.get(), views);
+    InteractionScope interaction;
+    // Extract before calling ObjectARX. Removal must never redraw/re-register an
+    // active overlay or leave map iterators/references exposed to nested messages.
+    const auto key = path;
+    auto removed = savedOverlays.extract(key);
+    std::unique_ptr<Preview> active;
+    if (workflow && workflow->savedPath == key) {
+        end_capture();
+        active = std::move(preview);
+        workflow.reset();
     }
-    savedOverlays.erase(found);
-    acedUpdateDisplay();
+    erase_drawable(std::move(active));
+    if (!removed.empty())
+        erase_drawable(std::move(removed.mapped().drawable));
+    refresh_display();
 }
 
 void activate_saved(const std::wstring &path) {
+    InteractionScope interaction;
     if (workflow && workflow->savedPath.empty())
         return; // Finish/cancel a new cut first.
     if (workflow && workflow->savedPath == path)
@@ -811,6 +861,7 @@ std::wstring pick_saved(CPoint cursor, int viewport) {
 }
 
 void prune_saved_context() {
+    InteractionScope interaction;
     auto *doc = acDocManager->mdiActiveDocument();
     std::vector<std::wstring> paths;
     std::vector<HWND> owners;
@@ -827,6 +878,9 @@ void prune_saved_context() {
 }
 
 bool filter_message(MSG *message) {
+    if (interactionDepth)
+        return false;
+    InteractionScope interaction;
     try {
         prune_saved_context();
         if (!editingEnabled || (workflow && workflow->busy) || (!workflow && savedOverlays.empty()))
@@ -933,23 +987,40 @@ bool filter_message(MSG *message) {
     return false;
 }
 
+// Release transients while the departing document still owns the graphics
+// context. Cleanup must not regenerate graphics during document destruction.
+void release_document(AcApDocument *document) {
+    InteractionScope interaction;
+    SuppressRedraw redraw;
+    std::vector<std::wstring> paths;
+    for (const auto &[path, saved] : savedOverlays)
+        if (saved.state.document == document)
+            paths.push_back(path);
+    for (const auto &path : paths)
+        hide_saved(path);
+    if (workflow && workflow->document == document)
+        clear(nullptr);
+}
+
 class Documents final : public AcApDocManagerReactor {
+    void documentToBeDeactivated(AcApDocument *document) override {
+        release_document(document);
+    }
+
     void documentToBeDestroyed(AcApDocument *document) override {
-        std::vector<std::wstring> paths;
-        for (const auto &[path, saved] : savedOverlays)
-            if (saved.state.document == document)
-                paths.push_back(path);
-        for (const auto &path : paths)
-            hide_saved(path);
-        if (workflow && workflow->document == document)
-            clear(nullptr);
+        release_document(document);
     }
 
     void documentBecameCurrent(AcApDocument *document) override {
-        HideOwned(nullptr);
+        InteractionScope interaction;
+        SuppressRedraw redraw;
+        // Fallback for non-UI current-document changes. Normal MDI switching has
+        // already detached the outgoing document's drawables before this point.
+        prune_saved_context();
         if (workflow && workflow->document != document)
             clear(nullptr);
     }
+
 } documents;
 } // namespace
 
@@ -993,6 +1064,7 @@ void HideSaved(const std::wstring &path) {
 }
 
 void HideOwned(HWND owner) {
+    InteractionScope interaction;
     std::vector<std::wstring> paths;
     for (const auto &[path, saved] : savedOverlays)
         if (!owner || saved.state.owner == owner)
@@ -1002,6 +1074,7 @@ void HideOwned(HWND owner) {
 }
 
 void ShowSaved(HWND owner, const std::wstring &path, const CString &name, const Selection &selection, bool activate) {
+    InteractionScope interaction;
     if (!selection.document || selection.document != acDocManager->mdiActiveDocument() ||
         selection.space != selection.document->database()->currentSpaceId())
         throw std::runtime_error("Activate the section's source drawing and layout to show its region.");
@@ -1033,10 +1106,11 @@ void ShowSaved(HWND owner, const std::wstring &path, const CString &name, const 
         saved.drawable->Update(selection.region, -1, -1, name, selection.units_per_mm, false);
     if (wasActive || activate)
         activate_saved(path);
-    acedUpdateDisplay();
+    refresh_display();
 }
 
 void ExecutePendingPick() {
+    InteractionScope interaction;
     if (!workflow || !workflow->busy)
         return;
     const auto token = workflow->token;
