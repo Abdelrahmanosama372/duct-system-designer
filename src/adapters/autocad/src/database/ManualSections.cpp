@@ -811,6 +811,12 @@ void Shutdown() {
     clear(nullptr);
 }
 
+std::optional<Selection> Current(HWND owner) {
+    if (!current() || workflow->owner != owner || workflow->busy || !workflow->region)
+        return {};
+    return Selection{*workflow->region, workflow->unitsPerMm, workflow->document, workflow->space};
+}
+
 void ExecutePendingPick() {
     if (!workflow || !workflow->busy)
         return;

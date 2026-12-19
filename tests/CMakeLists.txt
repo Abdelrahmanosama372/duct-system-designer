@@ -40,6 +40,7 @@ set_target_properties(geometry_tests PROPERTIES CXX_EXTENSIONS OFF)
 gtest_discover_tests(geometry_tests NO_PRETTY_VALUES)
 
 add_executable(application_tests
+    application/test_section_generation.cpp
     application/test_application.cpp
     application/test_multi_level_network.cpp
     application/test_multi_level_topology.cpp

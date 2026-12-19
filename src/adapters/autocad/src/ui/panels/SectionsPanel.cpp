@@ -1,5 +1,6 @@
 #include "autocad/ui/panels/SectionsPanel.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
+#include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
 #include <algorithm>
 #include <cwctype>
@@ -21,6 +22,7 @@ ON_WM_CREATE()
 ON_WM_ERASEBKGND()
 ON_WM_DESTROY()
 ON_MESSAGE(ManualSectionSelection::Changed, OnSectionSelectionChanged)
+ON_MESSAGE(ManualSectionGeneration::Changed, OnSectionGenerationChanged)
 END_MESSAGE_MAP()
 
 int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
@@ -30,7 +32,7 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
     ReferenceTypography();
     Label(L"Sections", SC_TITLE, true).SetFont(&m_title);
     static_cast<UiHeading *>(GetDlgItem(SC_TITLE))->SetPlainTitle();
-    Label(L"Section management · UI preview", SC_SUBTITLE);
+    Label(L"Section drawings from registered networks", SC_SUBTITLE);
     Label(L"Section workflow", SC_WORKFLOW_LABEL);
     auto &manual = static_cast<UiButton &>(Control<CButton>(L"Manual Sections", BS_PUSHBUTTON, SC_WORKFLOW_MANUAL));
     manual.SetIcon(UiButton::Icon::Scissors);
@@ -64,6 +66,8 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
     auto &name = static_cast<UiEdit &>(Control<CEdit>(L"", ES_AUTOHSCROLL, SC_NAME));
     name.SetLimitText(80);
     name.SetPlaceholder(L"e.g. Section C-C");
+    Label(L"", SC_NAME_ERROR);
+    UiStyle::TextColor(*GetDlgItem(SC_NAME_ERROR), UiStyle::Colors(m_hWnd).amber);
     Label(L"Section definition", SC_DEFINITION, true);
     static_cast<UiHeading *>(GetDlgItem(SC_DEFINITION))->SetNumber(2);
     Label(L"Cut Line", SC_CUT_LABEL).SetFont(&m_cardTitle);
@@ -125,6 +129,7 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
         UiStyle::TextColor(*GetDlgItem(id), UiStyle::Colors(m_hWnd).muted);
     m_dynamicStart = m_controls.size();
     m_layoutReady = true;
+    RefreshSaved();
     BuildCards();
     RefreshControls(true);
     return 0;
@@ -152,7 +157,7 @@ void AnalysisSectionsPage::BuildCards() {
         badge->SetFont(&m_font);
         m_controls.push_back(std::move(badge));
         if (manual) {
-            Label(confirming ? CString(L"Remove this section from the preview list?") : m_manual[i].path, card.path)
+            Label(confirming ? CString(L"Delete this section DWG?") : m_manual[i].path, card.path)
                 .ModifyStyle(0, SS_ENDELLIPSIS);
             UiStyle::TextColor(*GetDlgItem(card.path),
                                confirming ? UiStyle::Colors(m_hWnd).amber : UiStyle::Colors(m_hWnd).muted);
@@ -219,11 +224,21 @@ void AnalysisSectionsPage::RefreshControls(bool resetScroll) {
     CString name;
     GetDlgItemText(SC_NAME, name);
     name.Trim();
+    const CString nameError = ManualSectionGeneration::Validate(name);
+    SetDlgItemText(SC_GENERATE_SECTION, m_generating ? L"Generating..." : L"Generate Section");
+    SetDlgItemText(SC_NAME_ERROR, nameError);
+    GetDlgItem(SC_NAME_ERROR)->ShowWindow(form && !nameError.IsEmpty() ? SW_SHOW : SW_HIDE);
     GetDlgItem(SC_GENERATE_SECTION)
-        ->EnableWindow(!name.IsEmpty() && m_cutSelected && !m_selectionBusy && m_direction >= 0);
-    GetDlgItem(SC_CUT)->EnableWindow(!m_selectionBusy);
-    GetDlgItem(SC_DIRECTION_ONE)->EnableWindow(TRUE);
-    GetDlgItem(SC_DIRECTION_TWO)->EnableWindow(TRUE);
+        ->EnableWindow(!name.IsEmpty() && nameError.IsEmpty() && m_cutSelected && !m_selectionBusy && !m_generating &&
+                       m_direction >= 0);
+    GetDlgItem(SC_CUT)->EnableWindow(!m_selectionBusy && !m_generating);
+    for (UINT id : {SC_NAME, SC_DIRECTION_ONE, SC_DIRECTION_TWO, SC_CANCEL, SC_BACK, SC_CREATE, SC_WORKFLOW_MANUAL,
+                    SC_WORKFLOW_CLASH})
+        GetDlgItem(id)->EnableWindow(!m_generating);
+    for (const auto &card : m_cards)
+        for (UINT id : {card.open, card.regenerate, card.remove})
+            if (auto *control = GetDlgItem(id))
+                control->EnableWindow(!m_generating);
     SetDlgItemText(SC_CUT_STATUS, m_selectionBusy
                                       ? L"Specify two section points in the drawing…"
                                       : (m_cutSelected ? L"Section region selected" : L"No cut line selected"));
@@ -235,18 +250,20 @@ void AnalysisSectionsPage::RefreshControls(bool resetScroll) {
     GetDlgItem(SC_NOTICE)->ShowWindow(m_noticeSuccess ? SW_SHOW : SW_HIDE);
     SetDlgItemText(SC_NOTICE, m_notice);
     UiStyle::TextColor(*GetDlgItem(SC_NOTICE),
-                       m_noticeSuccess ? UiStyle::Colors(m_hWnd).success : UiStyle::Colors(m_hWnd).muted);
+                       m_noticeError ? UiStyle::Colors(m_hWnd).amber : UiStyle::Colors(m_hWnd).success);
     if (resetScroll)
         m_scroll = 0;
     m_presentationReady = false;
     Relayout();
 }
 
-void AnalysisSectionsPage::Notify(const CString &message) {
+void AnalysisSectionsPage::Notify(const CString &message, bool success) {
+    m_noticeError = !success;
     m_notice = message;
     m_noticeSuccess = true;
     SetDlgItemText(SC_NOTICE, message);
-    UiStyle::TextColor(*GetDlgItem(SC_NOTICE), UiStyle::Colors(m_hWnd).success);
+    UiStyle::TextColor(*GetDlgItem(SC_NOTICE),
+                       success ? UiStyle::Colors(m_hWnd).success : UiStyle::Colors(m_hWnd).amber);
     GetDlgItem(SC_NOTICE)->ShowWindow(SW_SHOW);
     m_presentationReady = false;
     Relayout();
@@ -264,6 +281,7 @@ void AnalysisSectionsPage::SetDirection(int direction) {
 }
 
 void AnalysisSectionsPage::OnDestroy() {
+    ManualSectionGeneration::Detach(m_hWnd);
     ManualSectionSelection::Clear(m_hWnd);
     ScrollPage::OnDestroy();
 }
@@ -288,24 +306,43 @@ void AnalysisSectionsPage::SelectViewType(int type) {
     }
 }
 
+void AnalysisSectionsPage::RefreshSaved() {
+    m_manual.clear();
+    int id = 1;
+    for (const auto &record : ManualSectionGeneration::List())
+        m_manual.push_back({id++, record.name, record.path});
+}
+
+LRESULT AnalysisSectionsPage::OnSectionGenerationChanged(WPARAM, LPARAM) {
+    const auto status = ManualSectionGeneration::Read(m_hWnd);
+    m_generating = status.busy;
+    if (status.busy && !status.message.IsEmpty())
+        Notify(status.message);
+    if (status.completed) {
+        if (status.success && status.action == ManualSectionGeneration::Action::Generate) {
+            m_cutSelected = false;
+            m_creating = false;
+        }
+        if (!status.message.IsEmpty())
+            Notify(status.message, status.success);
+        m_deleteSection.reset();
+    }
+    RefreshSaved();
+    BuildCards();
+    RefreshControls(status.completed && status.success);
+    return 0;
+}
+
 void AnalysisSectionsPage::GenerateSection() {
     CString name;
     GetDlgItemText(SC_NAME, name);
     name.Trim();
-    if (name.IsEmpty() || !m_cutSelected || m_selectionBusy || m_direction < 0)
+    if (name.IsEmpty() || !m_cutSelected || m_selectionBusy || m_generating || m_direction < 0)
         return;
-    CString file;
-    for (int i = 0; i < name.GetLength(); ++i)
-        file += std::iswalnum(name[i]) || name[i] == L'-' ? name[i] : L'_';
-    ManualSectionSelection::Clear(m_hWnd);
-    m_cutSelected = false;
-    m_manual.push_back({m_nextSection++, name, L"Sections/" + file + L".dwg"});
-    m_creating = false;
-    m_deleteSection.reset();
-    BuildCards();
-    Notify(name + L" generated successfully (preview only).");
-    RefreshControls(true);
-    GetDlgItem(SC_CREATE)->SetFocus();
+    m_generating = true;
+    if (!ManualSectionGeneration::Generate(m_hWnd, name))
+        OnSectionGenerationChanged(0, 0);
+    RefreshControls();
 }
 
 BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
@@ -315,11 +352,13 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
         GetDlgItemText(SC_NAME, name);
         name.Trim();
         ManualSectionSelection::SetName(m_hWnd, name);
-        GetDlgItem(SC_GENERATE_SECTION)->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction >= 0);
+        RefreshControls();
         return TRUE;
     }
     if (code != BN_CLICKED)
         return ScrollPage::OnCommand(wp, lp);
+    if (m_generating)
+        return TRUE;
     if (id == SC_WORKFLOW_MANUAL || id == SC_WORKFLOW_CLASH) {
         SelectWorkflow(id == SC_WORKFLOW_MANUAL ? 0 : 1);
         return TRUE;
@@ -393,17 +432,23 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
             continue;
         if (m_tab == 0) {
             const auto section = m_manual[i];
+            std::optional<ManualSectionGeneration::Action> operation;
             if (m_deleteSection == section.id) {
                 m_deleteSection.reset();
-                if (id == card.regenerate) {
-                    m_manual.erase(m_manual.begin() + i);
-                    Notify(section.name + L" removed from the preview list.");
-                } else
+                if (id == card.regenerate)
+                    operation = ManualSectionGeneration::Action::Remove;
+                else
                     Notify(L"Section removal cancelled.");
             } else if (id == card.remove)
                 m_deleteSection = section.id;
             else
-                Notify(section.name + (id == card.open ? L" opened (preview only)." : L" regenerated (preview only)."));
+                operation = id == card.open ? ManualSectionGeneration::Action::Open
+                                            : ManualSectionGeneration::Action::Regenerate;
+            if (operation) {
+                m_generating = true;
+                if (!ManualSectionGeneration::Request(m_hWnd, section.path, *operation))
+                    OnSectionGenerationChanged(0, 0);
+            }
         } else {
             const auto view = m_views[i];
             if (id == card.remove) {
@@ -510,6 +555,7 @@ void AnalysisSectionsPage::LayoutContent() {
         place(SC_INFORMATION, 28, 296, full, 28);
         place(SC_NAME_LABEL, 28, 342, full, 24);
         place(SC_NAME, 28, 374, full, 36);
+        place(SC_NAME_ERROR, 28, 414, full, 20);
         place(SC_DEFINITION, 28, 458, full, 28);
         place(SC_CUT_LABEL, 28, 502, full, 24);
         place(SC_CUT_HELP, 28, 534, full, 44);

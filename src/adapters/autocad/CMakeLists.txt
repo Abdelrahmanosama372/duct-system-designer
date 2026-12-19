@@ -52,6 +52,8 @@ add_library(DuctSystemDesignerUi MODULE
     src/database/Generated3DGeometry.cpp
     src/database/SolidBuilder.cpp
     src/database/SectionDiagnostic.cpp
+    src/database/SectionProjection.cpp
+    src/database/SectionGeneration.cpp
     src/database/AnnotationWriter.cpp
     src/database/NodNetworkRepository.cpp
     src/database/PersistentDrawingEntities.cpp

@@ -7,17 +7,14 @@ void Autocad::SectionDiagnostic::Execute() {
                L"DSD_ENABLE_SECTION_TEST=ON and the matching SDK utils/HlrApi directory.");
 }
 #else
-#include "Hlr.h"
 #include "acdocman.h"
 #include "adscodes.h"
-#include "autocad/database/SolidBuilder.h"
+#include "autocad/database/SectionProjection.h"
 #include "dbents.h"
 #include "dbsol3d.h"
 #include "dbsymtb.h"
 #include "gemat3d.h"
 #include "geometry/section_volume.hpp"
-#include <delayimp.h>
-#include <map>
 #include <memory>
 #include <numbers>
 #include <stdexcept>
@@ -27,39 +24,6 @@ void Autocad::SectionDiagnostic::Execute() {
 namespace Autocad::SectionDiagnostic {
 namespace {
 using namespace dsd::geometry;
-#if DSD_HLR_API_VERSION == 25
-constexpr char moduleName[] = "AsdkHlrApi25.dbx";
-constexpr wchar_t moduleNameW[] = L"AsdkHlrApi25.dbx";
-#elif DSD_HLR_API_VERSION == 26
-constexpr char moduleName[] = "AsdkHlrApi26.dbx";
-constexpr wchar_t moduleNameW[] = L"AsdkHlrApi26.dbx";
-#else
-#error Unsupported HLR API version
-#endif
-
-// Keep SEH in a leaf function without C++ objects requiring unwinding.
-HRESULT bind_hlr_imports() {
-    __try {
-        return __HrLoadAllImportsForDll(moduleName);
-    } __except (GetExceptionCode() == VcppException(ERROR_SEVERITY_ERROR, ERROR_MOD_NOT_FOUND) ||
-                        GetExceptionCode() == VcppException(ERROR_SEVERITY_ERROR, ERROR_PROC_NOT_FOUND)
-                    ? EXCEPTION_EXECUTE_HANDLER
-                    : EXCEPTION_CONTINUE_SEARCH) {
-        return E_FAIL;
-    }
-}
-
-void require_hlr() {
-    if ((!::GetModuleHandleW(moduleNameW) || !acrxServiceIsRegistered(AsdkHlrApiServiceName)) &&
-        !acrxLoadModule(moduleNameW, false))
-        throw std::runtime_error(std::string("Could not load ") + moduleName +
-                                 ". Install the matching HLR runtime in an AutoCAD support location. "
-                                 "The source drawing has not been changed.");
-    if (!acrxServiceIsRegistered(AsdkHlrApiServiceName) || FAILED(bind_hlr_imports()))
-        throw std::runtime_error(std::string("HLR service/imports unavailable. Check that ") + moduleName +
-                                 " matches this AutoCAD release and its dependencies are present.");
-    // Leave the module loaded: the delay import table retains its function addresses.
-}
 
 void check(Acad::ErrorStatus status, const char *message) {
     if (status != Acad::eOk)
@@ -78,18 +42,6 @@ template <class T> OpenObject<T> open(AcDbObjectId id, AcDb::OpenMode mode = AcD
     T *object = nullptr;
     check(acdbOpenObject(object, id, mode), "Could not open diagnostic drawing object");
     return OpenObject<T>{object};
-}
-
-AcGePoint3d point(Point3D p) {
-    return {p.x, p.y, p.z};
-}
-
-AcGeVector3d vector(Vector3D p) {
-    return {p.x, p.y, p.z};
-}
-
-Point3D point(const AcGePoint3d &p) {
-    return {p.x, p.y, p.z};
 }
 
 AcDbObjectId layer(AcDbDatabase &database, const wchar_t *name, short color) {
@@ -146,16 +98,6 @@ struct Fixture {
     short color;
 };
 
-// Own result records explicitly; input solids have their own RAII owners.
-// Empty the output array before the SDK collector's destructor sees it.
-struct MemoryCollector : AsdkHlrCollector {
-    ~MemoryCollector() {
-        for (int i = 0; i < mOutputData.logicalLength(); ++i)
-            delete mOutputData[i];
-        mOutputData.setLogicalLength(0);
-    }
-};
-
 Fixture duct(Point3D origin, double yaw, double pitch, double width, double height, double length, const wchar_t *name,
              short color) {
     const auto frame = ComponentPlacement3D::from_angles(origin, yaw, pitch);
@@ -172,35 +114,6 @@ std::vector<Fixture> scene() {
              L"DSD_TEST_GREEN_ELBOW", 3},
             duct({3400, 1200, 3600}, 0, std::numbers::pi / 2, 300, 300, 1000, L"DSD_TEST_LEVEL_CLIP", 30),
             duct({4500, 1200, 3000}, 0, 0, 300, 300, 400, L"DSD_TEST_OUTSIDE", 6)};
-}
-
-std::unique_ptr<AcDb3dSolid> clip(std::unique_ptr<AcDb3dSolid> solid, const SectionVolume &volume) {
-    AcGeMatrix3d transform;
-    transform.setToAlignCoordSys(point(volume.to_world({0, 0, 0})), vector(volume.right()), AcGeVector3d::kZAxis,
-                                 vector(volume.toward_viewer()), AcGePoint3d::kOrigin, AcGeVector3d::kXAxis,
-                                 AcGeVector3d::kYAxis, AcGeVector3d::kZAxis);
-    check(solid->transformBy(transform), "Could not transform solid to section frame");
-    AcDbExtents bounds;
-    check(solid->getGeomExtents(bounds), "Could not measure diagnostic solid");
-    const auto overlap = volume.intersect_bounds({point(bounds.minPoint()), point(bounds.maxPoint())});
-    if (!overlap)
-        return {};
-    // Missing vertical bounds are outside this solid's extents, so they do not
-    // introduce an artificial cut. Boolean intersection creates actual cut edges.
-    const double bottom = volume.bottom().value_or(bounds.minPoint().y - 1);
-    const double top = volume.top().value_or(bounds.maxPoint().y + 1);
-    auto cutter = BuildSolid(ExtrudedSolid{
-        {{0, bottom, 0}, {volume.width(), bottom, 0}, {volume.width(), top, 0}, {0, top, 0}}, {0, 0, -volume.depth()}});
-    check(solid->booleanOper(AcDb::kBoolIntersect, cutter.get()), "Could not clip diagnostic solid");
-    if (solid->isNull())
-        return {};
-    check(solid->getGeomExtents(bounds), "Could not measure clipped solid");
-    constexpr double tolerance = 1e-5;
-    if (bounds.minPoint().x < -tolerance || bounds.maxPoint().x > volume.width() + tolerance ||
-        bounds.minPoint().z < -volume.depth() - tolerance || bounds.maxPoint().z > tolerance ||
-        bounds.minPoint().y < bottom - tolerance || bounds.maxPoint().y > top + tolerance)
-        throw std::runtime_error("Solid clipping left geometry outside the section volume");
-    return solid;
 }
 
 struct PendingDrawing {
@@ -240,72 +153,27 @@ void open_as_new_drawing(AcDbDatabase &database) {
 }
 
 void generate(bool reverse) {
-    require_hlr();
-    // Same world rectangle for both views. Reverse looks from its far boundary.
     const double cutY = reverse ? 2000 : 0;
     SectionVolume volume{{0, cutY, 0}, {4000, cutY, 0}, 2000, reverse, 0, 4000};
-    auto fixtures = scene();
-    std::vector<std::unique_ptr<AcDb3dSolid>> solids;
-    std::map<const AcDbEntity *, const Fixture *> sources;
-    MemoryCollector collector;
-    collector.setDeleteState(false); // Solids remain owned by the vector.
-    for (const auto &fixture : fixtures) {
-        auto solid = clip(BuildSolid(fixture.shape), volume);
-        if (!solid)
-            continue;
-        sources.emplace(solid.get(), &fixture);
-        collector.addEntity(solid.get());
-        solids.push_back(std::move(solid));
-    }
-    if (solids.size() != 4)
-        throw std::runtime_error("Expected four clipped solids and one rejected outside solid");
-
-    AcGePoint3d target{0, 0, 0};
-    AcGeVector3d direction{0, 0, 1};
-    // Preserve entity identity; do not unite networks. Internal seams and
-    // coincident occluded edges are filtered separately from genuinely hidden edges.
-    AsdkHlrEngine engine{target, direction,
-                         kProject | kShowAll | kEntity | kHonorInternals | kHideTangents | kProcessAll | kCleanup};
-    check(engine.run(collector), "HLR calculation failed");
-
+    std::vector<dsd::application::Model3DSolid> solids;
+    for (const auto &fixture : scene())
+        solids.push_back({"TEST", "TEST", 0, fixture.layer, fixture.color, false, fixture.shape});
+    auto projection = ProjectSection(solids, volume);
+    if (projection.retained_solids != 4 || !projection.visible || !projection.hidden)
+        throw std::runtime_error("Expected four clipped solids and both visible and hidden curves");
     AcDbDatabase database(true, false);
     check(database.setInsunits(AcDb::kUnitsMillimeters), "Could not set section drawing units");
     const auto hidden = hidden_linetype(database);
-    int visibleCount = 0, hiddenCount = 0, suppressedCount = 0;
-    for (int i = 0; i < collector.mOutputData.logicalLength(); ++i) {
-        auto *result = collector.mOutputData[i];
-        const auto visibility = result->getVisibility();
-        if (visibility != AsdkHlrData::kVisible && visibility != AsdkHlrData::kHidden) {
-            ++suppressedCount;
-            continue;
-        }
-        const auto source = sources.find(result->getEntity());
-        if (source == sources.end() || !result->getResultEntity())
-            throw std::runtime_error("HLR did not preserve a result curve's source identity");
-        const auto &fixture = *source->second;
-        // Clone the output: the collector retains ownership of its transient curves.
-        std::unique_ptr<AcDbEntity> entity{AcDbEntity::cast(result->getResultEntity()->clone())};
-        if (!entity)
-            throw std::runtime_error("Could not copy HLR result entity");
-        AcDbExtents bounds;
-        check(entity->getGeomExtents(bounds), "Could not measure projected curve");
-        if (std::abs(bounds.minPoint().z) > 1e-5 || std::abs(bounds.maxPoint().z) > 1e-5)
-            throw std::runtime_error("HLR projection did not produce curves on the XY plane");
-        entity->setDatabaseDefaults(&database);
-        check(entity->setLayer(layer(database, fixture.layer, fixture.color)), "Could not restore source layer");
-        check(entity->setColorIndex(fixture.color), "Could not restore source color");
-        if (visibility == AsdkHlrData::kHidden) {
-            check(entity->setLinetype(hidden), "Could not assign hidden linetype");
-            ++hiddenCount;
-        } else {
-            check(entity->setLinetype(L"Continuous"), "Could not assign visible linetype");
-            ++visibleCount;
-        }
-        append(database, std::move(entity));
+    for (auto &curve : projection.curves) {
+        curve.entity->setDatabaseDefaults(&database);
+        check(curve.entity->setLayer(layer(database, curve.layer.c_str(), curve.color)), "Could not set curve layer");
+        check(curve.entity->setColorIndex(curve.color), "Could not set curve color");
+        if (curve.hidden)
+            check(curve.entity->setLinetype(hidden), "Could not set hidden linetype");
+        else
+            check(curve.entity->setLinetype(L"Continuous"), "Could not set visible linetype");
+        append(database, std::move(curve.entity));
     }
-    if (!visibleCount || !hiddenCount)
-        throw std::runtime_error("Expected both visible and hidden curves from the overlapping test ducts");
-
     const auto notes = layer(database, L"DSD_TEST_NOTES", 7);
     text(database, reverse ? L"SECTION TEST - REVERSE" : L"SECTION TEST - FORWARD", 0, 4450, notes);
     text(database, L"Width 4000 / depth 2000 / floor 0 / upper level 4000 mm", 0, 4250, notes);
@@ -339,7 +207,7 @@ void generate(bool reverse) {
     viewports.reset();
     acutPrintf(L"\nDSD_SECTION_TEST: %d visible, %d hidden, %d suppressed curves. "
                L"4 solids retained, 1 outside solid rejected. Source mapping and XY projection verified.",
-               visibleCount, hiddenCount, suppressedCount);
+               projection.visible, projection.hidden, projection.suppressed);
     open_as_new_drawing(database);
 }
 } // namespace

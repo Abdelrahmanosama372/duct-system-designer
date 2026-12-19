@@ -1,6 +1,6 @@
 # HLR is an optional diagnostic dependency. Never eagerly import its DBX: the
 # ordinary plugin must still APPLOAD on machines without the HLR runtime.
-option(DSD_ENABLE_SECTION_TEST "Build the HLR-backed DSD_SECTION_TEST command" ON)
+option(DSD_ENABLE_SECTION_TEST "Build HLR section generation and the DSD_SECTION_TEST command" ON)
 if(DSD_ENABLE_SECTION_TEST)
     if(NOT DSD_AUTOCAD_VERSION)
         set(DSD_AUTOCAD_VERSION "2027")

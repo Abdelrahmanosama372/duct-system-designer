@@ -1,5 +1,6 @@
 #include "application/network_persistence.hpp"
 #include "autocad/ui/model/ApplicationSession.h"
+#include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionPreviewGeometry.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
 #include "autocad/ui/panels/AnalysisPanel.h"
@@ -355,6 +356,76 @@ struct MockSectionSelection {
 
 MockSectionSelection *MockSectionSelection::active = nullptr;
 
+struct MockSectionGeneration {
+    static MockSectionGeneration *active;
+    ManualSectionGeneration::Handlers previous = ManualSectionGeneration::handlers;
+    std::vector<ManualSectionGeneration::Record> records{{L"Section A-A", L"Sections/Section A-A.dwg"},
+                                                         {L"Section B-B", L"Sections/Section B-B.dwg"},
+                                                         {L"Plant Room Section", L"Sections/Plant Room Section.dwg"}};
+    ManualSectionGeneration::Status result;
+    bool failNext = false;
+
+    static bool Generate(HWND owner, const CString &name) {
+        if (active->failNext) {
+            active->failNext = false;
+            active->result = {false, true, false, L"Test save failure"};
+        } else {
+            active->records.push_back({name, L"Sections/" + name + L".dwg"});
+            ManualSectionSelection::Clear(owner);
+            active->result = {false, true, true, name + L" generated."};
+        }
+        ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
+        return true;
+    }
+
+    static bool Action(HWND owner, const CString &path, ManualSectionGeneration::Action action) {
+        auto &records = active->records;
+        const auto found =
+            std::find_if(records.begin(), records.end(), [&](const auto &record) { return record.path == path; });
+        if (found == records.end())
+            return false;
+        auto name = found->name;
+        if (action == ManualSectionGeneration::Action::Remove)
+            records.erase(found);
+        active->result = {false, true, true,
+                          name + (action == ManualSectionGeneration::Action::Open     ? L" opened."
+                                  : action == ManualSectionGeneration::Action::Remove ? L" deleted."
+                                                                                      : L" regenerated."),
+                          action};
+        ::PostMessage(owner, ManualSectionGeneration::Changed, 0, 0);
+        return true;
+    }
+
+    static ManualSectionGeneration::Status Read(HWND) {
+        auto value = active->result;
+        active->result.completed = false;
+        return value;
+    }
+
+    static std::vector<ManualSectionGeneration::Record> List() {
+        return active->records;
+    }
+
+    static CString Validate(const CString &name) {
+        for (const auto &record : active->records)
+            if (record.name.CompareNoCase(name) == 0)
+                return L"Section name already exists.";
+        return {};
+    }
+
+    MockSectionGeneration() {
+        active = this;
+        ManualSectionGeneration::SetHandlers({Generate, Action, Read, List, Validate});
+    }
+
+    ~MockSectionGeneration() {
+        ManualSectionGeneration::SetHandlers(previous);
+        active = nullptr;
+    }
+};
+
+MockSectionGeneration *MockSectionGeneration::active = nullptr;
+
 int CheckSectionRegionGeometry(FILE *log) {
     using namespace ManualSectionSelection;
     int errors = 0;
@@ -480,6 +551,7 @@ int CheckSectionRegionGeometry(FILE *log) {
 
 static int CheckSectionsUi(CWnd &frame, FILE *log) {
     MockSectionSelection mockSelection;
+    MockSectionGeneration mockGeneration;
     int errors = CheckSectionRegionGeometry(log);
     const auto check = [&](bool value, const wchar_t *name) {
         if (!value) {
@@ -545,7 +617,7 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     check(text(SC_NOTICE).Find(L"regenerated") >= 0, L"Mock regeneration notification");
     checkSavedStack();
     press(SC_CARD_FIRST + 5);
-    check(text(SC_CARD_FIRST + 2).Find(L"Remove this section") >= 0, L"Inline removal confirmation");
+    check(text(SC_CARD_FIRST + 2).Find(L"Delete this section") >= 0, L"Inline removal confirmation");
     press(SC_CARD_FIRST + 3);
     check(text(SC_COUNT) == L"03", L"Keep cancels removal");
     press(SC_CREATE);
@@ -557,6 +629,11 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     press(SC_CUT);
     press(SC_DIRECTION_ONE);
     check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(), L"Whitespace name rejected");
+    page->SetDlgItemText(SC_NAME, L"section a-a");
+    Pump();
+    check(text(SC_NAME_ERROR) == L"Section name already exists." &&
+              !page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Duplicate names show an inline warning");
     page->SetDlgItemText(SC_NAME, L"Section C-C");
     Pump();
     check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled() != FALSE, L"Complete form enables generation");
@@ -600,10 +677,14 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     page->SendMessage(WM_VSCROLL, SB_BOTTOM);
     Pump();
     Capture(content, L"sections-new-manual-bottom.png", true);
+    mockGeneration.failNext = true;
+    press(SC_GENERATE_SECTION);
+    check(text(SC_COUNT) == L"03" && mockSelection.selected && text(SC_NOTICE) == L"Test save failure",
+          L"Failed save preserves the draft and creates no saved card");
     press(SC_GENERATE_SECTION);
     check(text(SC_COUNT) == L"04", L"New section added");
     check(text(SC_CARD_FIRST + 24) == L"Section C-C", L"New section card name");
-    check(text(SC_CARD_FIRST + 26) == L"Sections/Section_C-C.dwg", L"Mock path derived from name");
+    check(text(SC_CARD_FIRST + 26) == L"Sections/Section C-C.dwg", L"Saved path preserves the section name");
     press(SC_CREATE);
     press(SC_CANCEL);
     check(text(SC_COUNT) == L"04", L"Cancel creates no section");

@@ -3,8 +3,7 @@
 #include "autocad/ui/model/AnalysisDemo.h"
 #include <optional>
 
-// Section lists remain a UI prototype. The current region is owned by the
-// temporary ObjectARX editor interaction and is never stored in these records.
+// Saved cards refer to actual section DWGs. The editor owns the current preview.
 enum SectionsControl : UINT {
     SC_TITLE = 20400,
     SC_SUBTITLE,
@@ -49,6 +48,7 @@ enum SectionsControl : UINT {
     SC_WORKFLOW_LABEL,
     SC_WORKFLOW_MANUAL,
     SC_WORKFLOW_CLASH,
+    SC_NAME_ERROR,
     SC_CARD_FIRST = 21000
 };
 
@@ -66,15 +66,13 @@ class AnalysisSectionsPage final : public ScrollPage {
         UINT title, status, path, open, regenerate, remove;
     };
 
-    std::vector<ManualSection> m_manual{{1, L"Section A-A", L"Sections/Section_A-A.dwg"},
-                                        {2, L"Section B-B", L"Sections/Section_B-B.dwg"},
-                                        {3, L"Plant Room Section", L"Sections/Plant_Room_Section.dwg"}};
+    std::vector<ManualSection> m_manual;
     std::vector<InvestigationView> m_views{{1, 0}, {2, 1}};
     std::vector<Card> m_cards;
     std::vector<CRect> m_savedCardFrames;
     std::vector<CWnd *> m_manualControls, m_formControls, m_clashControls;
     std::size_t m_dynamicStart = 0;
-    int m_tab = 0, m_direction = 1, m_viewType = 0, m_nextSection = 4, m_nextView = 3;
+    int m_tab = 0, m_direction = 1, m_viewType = 0, m_nextView = 3;
     std::optional<int> m_activeView = 1, m_deleteSection;
     bool m_creating = false, m_cutSelected = false, m_selectionBusy = false, m_loading = false, m_noticeSuccess = false;
     CString m_clashId = L"CL-024", m_clashType = L"Clearance", m_networks = L"Supply Air 01  ·  Return Air 01";
@@ -83,7 +81,9 @@ class AnalysisSectionsPage final : public ScrollPage {
     void SelectWorkflow(int tab);
     void BuildCards();
     void RefreshControls(bool resetScroll = false);
-    void Notify(const CString &message);
+    void Notify(const CString &message, bool success = true);
+    void RefreshSaved();
+    bool m_generating = false, m_noticeError = false;
     void SetDirection(int direction);
     void SelectViewType(int type);
     void GenerateSection();
@@ -98,6 +98,7 @@ protected:
     afx_msg BOOL OnEraseBkgnd(CDC *dc);
     afx_msg void OnDestroy();
     afx_msg LRESULT OnSectionSelectionChanged(WPARAM, LPARAM);
+    afx_msg LRESULT OnSectionGenerationChanged(WPARAM, LPARAM);
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
     DECLARE_MESSAGE_MAP()
 public:
