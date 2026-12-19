@@ -275,7 +275,7 @@ AcDbObjectId make_layer(AcDbDatabase &db, const std::wstring &name, short color)
     check(record->setName(name.c_str()), "Invalid section layer name.");
     AcCmColor value;
     value.setColorIndex(color);
-    check(record->setColor(value), "Could not set layer color.");
+    record->setColor(value);
     check(table->add(id, record.get()), "Could not create section layer.");
     record.release()->close();
     return id;
