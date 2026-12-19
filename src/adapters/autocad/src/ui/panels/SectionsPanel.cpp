@@ -1,5 +1,6 @@
 #include "autocad/ui/panels/SectionsPanel.h"
 #include "autocad/ui/controls/UiStatusBadge.h"
+#include "autocad/ui/model/ManualSectionSelection.h"
 #include <algorithm>
 #include <cwctype>
 
@@ -18,6 +19,8 @@ CString ViewTitle(int id) {
 BEGIN_MESSAGE_MAP(AnalysisSectionsPage, ScrollPage)
 ON_WM_CREATE()
 ON_WM_ERASEBKGND()
+ON_WM_DESTROY()
+ON_MESSAGE(ManualSectionSelection::Changed, OnSectionSelectionChanged)
 END_MESSAGE_MAP()
 
 int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
@@ -64,7 +67,7 @@ int AnalysisSectionsPage::OnCreate(LPCREATESTRUCT cs) {
     Label(L"Section definition", SC_DEFINITION, true);
     static_cast<UiHeading *>(GetDlgItem(SC_DEFINITION))->SetNumber(2);
     Label(L"Cut Line", SC_CUT_LABEL).SetFont(&m_cardTitle);
-    Label(L"Select a line in the drawing.\nIts length defines the section width.", SC_CUT_HELP);
+    Label(L"Specify two points in the drawing.\nThey define the section cut and width.", SC_CUT_HELP);
     static_cast<UiButton &>(Control<CButton>(L"+ Select Cut Line", BS_PUSHBUTTON, SC_CUT))
         .SetActionColors(UiStyle::SecondaryAction);
     Label(L"No cut line selected", SC_CUT_STATUS);
@@ -216,8 +219,14 @@ void AnalysisSectionsPage::RefreshControls(bool resetScroll) {
     CString name;
     GetDlgItemText(SC_NAME, name);
     name.Trim();
-    GetDlgItem(SC_GENERATE_SECTION)->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction >= 0);
-    SetDlgItemText(SC_CUT_STATUS, m_cutSelected ? L"Cut line selected · LINE-001 (preview)" : L"No cut line selected");
+    GetDlgItem(SC_GENERATE_SECTION)
+        ->EnableWindow(!name.IsEmpty() && m_cutSelected && !m_selectionBusy && m_direction >= 0);
+    GetDlgItem(SC_CUT)->EnableWindow(!m_selectionBusy);
+    GetDlgItem(SC_DIRECTION_ONE)->EnableWindow(TRUE);
+    GetDlgItem(SC_DIRECTION_TWO)->EnableWindow(TRUE);
+    SetDlgItemText(SC_CUT_STATUS, m_selectionBusy
+                                      ? L"Specify two section points in the drawing…"
+                                      : (m_cutSelected ? L"Section region selected" : L"No cut line selected"));
     UiStyle::TextColor(*GetDlgItem(SC_CUT_STATUS),
                        m_cutSelected ? UiStyle::Colors(m_hWnd).success : UiStyle::Colors(m_hWnd).muted);
     static_cast<UiButton *>(GetDlgItem(SC_CUT))->SetSelectionComplete(m_cutSelected);
@@ -245,12 +254,28 @@ void AnalysisSectionsPage::Notify(const CString &message) {
 
 void AnalysisSectionsPage::SetDirection(int direction) {
     m_direction = direction;
+    ManualSectionSelection::SetDirection(m_hWnd, direction);
     static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_ONE))->SetSelected(direction == 0);
     static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_TWO))->SetSelected(direction == 1);
     static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_ONE))
         ->SetActionColors(direction == 0 ? UiStyle::PrimaryAction : UiStyle::SecondaryAction);
     static_cast<UiButton *>(GetDlgItem(SC_DIRECTION_TWO))
         ->SetActionColors(direction == 1 ? UiStyle::PrimaryAction : UiStyle::SecondaryAction);
+}
+
+void AnalysisSectionsPage::OnDestroy() {
+    ManualSectionSelection::Clear(m_hWnd);
+    ScrollPage::OnDestroy();
+}
+
+LRESULT AnalysisSectionsPage::OnSectionSelectionChanged(WPARAM, LPARAM) {
+    const auto status = ManualSectionSelection::Read(m_hWnd);
+    m_selectionBusy = status.busy;
+    m_cutSelected = status.selected;
+    RefreshControls();
+    if (!status.busy && !status.message.IsEmpty())
+        Notify(status.message);
+    return 0;
 }
 
 void AnalysisSectionsPage::SelectViewType(int type) {
@@ -267,11 +292,13 @@ void AnalysisSectionsPage::GenerateSection() {
     CString name;
     GetDlgItemText(SC_NAME, name);
     name.Trim();
-    if (name.IsEmpty() || !m_cutSelected || m_direction < 0)
+    if (name.IsEmpty() || !m_cutSelected || m_selectionBusy || m_direction < 0)
         return;
     CString file;
     for (int i = 0; i < name.GetLength(); ++i)
         file += std::iswalnum(name[i]) || name[i] == L'-' ? name[i] : L'_';
+    ManualSectionSelection::Clear(m_hWnd);
+    m_cutSelected = false;
     m_manual.push_back({m_nextSection++, name, L"Sections/" + file + L".dwg"});
     m_creating = false;
     m_deleteSection.reset();
@@ -287,6 +314,7 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
         CString name;
         GetDlgItemText(SC_NAME, name);
         name.Trim();
+        ManualSectionSelection::SetName(m_hWnd, name);
         GetDlgItem(SC_GENERATE_SECTION)->EnableWindow(!name.IsEmpty() && m_cutSelected && m_direction >= 0);
         return TRUE;
     }
@@ -297,6 +325,8 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     if (id == SC_CREATE) {
+        ManualSectionSelection::Clear(m_hWnd);
+        m_selectionBusy = false;
         m_creating = true;
         m_cutSelected = false;
         m_direction = 1;
@@ -311,6 +341,9 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     if (id == SC_BACK || id == SC_CANCEL) {
+        ManualSectionSelection::Clear(m_hWnd);
+        m_selectionBusy = false;
+        m_cutSelected = false;
         m_creating = false;
         Notify(L"Section creation cancelled.");
         m_noticeSuccess = false;
@@ -320,9 +353,12 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     if (id == SC_CUT) {
-        m_cutSelected = true;
-        RefreshControls();
-        Notify(L"Cut line selected (preview only).");
+        ManualSectionSelection::Request(m_hWnd, m_direction);
+        CString name;
+        GetDlgItemText(SC_NAME, name);
+        name.Trim();
+        ManualSectionSelection::SetName(m_hWnd, name);
+        OnSectionSelectionChanged(0, 0);
         return TRUE;
     }
     if (id == SC_DIRECTION_ONE || id == SC_DIRECTION_TWO) {

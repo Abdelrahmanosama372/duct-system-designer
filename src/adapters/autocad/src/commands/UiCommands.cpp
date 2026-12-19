@@ -1,6 +1,7 @@
 #include "autocad/commands/UiCommands.h"
 #include "autocad/database/DrawingPersistence.h"
 #include "autocad/database/LevelAreas.h"
+#include "autocad/database/ManualSections.h"
 #include "autocad/database/NetworkInteraction.h"
 #include "autocad/ui/Designer.h"
 #include "autocad/ui/platform/ObjectArx.h"
@@ -42,6 +43,9 @@ void HideNetworkPalette() {
 void Autocad::Commands::RegisterUiCommands(void *app_id) {
     Autocad::Network::Initialize(app_id);
     Autocad::LevelAreas::Initialize();
+    Autocad::ManualSections::Initialize();
+    acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DSD_SELECT_SECTION_REGION", L"DSD_SELECT_SECTION_REGION",
+                            ACRX_CMD_MODAL | ACRX_CMD_REDRAW, Autocad::ManualSections::ExecutePendingPick);
     acedRegCmds->addCommand(L"DUCT_SYSTEM", L"DSD_PICK_LEVEL_AREA", L"DSD_PICK_LEVEL_AREA",
                             ACRX_CMD_MODAL | ACRX_CMD_REDRAW, Autocad::LevelAreas::ExecutePendingPick);
 
@@ -79,6 +83,7 @@ void Autocad::Commands::RegisterUiCommands(void *app_id) {
 }
 
 void Autocad::Commands::UnregisterUiCommands() {
+    Autocad::ManualSections::Shutdown();
     Autocad::LevelAreas::Shutdown();
     Autocad::Persistence::Shutdown();
     Autocad::Network::Shutdown();

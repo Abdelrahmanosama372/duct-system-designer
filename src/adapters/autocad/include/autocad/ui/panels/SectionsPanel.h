@@ -3,8 +3,8 @@
 #include "autocad/ui/model/AnalysisDemo.h"
 #include <optional>
 
-// UI prototype only. These records never enter application services or DWG
-// storage.
+// Section lists remain a UI prototype. The current region is owned by the
+// temporary ObjectARX editor interaction and is never stored in these records.
 enum SectionsControl : UINT {
     SC_TITLE = 20400,
     SC_SUBTITLE,
@@ -76,7 +76,7 @@ class AnalysisSectionsPage final : public ScrollPage {
     std::size_t m_dynamicStart = 0;
     int m_tab = 0, m_direction = 1, m_viewType = 0, m_nextSection = 4, m_nextView = 3;
     std::optional<int> m_activeView = 1, m_deleteSection;
-    bool m_creating = false, m_cutSelected = false, m_loading = false, m_noticeSuccess = false;
+    bool m_creating = false, m_cutSelected = false, m_selectionBusy = false, m_loading = false, m_noticeSuccess = false;
     CString m_clashId = L"CL-024", m_clashType = L"Clearance", m_networks = L"Supply Air 01  ·  Return Air 01";
     CString m_actual = L"50 mm", m_notice = L"Create and manage manual section drawings.";
     UiStyle::VisualStyle m_savedCardStyle, m_savedActionStyle;
@@ -96,6 +96,8 @@ protected:
     void LayoutContent() override;
     afx_msg int OnCreate(LPCREATESTRUCT cs);
     afx_msg BOOL OnEraseBkgnd(CDC *dc);
+    afx_msg void OnDestroy();
+    afx_msg LRESULT OnSectionSelectionChanged(WPARAM, LPARAM);
     BOOL OnCommand(WPARAM wp, LPARAM lp) override;
     DECLARE_MESSAGE_MAP()
 public:

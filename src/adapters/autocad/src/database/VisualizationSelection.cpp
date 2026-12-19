@@ -1,4 +1,6 @@
 #include "autocad/database/VisualizationSelection.h"
+#include "autocad/ui/platform/ObjectArx.h"
+
 #include "acdocman.h"
 #include "adscodes.h"
 #include "application/network_selection.hpp"
@@ -8,7 +10,6 @@
 #include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/model/PropertiesSession.h"
-#include "autocad/ui/platform/ObjectArx.h"
 #include "dbents.h"
 #include <set>
 #include <stdexcept>

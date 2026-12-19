@@ -1,5 +1,7 @@
 #include "application/network_persistence.hpp"
 #include "autocad/ui/model/ApplicationSession.h"
+#include "autocad/ui/model/ManualSectionPreviewGeometry.h"
+#include "autocad/ui/model/ManualSectionSelection.h"
 #include "autocad/ui/panels/AnalysisPanel.h"
 #include "autocad/ui/panels/DrawingGenerationPanel.h"
 #include "autocad/ui/panels/NetworkPanel.h"
@@ -290,8 +292,195 @@ static bool ScrollingHeader(CWnd &content, UINT headerId) {
     return after.top < before.top && before == restored;
 }
 
-static int CheckSectionsUi(CWnd &frame, FILE *log) {
+namespace {
+struct MockSectionSelection {
+    HWND owner = nullptr;
+    bool selected = false, busy = false, completeImmediately = true;
+    int direction = 1, requests = 0;
+    CString name;
+    std::optional<ManualSectionSelection::Region> region;
+    static MockSectionSelection *active;
+
+    static bool Request(HWND owner, int direction) {
+        active->owner = owner;
+        active->direction = direction;
+        ++active->requests;
+        if (active->completeImmediately)
+            active->region =
+                ManualSectionSelection::Region::Create({0, 0, 0}, {4000, 0, 0}, {0, 0, 1}, 2000, 1, direction);
+        active->selected = active->completeImmediately;
+        active->busy = !active->completeImmediately;
+        ::PostMessage(owner, ManualSectionSelection::Changed, 0, 0);
+        return true;
+    }
+
+    static void Direction(HWND owner, int direction) {
+        if (active->owner != owner)
+            return;
+        active->direction = direction;
+        if (active->region)
+            active->region->direction = direction;
+    }
+
+    static void Name(HWND owner, const CString &name) {
+        if (active->owner == owner)
+            active->name = name;
+    }
+
+    static void Clear(HWND owner) {
+        if (active->owner == owner) {
+            active->selected = false;
+            active->busy = false;
+            active->region.reset();
+        }
+    }
+
+    static ManualSectionSelection::Status Read(HWND owner) {
+        return {active->owner == owner && active->busy, active->owner == owner && active->selected,
+                L"Section region selected (test editor)."};
+    }
+
+    ManualSectionSelection::Handlers previous = ManualSectionSelection::handlers;
+
+    MockSectionSelection() {
+        active = this;
+        ManualSectionSelection::SetHandlers({Request, Direction, Clear, Read, Name});
+    }
+
+    ~MockSectionSelection() {
+        ManualSectionSelection::SetHandlers(previous);
+        active = nullptr;
+    }
+};
+
+MockSectionSelection *MockSectionSelection::active = nullptr;
+
+int CheckSectionRegionGeometry(FILE *log) {
+    using namespace ManualSectionSelection;
     int errors = 0;
+    const auto check = [&](bool value) {
+        if (!value)
+            ++errors;
+    };
+    const auto samePoint = [](Point a, Point b) {
+        const auto d = a - b;
+        return d.Dot(d) < 1e-16;
+    };
+    auto region = Region::Create({10, 20, 30}, {110, 20, 30}, {0, 0, 1}, 2000, 1, 0);
+    check(samePoint(region.Corners()[3], {10, 2020, 30}));
+    check(samePoint(region.Handles()[0], {10, 1020, 30}) && samePoint(region.Handles()[1], {110, 1020, 30}) &&
+          samePoint(region.Handles()[2], {60, 2020, 30}));
+    const auto original = region.Corners();
+    region.Resize(Handle::Left, {-40, 1000, 30});
+    check(samePoint(region.Corners()[0], {-40, 20, 30}) && samePoint(region.Corners()[1], original[1]) &&
+          samePoint(region.Corners()[2], original[2]));
+    const auto left = region.Corners()[0];
+    region.Resize(Handle::Right, {160, -1000, 30});
+    check(samePoint(region.Corners()[0], left) && samePoint(region.Corners()[1], {160, 20, 30}));
+    const auto edge = region.Corners();
+    region.Resize(Handle::Depth, {500, 820, 900});
+    check(region.depth == 800 && samePoint(region.Corners()[0], edge[0]) && samePoint(region.Corners()[1], edge[1]));
+    region.direction = 1;
+    check(samePoint(region.Corners()[3], {-40, -780, 30}) && samePoint(region.Corners()[0], edge[0]));
+    region.Resize(Handle::Depth, {0, 500, 30});
+    check(region.depth == 1);
+    region.Resize(Handle::Left, {10000, 0, 30});
+    check(region.right - region.left == 1);
+    region.Resize(Handle::Right, {-10000, 0, 30});
+    check(region.right - region.left == 1);
+    auto rotated = Region::Create({1, 2, 3}, {1, 2, 103}, {0, 1, 0}, 2, .001, 0);
+    check(samePoint(rotated.Corners()[3], {3, 2, 3}));
+    bool rejected = false;
+    try {
+        Region::Create({0, 0, 0}, {0, 0, 0}, {0, 0, 1}, 2000, 1, 0);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    check(rejected);
+    using namespace Appearance;
+    const auto drawing = Region::Create({0, 0, 0}, {4000, 0, 0}, {0, 0, 1}, 2000, 1, 1);
+    const auto physical = drawing.Corners();
+    const auto contour = RoundedBoundary(drawing);
+    check(contour.size() == 36 && CornerRadius(drawing) == 100 && FillAlpha == 38);
+    for (const auto &p : contour)
+        check(p.x >= -1e-8 && p.x <= 4000 + 1e-8 && p.y <= 1e-8 && p.y >= -2000 - 1e-8);
+    check(samePoint(drawing.Corners()[0], physical[0]) && samePoint(drawing.Corners()[2], physical[2]));
+    check(!InsideRoundedRectangle(0, 0, 4000, 2000, 100) && InsideRoundedRectangle(2000, 1000, 4000, 2000, 100));
+    const auto metres = Region::Create({0, 0, 0}, {4, 0, 0}, {0, 0, 1}, 2, .001, 0);
+    check(std::abs(CornerRadius(metres, .001) - .1) < 1e-12);
+    const auto pair = PairedHandle({1, 0, 0});
+    for (int vertex = 0; vertex < 3; ++vertex)
+        check(samePoint(pair[0][vertex] + pair[1][vertex], {}));
+    check(std::abs(pair[0][0].x - (HandleTrianglePixels * 1.5 + HandleGapPixels)) < 1e-12);
+    const auto reversePair = PairedHandle({-1, 0, 0});
+    for (int vertex = 0; vertex < 3; ++vertex)
+        check(samePoint(pair[0][vertex], reversePair[1][vertex]));
+    const auto arrow = DirectionArrow({0, -1, 0});
+    check(samePoint(arrow.shaftStart, {0, 18.75, 0}) && samePoint(arrow.shaftEnd, {0, -21.25, 0}) &&
+          samePoint(arrow.head[0], {0, -36.25, 0}));
+    check(std::abs(arrow.head[1].x - arrow.head[2].x) == 15);
+    check(samePoint(arrow.shaftEnd, (arrow.head[1] + arrow.head[2]) * .5));
+    // The anchor is a real edge midpoint, including after direction reversal.
+    for (int direction : {0, 1})
+        for (int angle = 0; angle < 360; angle += 15) {
+            auto visual = drawing;
+            visual.direction = direction;
+            const double radians = angle * std::numbers::pi / 180;
+            const auto rotate = [&](Point p) {
+                return Point{p.x * std::cos(radians) - p.y * std::sin(radians),
+                             p.x * std::sin(radians) + p.y * std::cos(radians), 0};
+            };
+            const auto outline = visual.Corners();
+            std::array<Point, 4> midpoints;
+            for (int i = 0; i < 4; ++i)
+                midpoints[i] = rotate((outline[i] + outline[(i + 1) % 4]) * .5);
+            const auto anchor = midpoints[TopBoundaryEdge(midpoints)];
+            for (const auto &midpoint : midpoints)
+                check(anchor.y >= midpoint.y);
+        }
+    std::vector<Point> screen;
+    for (const auto &p : contour)
+        screen.push_back(p * .15);
+    const auto dashes = DashedBoundary(contour, screen);
+    std::array<bool, 4> straightDashed{}, cornerDashed{};
+    double drawnLength = 0, perimeterLength = 0;
+    for (std::size_t i = 0; i < contour.size(); ++i) {
+        const auto d = contour[(i + 1) % contour.size()] - contour[i];
+        perimeterLength += std::sqrt(d.Dot(d));
+    }
+    for (const auto &[a, b] : dashes) {
+        const auto delta = b - a;
+        const double length = std::sqrt(delta.Dot(delta));
+        drawnLength += length;
+        check(length * .15 <= 8.2);
+        for (int edge = 0; edge < 4; ++edge) {
+            const auto start = contour[edge * 9 + 8], end = contour[(edge * 9 + 9) % contour.size()];
+            const auto axis = (end - start).Unit();
+            const auto normal = Point{0, 0, 1}.Cross(axis);
+            if (std::abs((a - start).Dot(normal)) < 1e-7 && std::abs((b - start).Dot(normal)) < 1e-7)
+                straightDashed[edge] = true;
+            for (int piece = 0; piece < 8; ++piece) {
+                const auto c = contour[edge * 9 + piece], d = contour[edge * 9 + piece + 1];
+                const auto arcNormal = Point{0, 0, 1}.Cross((d - c).Unit());
+                if (std::abs((a - c).Dot(arcNormal)) < 1e-7 && std::abs((b - c).Dot(arcNormal)) < 1e-7)
+                    cornerDashed[edge] = true;
+            }
+        }
+    }
+    check(std::abs(drawnLength / perimeterLength - .625) < 1e-8);
+    for (int edge = 0; edge < 4; ++edge)
+        check(straightDashed[edge] && cornerDashed[edge]);
+    fwprintf(log,
+             L"Temporary section geometry: independent sides, depth, direction reversal, rotated plane, minimum "
+             L"dimensions: %d errors\n",
+             errors);
+    return errors;
+}
+} // namespace
+
+static int CheckSectionsUi(CWnd &frame, FILE *log) {
+    MockSectionSelection mockSelection;
+    int errors = CheckSectionRegionGeometry(log);
     const auto check = [&](bool value, const wchar_t *name) {
         if (!value) {
             ++errors;
@@ -371,6 +560,33 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     page->SetDlgItemText(SC_NAME, L"Section C-C");
     Pump();
     check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled() != FALSE, L"Complete form enables generation");
+    check(page->GetDlgItem(SC_DIRECTION_ONE)->IsWindowEnabled() &&
+              page->GetDlgItem(SC_DIRECTION_TWO)->IsWindowEnabled(),
+          L"Both view directions remain enabled after region selection");
+    const int selectionRequests = mockSelection.requests;
+    mockSelection.region->Resize(ManualSectionSelection::Handle::Left, {-500, 0, 0});
+    mockSelection.region->Resize(ManualSectionSelection::Handle::Depth,
+                                 mockSelection.region->origin + mockSelection.region->Side() * 2500);
+    const auto selectedEdge = mockSelection.region->Corners();
+    const double selectedDepth = mockSelection.region->depth,
+                 selectedWidth = mockSelection.region->right - mockSelection.region->left;
+    const int oppositeDirection = 1 - mockSelection.direction;
+    press(oppositeDirection == 0 ? SC_DIRECTION_ONE : SC_DIRECTION_TWO);
+    const auto flippedEdge = mockSelection.region->Corners();
+    const auto farReflection = flippedEdge[3] + selectedEdge[3] - selectedEdge[0] * 2;
+    check(farReflection.Dot(farReflection) < 1e-16,
+          L"Direction flip reflects the far edge across the fixed section edge");
+    check(mockSelection.requests == selectionRequests && mockSelection.direction == oppositeDirection &&
+              mockSelection.region->depth == selectedDepth &&
+              mockSelection.region->right - mockSelection.region->left == selectedWidth &&
+              mockSelection.region->Corners()[0].x == selectedEdge[0].x &&
+              mockSelection.region->Corners()[1].x == selectedEdge[1].x,
+          L"Direction flip preserves the section edge and dimensions without another point selection");
+    page->SetDlgItemText(SC_NAME, L"Renamed section");
+    Pump();
+    check(mockSelection.name == L"Renamed section", L"Section name changes reach the current drawing preview");
+    page->SetDlgItemText(SC_NAME, L"Section C-C");
+    Pump();
     press(SC_DIRECTION_TWO);
     check(!static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_ONE))->Selected() &&
               static_cast<UiButton *>(page->GetDlgItem(SC_DIRECTION_TWO))->Selected(),
@@ -498,9 +714,34 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     press(SC_CREATE);
     top();
     Capture(content, L"sections-manual-narrow.png", true);
+    mockSelection.completeImmediately = false;
+    page->SetDlgItemText(SC_NAME, L"Asynchronous region");
+    press(SC_CUT);
+    check(!page->GetDlgItem(SC_CUT)->IsWindowEnabled() && page->GetDlgItem(SC_DIRECTION_ONE)->IsWindowEnabled() &&
+              page->GetDlgItem(SC_DIRECTION_TWO)->IsWindowEnabled() &&
+              !page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Pending point acquisition retains direction controls while disabling selection and generation");
+    press(SC_DIRECTION_ONE);
+    check(mockSelection.direction == 0, L"Direction can change while the editor acquires points");
+    press(SC_CANCEL);
+    check(!mockSelection.busy && !mockSelection.selected, L"Cancel clears pending section interaction");
+    mockSelection.completeImmediately = true;
+    press(SC_CREATE);
+    page->SetDlgItemText(SC_NAME, L"Temporary region");
+    press(SC_CUT);
+    check(page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled() != FALSE, L"Editor completion enables generation");
+    mockSelection.selected = false;
+    ::PostMessage(page->m_hWnd, ManualSectionSelection::Changed, 0, 0);
+    Pump();
+    check(!page->GetDlgItem(SC_GENERATE_SECTION)->IsWindowEnabled(),
+          L"Cleared drawing interaction invalidates palette selection");
+    press(SC_CUT);
+    press(SC_GENERATE_SECTION);
+    check(!mockSelection.selected, L"Generate releases the temporary region without persisting its geometry");
     fwprintf(log, L"Sections UI checks: %d errors\n", errors);
     fflush(log);
     content.DestroyWindow();
+    check(!mockSelection.selected && !mockSelection.busy, L"Destroying the palette clears its editor interaction");
     Pump();
     return errors;
 }
