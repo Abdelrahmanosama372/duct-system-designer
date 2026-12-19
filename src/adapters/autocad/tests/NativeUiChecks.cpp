@@ -614,6 +614,62 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     };
     checkSavedStack();
     check(text(SC_COUNT) == L"03", L"Three initial manual sections");
+    // Region actions retain controls and must not lay out unrelated widgets.
+    {
+        content.MoveWindow(0, 0, 540, 500);
+        Pump();
+        page->SendMessage(WM_VSCROLL, MAKEWPARAM(SB_THUMBPOSITION, 160));
+        Pump();
+        const int scroll = page->ScrollPosition();
+        check(scroll > 0, L"Region-refresh check starts at a nonzero scroll position");
+        std::vector<std::pair<UINT, HWND>> windows;
+        for (UINT id = SC_CARD_FIRST; id < SC_CARD_FIRST + 24; ++id)
+            windows.emplace_back(id, page->GetDlgItem(id)->m_hWnd);
+        int layouts = 0;
+        const auto watchLayout = [](HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR,
+                                    DWORD_PTR data) -> LRESULT {
+            if (message == WM_WINDOWPOSCHANGING)
+                ++*reinterpret_cast<int *>(data);
+            return DefSubclassProc(window, message, wp, lp);
+        };
+        const HWND workflow = page->GetDlgItem(SC_WORKFLOW_MANUAL)->m_hWnd;
+        SetWindowSubclass(workflow, watchLayout, 421, reinterpret_cast<DWORD_PTR>(&layouts));
+        const auto stable = [&](HWND focus) {
+            for (const auto &[id, window] : windows)
+                check(page->GetDlgItem(id)->m_hWnd == window, L"Region action preserves all existing card HWNDs");
+            check(page->ScrollPosition() == scroll, L"Region action preserves scroll position");
+            check(layouts == 0, L"Region action does not relayout unrelated workflow controls");
+            if (focus)
+                check(::GetFocus() == focus, L"Region action preserves keyboard focus");
+        };
+        for (UINT action : {SC_CARD_FIRST + 6, SC_CARD_FIRST + 6, SC_CARD_FIRST + 7}) {
+            page->GetDlgItem(action)->SetFocus();
+            const auto focus = ::GetFocus();
+            press(action);
+            stable(focus);
+        }
+        check(text(SC_CARD_FIRST + 1) == L"Needs regeneration", L"Direction status updates within the existing card");
+        check(!(page->GetDlgItem(SC_NOTICE)->GetStyle() & WS_VISIBLE),
+              L"Routine region updates do not introduce a notification layout shift");
+        mockGeneration.result = {true, false, false, L"Updating region...",
+                                 ManualSectionGeneration::Action::ToggleRegion};
+        page->SendMessage(ManualSectionGeneration::Changed);
+        Pump();
+        stable(::GetFocus());
+        check(page->GetDlgItem(SC_CREATE)->IsWindowEnabled() && page->GetDlgItem(SC_WORKFLOW_CLASH)->IsWindowEnabled(),
+              L"Pending region updates do not gray out the whole form");
+        mockGeneration.records[1].needs_regeneration = true;
+        mockGeneration.result = {false, true, true, L"Region saved.", ManualSectionGeneration::Action::SaveRegion};
+        page->SendMessage(ManualSectionGeneration::Changed);
+        Pump();
+        stable(::GetFocus());
+        check(text(SC_CARD_FIRST + 9) == L"Needs regeneration",
+              L"Saved grip edits update the affected status in place");
+        RemoveWindowSubclass(workflow, watchLayout, 421);
+        content.MoveWindow(0, 0, 540, 900);
+        Pump();
+        top();
+    }
     press(SC_CARD_FIRST + 6);
     press(SC_CARD_FIRST + 8 + 6);
     check(mockGeneration.records[0].visible && mockGeneration.records[1].visible,
@@ -678,7 +734,18 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     const double selectedDepth = mockSelection.region->depth,
                  selectedWidth = mockSelection.region->right - mockSelection.region->left;
     const int oppositeDirection = 1 - mockSelection.direction;
+    int directionLayouts = 0;
+    const auto watchDirectionLayout = [](HWND window, UINT message, WPARAM wp, LPARAM lp, UINT_PTR,
+                                         DWORD_PTR data) -> LRESULT {
+        if (message == WM_WINDOWPOSCHANGING)
+            ++*reinterpret_cast<int *>(data);
+        return DefSubclassProc(window, message, wp, lp);
+    };
+    const HWND information = page->GetDlgItem(SC_INFORMATION)->m_hWnd;
+    SetWindowSubclass(information, watchDirectionLayout, 422, reinterpret_cast<DWORD_PTR>(&directionLayouts));
     press(oppositeDirection == 0 ? SC_DIRECTION_ONE : SC_DIRECTION_TWO);
+    RemoveWindowSubclass(information, watchDirectionLayout, 422);
+    check(directionLayouts == 0, L"Draft direction changes do not relayout the whole form");
     const auto flippedEdge = mockSelection.region->Corners();
     const auto farReflection = flippedEdge[3] + selectedEdge[3] - selectedEdge[0] * 2;
     check(farReflection.Dot(farReflection) < 1e-16,

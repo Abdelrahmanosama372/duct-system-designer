@@ -8,9 +8,9 @@ class UiStatusBadge : public CStatic {
     COLORREF m_ink = CLR_INVALID;
 
 public:
-    void SetOutlined(COLORREF ink) {
-        m_outlined = true;
-        m_ink = ink;
+    void SetOutlined(COLORREF ink, bool outlined = true) {
+        m_outlined = outlined;
+        m_ink = outlined ? ink : CLR_INVALID;
         if (m_hWnd)
             Invalidate(FALSE);
     }

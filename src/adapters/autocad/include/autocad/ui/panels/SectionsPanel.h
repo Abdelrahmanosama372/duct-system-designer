@@ -84,6 +84,7 @@ class AnalysisSectionsPage final : public ScrollPage {
     void RefreshControls(bool resetScroll = false);
     void Notify(const CString &message, bool success = true);
     void RefreshSaved();
+    bool RefreshRegionCards();
     bool m_generating = false, m_noticeError = false;
     CToolTipCtrl m_tooltips;
     void SetDirection(int direction);

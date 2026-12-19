@@ -11,6 +11,11 @@ const wchar_t *ViewName(int type) {
     return names[std::clamp(type, 0, 2)];
 }
 
+bool IsRegionAction(ManualSectionGeneration::Action action) {
+    using Action = ManualSectionGeneration::Action;
+    return action == Action::ToggleRegion || action == Action::ReverseRegion || action == Action::SaveRegion;
+}
+
 CString ViewTitle(int id) {
     CString value;
     value.Format(L"View %02d", id);
@@ -329,9 +334,86 @@ void AnalysisSectionsPage::RefreshSaved() {
         m_manual.push_back({id++, record.name, record.path, record.visible, record.needs_regeneration});
 }
 
+// Visibility and pending edits change existing cards, not the section list.
+// Keep their HWNDs, scroll position, and keyboard focus stable.
+bool AnalysisSectionsPage::RefreshRegionCards() {
+    const auto records = ManualSectionGeneration::List();
+    if (records.size() != m_manual.size())
+        return false;
+    for (std::size_t i = 0; i < records.size(); ++i)
+        if (records[i].path != m_manual[i].path || records[i].name != m_manual[i].name)
+            return false;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        auto &section = m_manual[i];
+        const auto &record = records[i];
+        const bool visibleChanged = section.visible != record.visible;
+        const bool statusChanged = section.needs_regeneration != record.needs_regeneration;
+        section.visible = record.visible;
+        section.needs_regeneration = record.needs_regeneration;
+        if (m_tab != 0 || m_creating || i >= m_cards.size())
+            continue;
+        const auto &card = m_cards[i];
+        if (visibleChanged) {
+            auto *eye = static_cast<UiButton *>(GetDlgItem(card.eye));
+            eye->SetIcon(section.visible ? UiButton::Icon::Eye : UiButton::Icon::EyeOff);
+            eye->SetSelected(section.visible);
+            m_tooltips.UpdateTipText(section.visible ? L"Hide section region" : L"Show section region", eye);
+        }
+        if (statusChanged) {
+            const CString text = section.needs_regeneration ? L"Needs regeneration" : L"Generated";
+            auto *status = static_cast<UiStatusBadge *>(GetDlgItem(card.status));
+            status->SetWindowText(text);
+            status->SetOutlined(UiStyle::Colors(m_hWnd).amber, section.needs_regeneration);
+            // Fit the longer status within this card's header only. Neither the
+            // card geometry nor any unrelated controls need to be laid out again.
+            CClientDC dc(this);
+            auto *font = dc.SelectObject(&m_font);
+            const int width = Px(max(68, Units(dc.GetTextExtent(text).cx) + 18));
+            dc.SelectObject(font);
+            CRect oldStatus, title;
+            status->GetWindowRect(&oldStatus);
+            ScreenToClient(&oldStatus);
+            auto *heading = GetDlgItem(card.title);
+            heading->GetWindowRect(&title);
+            ScreenToClient(&title);
+            const int left = oldStatus.right - width;
+            CRect dirty = oldStatus;
+            dirty.UnionRect(dirty, title);
+            status->SetWindowPos(nullptr, left, oldStatus.top, width, oldStatus.Height(),
+                                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            heading->SetWindowPos(nullptr, title.left, title.top, max(1, left - Px(12) - title.left), title.Height(),
+                                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            RedrawWindow(&dirty, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        }
+    }
+    return true;
+}
+
 LRESULT AnalysisSectionsPage::OnSectionGenerationChanged(WPARAM, LPARAM) {
     const auto status = ManualSectionGeneration::Read(m_hWnd);
     m_generating = status.busy;
+    if (IsRegionAction(status.action)) {
+        if (!status.busy) {
+            if (!RefreshRegionCards()) {
+                // A drawing switch or external file change may alter the list.
+                RefreshSaved();
+                if (m_tab == 0 && !m_creating) {
+                    BuildCards();
+                    RefreshControls();
+                }
+            }
+            if (status.completed && !status.success && !status.message.IsEmpty())
+                Notify(status.message, false);
+            else if (status.completed && status.success && m_noticeSuccess) {
+                // Reuse an existing notice without introducing a layout shift.
+                m_notice = status.message;
+                m_noticeError = false;
+                SetDlgItemText(SC_NOTICE, m_notice);
+                UiStyle::TextColor(*GetDlgItem(SC_NOTICE), UiStyle::Colors(m_hWnd).success);
+            }
+        }
+        return 0;
+    }
     if (status.busy && !status.message.IsEmpty())
         Notify(status.message);
     if (status.completed) {
@@ -424,7 +506,6 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
     }
     if (id == SC_DIRECTION_ONE || id == SC_DIRECTION_TWO) {
         SetDirection(id == SC_DIRECTION_ONE ? 0 : 1);
-        RefreshControls();
         return TRUE;
     }
     if (id == SC_GENERATE_SECTION) {
@@ -470,6 +551,14 @@ BOOL AnalysisSectionsPage::OnCommand(WPARAM wp, LPARAM lp) {
             else
                 operation = id == card.open ? ManualSectionGeneration::Action::Open
                                             : ManualSectionGeneration::Action::Regenerate;
+            if (operation && IsRegionAction(*operation)) {
+                // The native queue still serializes these requests. A region
+                // update does not require disabling/rebuilding the entire form.
+                m_generating = true;
+                if (!ManualSectionGeneration::Request(m_hWnd, section.path, *operation))
+                    OnSectionGenerationChanged(0, 0);
+                return TRUE;
+            }
             if (operation) {
                 m_generating = true;
                 if (!ManualSectionGeneration::Request(m_hWnd, section.path, *operation))
