@@ -183,5 +183,102 @@ TEST(NetworkRegistryTest, ClearingTheRegistryKeepsProjectInformationAndOtherAppl
     EXPECT_TRUE(first.project_information());
     EXPECT_EQ(second.registered_networks().size(), 1);
 }
+
+TEST(NetworkRegistrationPreflightTest, FittingLengthFailureIsReportedBeforeRegistration) {
+    DsdApplication application;
+    auto network = valid_network();
+    for (auto &segment : network.segmented_lines_infos) {
+        segment.metadata["width"] = "1000";
+        segment.metadata["height"] = "250";
+    }
+    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network).ok());
+    std::vector<std::pair<NetworkAnalysisCheck, NetworkAnalysisCheckState>> observed;
+    const auto result =
+        application.analyze_network(network, [&](auto check, auto state) { observed.emplace_back(check, state); });
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.issues.front().message.find("no positive straight duct length"), std::string::npos);
+    EXPECT_EQ(observed.back(),
+              std::make_pair(NetworkAnalysisCheck::RegistrationReadiness, NetworkAnalysisCheckState::Failed));
+    try {
+        application.register_network(network);
+        FAIL() << "Registration accepted the rejected model";
+    } catch (const std::exception &error) {
+        EXPECT_EQ(result.issues.front().message, error.what());
+    }
+    EXPECT_TRUE(application.registered_networks().empty());
+}
+
+TEST(NetworkRegistrationPreflightTest, UsesCurrentSizingLimitsInsteadOfDefaultAnalysisSettings) {
+    DsdApplication application;
+    auto network = application.prepare_network(draft({path("A", {{0, 0}, {10000, 0}})}), {});
+    network.name = L"Current sizing";
+    network.segmented_lines_infos.front().metadata["flow"] = "2000";
+    network.segmented_lines_infos.front().metadata["elevation"] = "3000";
+    network.sizing.method = NetworkSizingMethod::EqualVelocity;
+    network.sizing.velocity_fpm = 1000;
+    network.sizing.maximum_mm = network.sizing.minimum_mm = 100;
+    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network).ok());
+    EXPECT_FALSE(application.analyze_network(network).ok());
+    EXPECT_THROW(application.register_network(network), std::exception);
+    EXPECT_TRUE(application.registered_networks().empty());
+}
+
+TEST(NetworkRegistrationPreflightTest, ChecksDuplicateAndLockedNamesAndMissingIdentity) {
+    DsdApplication application;
+    application.register_network(valid_network());
+    const auto existing_model = application.registered_network_record("NET-001").model;
+    auto network = valid_network();
+    network.id = "NET-002";
+    network.name = L" supply NETWORK ";
+    auto result = application.analyze_network(network);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.issues.front().message.find("already registered"), std::string::npos);
+    network = valid_network();
+    network.name = L"Renamed";
+    result = application.analyze_network(network);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.issues.front().message.find("cannot be changed"), std::string::npos);
+    network = valid_network();
+    network.id.clear();
+    EXPECT_FALSE(application.analyze_network(network).ok());
+    network = valid_network();
+    network.name = L" ";
+    EXPECT_FALSE(application.analyze_network(network).ok());
+    EXPECT_EQ(application.registered_networks().size(), 1u);
+    EXPECT_EQ(application.registered_network_record("NET-001").model, existing_model);
+}
+
+TEST(NetworkRegistrationPreflightTest, SuccessfulAnalysisDoesNotPublishOrModifySavedModelsAndGeneration) {
+    DsdApplication application;
+    auto network = valid_network();
+    EXPECT_TRUE(application.analyze_network(network).ok());
+    EXPECT_TRUE(application.registered_networks().empty());
+    application.register_network(network);
+    application.commit_network_generation(application.prepare_network_generation(network.id, {150, 300, 1}));
+    const auto saved = application.registered_network_record(network.id);
+    for (auto &segment : network.segmented_lines_infos)
+        segment.metadata["flow"] = "200";
+    EXPECT_TRUE(application.analyze_network(network).ok());
+    const auto &unchanged = application.registered_network_record(network.id);
+    EXPECT_EQ(unchanged.revision, saved.revision);
+    EXPECT_EQ(unchanged.model, saved.model);
+    ASSERT_TRUE(unchanged.generation);
+    EXPECT_EQ(unchanged.generation->system, saved.generation->system);
+    EXPECT_EQ(unchanged.network.segmented_lines_infos.front().metadata.at("flow"), "100");
+    EXPECT_EQ(network.segmented_lines_infos.front().metadata.at("flow"), "200");
+    application.register_network(network);
+    EXPECT_EQ(application.registered_network_record(network.id).revision, saved.revision + 1);
+}
+
+TEST(NetworkRegistrationPreflightTest, PreliminaryFailureSkipsModelConstruction) {
+    DsdApplication application;
+    std::vector<std::pair<NetworkAnalysisCheck, NetworkAnalysisCheckState>> observed;
+    const auto result = application.analyze_network(
+        network_for_registration(), [&](auto check, auto state) { observed.emplace_back(check, state); });
+    EXPECT_FALSE(result.ok());
+    EXPECT_EQ(observed.back(),
+              std::make_pair(NetworkAnalysisCheck::RegistrationReadiness, NetworkAnalysisCheckState::NotRun));
+    EXPECT_TRUE(application.registered_networks().empty());
+}
 } // namespace
 } // namespace dsd::application::test

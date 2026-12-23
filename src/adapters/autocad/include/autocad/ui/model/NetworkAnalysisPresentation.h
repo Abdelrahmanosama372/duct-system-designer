@@ -17,6 +17,7 @@ struct NetworkAnalysisPresentation {
                                                 L"Elevation transitions",
                                                 L"Terminal neck dimensions",
                                                 L"Terminal elevation clearance",
+                                                L"Registration readiness",
                                                 L"Sizing configuration"};
     static constexpr std::size_t SizingConfigurationIndex =
         static_cast<std::size_t>(dsd::application::NetworkAnalysisCheck::Count);

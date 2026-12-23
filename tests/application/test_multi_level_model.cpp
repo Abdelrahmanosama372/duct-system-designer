@@ -202,4 +202,24 @@ TEST(MultiLevelPlanOutputTest, ConvertsBothFloorSymbolsToSeparateEntitiesWithThe
     }
     EXPECT_TRUE(representation.layout_skeleton.empty()); // No centerline across separate floor plans.
 }
+
+TEST(MultiLevelRegistrationTest, AnalysisBuildsTemporaryRiserFittingsAndDoesNotRegister) {
+    DsdApplication app;
+    ProjectInformation project;
+    project.building_levels = {{"LVL-0", L"Ground", 0, "A0"}, {"LVL-1", L"First", 4000, "A1"}};
+    app.register_project_information(project);
+    auto network = two_level_network();
+    ASSERT_TRUE(app.analyze_network(network).ok());
+    EXPECT_TRUE(app.registered_networks().empty());
+    // The 400 mm span passes preliminary minimum length but cannot fit both elbows.
+    project.building_levels[1].elevation_mm = 400;
+    app.register_project_information(project);
+    network.multi_level->levels[0].floor_elevation_mm = 400;
+    ASSERT_TRUE(NetworkAnalyzer{}.analyze(network).ok());
+    const auto result = app.analyze_network(network);
+    ASSERT_FALSE(result.ok());
+    EXPECT_NE(result.issues.front().message.find("riser fittings leave no usable duct length"), std::string::npos);
+    EXPECT_THROW(app.register_network(network), std::exception);
+    EXPECT_TRUE(app.registered_networks().empty());
+}
 } // namespace dsd::application::test

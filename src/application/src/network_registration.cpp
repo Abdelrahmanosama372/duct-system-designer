@@ -17,68 +17,93 @@ std::wstring name_key(const std::wstring &name) {
 }
 } // namespace
 
+DsdApplication::PreparedNetworkRegistration
+DsdApplication::prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer) const {
+    PreparedNetworkRegistration prepared{std::move(network), {}, {}};
+    auto &draft = prepared.network;
+    const auto report = [&](NetworkAnalysisCheckState state) {
+        if (observer)
+            observer(NetworkAnalysisCheck::RegistrationReadiness, state);
+    };
+    try {
+        if (draft.single_level) {
+            if (draft.multi_level)
+                throw std::invalid_argument("Network cannot have both single and multi-level assignments");
+            validate_building_levels({*draft.single_level});
+        }
+        if (draft.multi_level) {
+            if (!project_information_)
+                throw std::invalid_argument("Save building levels before analysis or registration");
+            validate_multi_level_definition(*draft.multi_level, project_information_->building_levels);
+            for (auto &level : draft.multi_level->levels)
+                if (level.boundary_handle.empty()) {
+                    const auto source = std::find_if(
+                        project_information_->building_levels.begin(), project_information_->building_levels.end(),
+                        [&](const auto &candidate) { return candidate.id == level.level_id; });
+                    level.boundary_handle = source->boundary_handle;
+                }
+        }
+        // The checklist and full model must use the same current sizing settings.
+        NetworkAnalysisConfig analysis_config;
+        analysis_config.sizing = draft.sizing;
+        prepared.analysis = NetworkAnalyzer{analysis_config}.analyze(draft, observer);
+        if (!prepared.analysis.ok()) {
+            report(NetworkAnalysisCheckState::NotRun);
+            return prepared;
+        }
+        report(NetworkAnalysisCheckState::Checking);
+        const auto key = name_key(draft.name);
+        if (draft.id.empty() || key.empty())
+            throw std::invalid_argument("Network ID and name are required");
+        const auto existing = registered_networks_.find(draft.id);
+        if (existing != registered_networks_.end() && existing->second.network.name != draft.name)
+            throw std::invalid_argument("The name of a registered network cannot be changed");
+        for (const auto &[id, saved] : registered_networks_)
+            if (id != draft.id && name_key(saved.network.name) == key)
+                throw std::invalid_argument("That network name is already registered");
+        const auto settings = existing != registered_networks_.end() && existing->second.geometry_settings
+                                  ? *existing->second.geometry_settings
+                                  : GeometryOutputSettings{};
+        // Pure preparation: construct all fittings and placements without publishing a
+        // registered record, changing an existing model, or accessing the CAD database.
+        prepared.model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
+            draft, {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio}));
+        report(NetworkAnalysisCheckState::Passed);
+    } catch (...) {
+        report(NetworkAnalysisCheckState::Failed);
+        throw;
+    }
+    return prepared;
+}
+
 NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network,
                                                       const NetworkAnalysisObserver &observer) const {
-    if (network.multi_level) {
-        try {
-            if (!project_information_)
-                throw std::invalid_argument("Save building levels before analysis");
-            validate_multi_level_definition(*network.multi_level, project_information_->building_levels);
-        } catch (const std::exception &error) {
-            NetworkAnalysisResult result;
-            result.issues.push_back({network.id, error.what()});
-            return result;
-        }
+    try {
+        return prepare_network_registration(network, observer).analysis;
+    } catch (const std::exception &error) {
+        NetworkAnalysisResult result;
+        result.issues.push_back({network.id, error.what()});
+        return result;
     }
-    return network_analyzer_.analyze(network, observer);
 }
 
 void DsdApplication::register_network(DuctNetwork network) {
-    if (network.single_level) {
-        if (network.multi_level)
-            throw std::invalid_argument("Network cannot have both single and multi-level assignments");
-        validate_building_levels({*network.single_level});
-    }
-    if (network.multi_level) {
-        if (!project_information_)
-            throw std::invalid_argument("Save building levels before registration");
-        validate_multi_level_definition(*network.multi_level, project_information_->building_levels);
-        for (auto &level : network.multi_level->levels)
-            if (level.boundary_handle.empty()) {
-                const auto source = std::find_if(project_information_->building_levels.begin(),
-                                                 project_information_->building_levels.end(),
-                                                 [&](const auto &candidate) { return candidate.id == level.level_id; });
-                level.boundary_handle = source->boundary_handle;
-            }
-    }
-    const auto key = name_key(network.name);
-    if (network.id.empty() || key.empty())
-        throw std::invalid_argument("Network ID and name are required");
-    const auto analysis = analyze_network(network);
-    (void)network.sizing.to_sizer_config();
-    if (!analysis.ok())
-        throw std::invalid_argument(analysis.issues.front().item_id + ": " + analysis.issues.front().message);
-    const auto existing = registered_networks_.find(network.id);
-    if (existing != registered_networks_.end() && existing->second.network.name != network.name)
-        throw std::invalid_argument("The name of a registered network cannot be changed");
-    for (const auto &[id, saved] : registered_networks_)
-        if (id != network.id && name_key(saved.network.name) == key)
-            throw std::invalid_argument("That network name is already registered");
-    const auto settings = existing != registered_networks_.end() && existing->second.geometry_settings
-                              ? *existing->second.geometry_settings
-                              : GeometryOutputSettings{};
-    auto model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
-        network, {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio}));
+    auto prepared = prepare_network_registration(std::move(network));
+    if (!prepared.analysis.ok())
+        throw std::invalid_argument(prepared.analysis.issues.front().item_id + ": " +
+                                    prepared.analysis.issues.front().message);
+    auto &draft = prepared.network;
+    const auto existing = registered_networks_.find(draft.id);
     if (existing == registered_networks_.end()) {
-        const auto id = network.id;
-        RegisteredNetwork record{std::move(network), std::nullopt};
-        record.model = std::move(model);
+        const auto id = draft.id;
+        RegisteredNetwork record{std::move(draft), std::nullopt};
+        record.model = std::move(prepared.model);
         registered_networks_.emplace(id, std::move(record));
     } else {
         using std::swap;
-        swap(existing->second.network, network);
+        swap(existing->second.network, draft);
         existing->second.generation.reset();
-        existing->second.model = std::move(model);
+        existing->second.model = std::move(prepared.model);
         existing->second.missing_source_handles.clear();
         ++existing->second.revision;
     }

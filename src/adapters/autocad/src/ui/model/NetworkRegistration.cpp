@@ -73,9 +73,15 @@ void NetworkSession::AnalyzeCurrent() {
                 throw std::invalid_argument("Save building levels before analysis");
             dsd::application::capture_level_snapshots(*session.network->multi_level, project->building_levels);
         }
-        session.analysis = DuctUi::Application().analyze_network(
-            *session.network,
-            [&](dsd::application::NetworkAnalysisCheck check, dsd::application::NetworkAnalysisCheckState state) {
+        // Analyze a copy with exactly the settings Register will commit.
+        view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Checking;
+        Notify();
+        auto network = *session.network;
+        network.sizing = sizing_config(session.form);
+        view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Passed;
+        session.analysis =
+            DuctUi::Application().analyze_network(network, [&](dsd::application::NetworkAnalysisCheck check,
+                                                               dsd::application::NetworkAnalysisCheckState state) {
                 const auto index = static_cast<std::size_t>(check);
                 using State = dsd::application::NetworkAnalysisCheckState;
                 view.checks[index] =
@@ -87,17 +93,6 @@ void NetworkSession::AnalyzeCurrent() {
             });
         summarize(session.form, *session.network);
         if (session.analysis->ok()) {
-            view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Checking;
-            Notify();
-            try {
-                // Validate the same settings used during registration. Actual duct sizing
-                // remains in geometry generation; it must not be reported as completed here.
-                (void)sizing_config(session.form);
-                view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Passed;
-            } catch (const std::exception &error) {
-                view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Failed;
-                throw;
-            }
             view.phase = Presentation::Phase::Passed;
             view.explanation = L"Analysis completed successfully.";
             session.form.status = L"Analyzed";

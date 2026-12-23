@@ -924,6 +924,58 @@ static int CheckSectionsUi(CWnd &frame, FILE *log) {
     return errors;
 }
 
+static int CheckNetworkAnalysisPreflight(FILE *log) {
+    using namespace dsd::application;
+    using Presentation = NetworkAnalysisPresentation;
+    int errors = 0;
+    const auto check = [&](bool passed, const wchar_t *description) {
+        fwprintf(log, L"%ls: %ls\n", description, passed ? L"PASS" : L"FAIL");
+        errors += passed ? 0 : 1;
+    };
+    NetworkSession::Reset();
+    DuctNetwork input;
+    input.id = "NET-001";
+    input.name = L"Analysis preflight QA";
+    input.flow_source = NetworkFlowSource::ManualDuctFlows;
+    input.lines = {{"A", L"Ducts", {{0, 0}, {1000, 0}}}, {"B", L"Ducts", {{1000, 0}, {1000, 1000}}}};
+    input.root = input.lines.front();
+    auto &session = NetworkSession::Current();
+    session.network = std::make_unique<DuctNetwork>(ProjectInfo::Application().prepare_network(input, {}));
+    for (auto &segment : session.network->segmented_lines_infos)
+        segment.metadata = {{"flow", "1000"}, {"elevation", "3000"}, {"width", "AC"}, {"height", "AC"}};
+    session.form.sizingMethod = L"Velocity";
+    session.form.velocity = L"1000";
+    session.form.minimum = session.form.maximum = L"100";
+    NetworkSession::AnalyzeCurrent();
+    check(!NetworkSession::CanRegister() && session.analysis && !session.analysis->ok(),
+          L"Analyze rejects current form sizing limits");
+    check(session.network->sizing.maximum_mm == 2000 &&
+              session.network->sizing.method == NetworkSizingMethod::EqualFriction,
+          L"Analysis settings are applied to a temporary copy only");
+    session.form.maximum = L"2000";
+    NetworkSession::AnalyzeCurrent();
+    check(NetworkSession::CanRegister(), L"Valid full model enables registration");
+    check(session.analysisUi.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)] ==
+              Presentation::Check::Passed,
+          L"Model readiness checklist reports success");
+    for (auto &segment : session.network->segmented_lines_infos) {
+        segment.metadata["width"] = "1000";
+        segment.metadata["height"] = "250";
+    }
+    NetworkSession::AnalyzeCurrent();
+    check(!NetworkSession::CanRegister() && session.analysisUi.phase == Presentation::Phase::Failed,
+          L"Fitting placement failure blocks registration during analysis");
+    check(session.analysisUi.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)] ==
+                  Presentation::Check::Failed &&
+              session.analysisUi.explanation.Find(L"no positive straight duct length") >= 0,
+          L"Model readiness checklist exposes the actual fitting failure");
+    check(ProjectInfo::Application().registered_networks().empty() && NetworkSession::Drafts().empty(),
+          L"Analysis does not register or publish form data");
+    NetworkSession::Reset();
+    fflush(log);
+    return errors;
+}
+
 class QaFrame : public CFrameWnd {
     void PostNcDestroy() override {
     }
@@ -954,6 +1006,15 @@ public:
             if (!frame.Create(nullptr, L"Network controls QA", WS_OVERLAPPEDWINDOW, CRect(0, 0, 700, 900)))
                 return FALSE;
             frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            if (CString(m_lpCmdLine).Find(L"--analysis-only") >= 0) {
+                errors += CheckNetworkAnalysisPreflight(log);
+                fclose(log);
+                frame.DestroyWindow();
+                Fonts::Unload();
+                UiStyle::StopGraphics();
+                exitCode_ = errors ? 1 : 0;
+                return FALSE;
+            }
             if (CString(m_lpCmdLine).Find(L"--sections-only") >= 0) {
                 errors += CheckSectionsUi(frame, log);
                 fclose(log);
@@ -1819,7 +1880,9 @@ public:
                     presentation.checks[1] != Presentation::Check::Passed ||
                     presentation.checks[static_cast<std::size_t>(NetworkAnalysisCheck::SegmentInputs)] !=
                         Presentation::Check::Failed ||
-                    presentation.checks[Presentation::SizingConfigurationIndex] != Presentation::Check::NotRun ||
+                    presentation.checks[Presentation::SizingConfigurationIndex] != Presentation::Check::Passed ||
+                    presentation.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)] !=
+                        Presentation::Check::NotRun ||
                     presentation.explanation.Find(L"DUCT-001") < 0)
                     ++errors;
                 registration.SendMessage(WM_VSCROLL, SB_BOTTOM);
@@ -2068,8 +2131,10 @@ public:
                         i == 3 ? NetworkAnalysisCheckState::Passed
                                : (i == 2 ? NetworkAnalysisCheckState::NotRun : NetworkAnalysisCheckState::Failed);
                     if (observed.empty() || observed.back().first != terminal || observed.back().second != lastState ||
-                        observed.size() !=
-                            (i == 0 ? 2u : (i == 1 ? 4u : 2u * static_cast<std::size_t>(NetworkAnalysisCheck::Count))))
+                        observed.size() != (i == 0 ? 2u
+                                                   : (i == 1 ? 4u
+                                                             : 2u * static_cast<std::size_t>(
+                                                                        NetworkAnalysisCheck::RegistrationReadiness))))
                         ++errors;
                 }
                 fwprintf(log,

@@ -275,7 +275,10 @@ TEST(Network3D, FailedModelConstructionDuringRegistrationPreservesTheExistingSna
     auto invalid = network3d(400);
     for (auto &segment : invalid.segmented_lines_infos)
         segment.metadata["height"] = "400";
-    ASSERT_TRUE(app.analyze_network(invalid).ok());
+    // Analysis now uses the saved fitting settings and rejects the same model.
+    const auto analysis = app.analyze_network(invalid);
+    ASSERT_FALSE(analysis.ok());
+    EXPECT_EQ(app.registered_network_record("NET-001").model, previous);
     EXPECT_THROW(app.register_network(invalid), std::invalid_argument);
     EXPECT_EQ(app.registered_network_record("NET-001").model, previous);
     EXPECT_EQ(app.registered_network("NET-001").segmented_lines_infos[1].metadata.at("elevation"), "5000.000000");

@@ -27,6 +27,8 @@ enum class NetworkAnalysisCheck {
     ElevationTransitions,
     TerminalNeckDimensions,
     TerminalElevationClearance,
+    // Reported by application registration preflight, after the preliminary checks.
+    RegistrationReadiness,
     Count
 };
 enum class NetworkAnalysisCheckState { Checking, Passed, Failed, NotRun };

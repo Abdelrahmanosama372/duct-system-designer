@@ -57,8 +57,16 @@ public:
     void update_source_consistency(const std::string &id, std::vector<std::string> missing_handles);
 
 private:
+    struct PreparedNetworkRegistration {
+        DuctNetwork network;
+        NetworkAnalysisResult analysis;
+        std::shared_ptr<const NetworkModel> model;
+    };
+
+    [[nodiscard]] PreparedNetworkRegistration
+    prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer = {}) const;
+
     NetworkDiscovery network_discovery_;
-    NetworkAnalyzer network_analyzer_;
     NetworkSegmentor network_segmentor_;
     VisualizationRectangleFactory visualization_rectangle_factory_;
     VisualizationTextFactory visualization_text_factory_;
