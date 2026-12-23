@@ -664,7 +664,7 @@ protected:
         NumberEdit(NC_ROUGHNESS, L"0.21336");
         Control<CButton>(L"Analyze Network", BS_PUSHBUTTON, NC_ANALYZE);
         static_cast<UiButton *>(GetDlgItem(NC_ANALYZE))->SetPrimary(true);
-        if (!m_analysisResults.Create(this, NC_ANALYSIS_RESULTS, m_font, m_buttonFont))
+        if (!m_analysisResults.Create(this, NC_ANALYSIS_RESULTS, m_font, m_sectionFont, m_cardTitle, m_buttonFont))
             return -1;
         Control<CButton>(L"New Network / Reset Form", BS_PUSHBUTTON, NC_NEW);
         Label(L"Network visualization", NC_VISUALIZATION, true);
@@ -783,11 +783,15 @@ protected:
                         NetworkSession::AnalyzeCurrent();
                     else {
                         auto &view = NetworkSession::Current().analysisUi;
+                        view = {};
                         view.phase = NetworkAnalysisPresentation::Phase::Failed;
                         view.checks.fill(NetworkAnalysisPresentation::Check::NotRun);
                         if (failedCheck)
                             view.checks[*failedCheck] = NetworkAnalysisPresentation::Check::Failed;
                         GetDlgItemText(NC_STATUS, view.explanation);
+                        const auto *network = NetworkSession::Current().network.get();
+                        view.issues.push_back({network ? CString(network->id.c_str()) : CString(L"Network"),
+                                               view.explanation, NetworkAnalysisPresentation::Severity::Error});
                         NetworkSession::Current().analysis.reset();
                         NetworkSession::Current().form.status = L"Needs analysis";
                         NetworkSession::Current().message = view.explanation;

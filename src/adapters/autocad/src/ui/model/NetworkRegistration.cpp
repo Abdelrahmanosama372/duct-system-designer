@@ -130,6 +130,11 @@ void NetworkSession::AnalyzeCurrent() {
         for (auto &check : view.checks)
             if (check == Presentation::Check::Pending)
                 check = Presentation::Check::NotRun;
+    if (session.analysis)
+        for (const auto &issue : session.analysis->issues)
+            view.issues.push_back({wide(issue.item_id), wide(issue.message), Presentation::Severity::Error});
+    else if (view.phase == Presentation::Phase::Failed)
+        view.issues.push_back({wide(session.network->id), view.explanation, Presentation::Severity::Error});
     session.busy = false;
     Notify();
 }

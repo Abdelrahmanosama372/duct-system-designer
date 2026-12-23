@@ -145,6 +145,10 @@ static LRESULT CALLBACK ProbeScrollResize(HWND window, UINT message, WPARAM wp, 
 
 class ProbePage : public NetworkRegistrationPage {
 public:
+    bool CreateAnalysisResults(NetworkAnalysisResults &results, CWnd &parent, UINT id) {
+        return results.Create(&parent, id, m_font, m_sectionFont, m_cardTitle, m_buttonFont);
+    }
+
     int ScrollPosition() const {
         return m_scroll;
     }
@@ -976,6 +980,88 @@ static int CheckNetworkAnalysisPreflight(FILE *log) {
     return errors;
 }
 
+static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
+    using Presentation = NetworkAnalysisPresentation;
+    int errors = 0;
+    const auto check = [&](bool passed, const wchar_t *description) {
+        fwprintf(log, L"%ls: %ls\n", description, passed ? L"PASS" : L"FAIL");
+        errors += passed ? 0 : 1;
+    };
+    NetworkSession::Reset();
+    auto &view = NetworkSession::Current().analysisUi;
+    check(!view.Visible(), L"Results initially hidden");
+    // Use the actual Registration page fonts rather than approximating them in this fixture.
+    ProbePage reference;
+    check(reference.CreatePage(&frame, 2471) != FALSE, L"Registration typography reference creates");
+    reference.ShowWindow(SW_HIDE);
+    NetworkAnalysisResults results;
+    check(reference.CreateAnalysisResults(results, frame, 2470), L"Results control reuses registration fonts");
+    const auto display = [&](const wchar_t *image, int width = 460) {
+        results.SetWindowPos(nullptr, 0, 0, width, results.Height(width), SWP_NOZORDER | SWP_SHOWWINDOW);
+        results.Refresh();
+        Pump();
+        Capture(results, image, true);
+    };
+    view.phase = Presentation::Phase::Running;
+    view.checks[0] = Presentation::Check::Passed;
+    view.checks[1] = Presentation::Check::Checking;
+    display(L"analysis-results-running.png");
+    check(view.issues.empty(), L"Running analysis has no fabricated issues");
+    view.phase = Presentation::Phase::Failed;
+    view.checks.fill(Presentation::Check::Passed);
+    view.checks[2] = Presentation::Check::Failed;
+    view.issues = {{L"TERM-003", L"Neck dimension needs review.", Presentation::Severity::Warning},
+                   {L"SEG-014", L"Missing duct width.", Presentation::Severity::Error},
+                   {L"SEG-014", L"Missing duct height.", Presentation::Severity::Error},
+                   {L"SEG-015", L"Elevation has not been specified.", Presentation::Severity::Error}};
+    auto grouped = view.Elements();
+    check(grouped.size() == 3 && grouped[0].elementId == L"SEG-014" && grouped[0].messages.size() == 2 &&
+              grouped[2].elementId == L"TERM-003",
+          L"One card per element with stable errors-first ordering");
+    check(view.IssueCount(Presentation::Severity::Error) == 3 &&
+              view.IssueCount(Presentation::Severity::Warning) == 1 && view.PassedCount() == view.checks.size() - 1,
+          L"Summary counts all issues and passed checks");
+    display(L"analysis-results-issues.png");
+    auto *list = results.GetDlgItem(1);
+    check(list && list->GetDlgItem(1), L"Locate uses a native button");
+    list->SendDlgItemMessage(1, BM_CLICK);
+    check(view.issues.size() == 4 && ProjectInfo::Application().registered_networks().empty(),
+          L"Locate has no navigation or domain side effects");
+    for (int i = 0; i < 100; ++i) {
+        CString id;
+        id.Format(L"SEG-%03d", 100 + i);
+        view.issues.push_back({id, L"Duct input requires correction.", Presentation::Severity::Error});
+    }
+    display(L"analysis-results-limit.png");
+    check(view.Elements().size() == 103 && view.issues.size() == 104 &&
+              view.IssueCount(Presentation::Severity::Error) == 103,
+          L"Display limit preserves complete results and counts");
+    check(list->GetDlgItem(50) && !list->GetDlgItem(51), L"At most 50 native issue actions are created");
+    list->SendMessage(WM_VSCROLL, SB_BOTTOM);
+    Pump();
+    check(static_cast<NetworkAnalysisIssueList *>(list)->ScrollPosition() > 0, L"Issue viewport scrolls independently");
+    Capture(results, L"analysis-results-scrolled.png", true);
+    NetworkSession::InvalidateAnalysis();
+    check(view.phase == Presentation::Phase::Outdated && view.issues.size() == 104 &&
+              view.PassedCount() == view.checks.size() - 1,
+          L"Edits preserve previous issues and check counts");
+    display(L"analysis-results-outdated.png");
+    display(L"analysis-results-narrow.png", 320);
+    view = {};
+    view.phase = Presentation::Phase::Passed;
+    view.checks.fill(Presentation::Check::Passed);
+    display(L"analysis-results-success.png");
+    check(view.issues.empty() && view.IssueCount(Presentation::Severity::Error) == 0 && !list->IsWindowVisible(),
+          L"Successful analysis has no empty issue cards");
+    NetworkSession::ResetDraft();
+    check(!NetworkSession::Current().analysisUi.Visible(), L"Reset clears results");
+    results.DestroyWindow();
+    reference.DestroyWindow();
+    NetworkSession::Reset();
+    fflush(log);
+    return errors;
+}
+
 class QaFrame : public CFrameWnd {
     void PostNcDestroy() override {
     }
@@ -1006,6 +1092,15 @@ public:
             if (!frame.Create(nullptr, L"Network controls QA", WS_OVERLAPPEDWINDOW, CRect(0, 0, 700, 900)))
                 return FALSE;
             frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            if (CString(m_lpCmdLine).Find(L"--analysis-results-only") >= 0) {
+                errors += CheckAnalysisResultsUi(frame, log);
+                fclose(log);
+                frame.DestroyWindow();
+                Fonts::Unload();
+                UiStyle::StopGraphics();
+                exitCode_ = errors ? 1 : 0;
+                return FALSE;
+            }
             if (CString(m_lpCmdLine).Find(L"--analysis-only") >= 0) {
                 errors += CheckNetworkAnalysisPreflight(log);
                 fclose(log);
@@ -1968,8 +2063,7 @@ public:
                 Pump();
                 if (presentation.phase != Presentation::Phase::Outdated ||
                     !(registration.GetDlgItem(NC_ANALYSIS_RESULTS)->GetStyle() & WS_VISIBLE) ||
-                    !std::all_of(presentation.checks.begin(), presentation.checks.end(),
-                                 [](auto state) { return state == Presentation::Check::NotRun; }))
+                    presentation.PassedCount() == 0)
                     ++errors;
                 registration.GetDlgItemText(NC_ANALYZE, value);
                 if (value != L"Analyze Network")

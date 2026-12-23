@@ -1,7 +1,9 @@
 #pragma once
 #include "application/network_analyzer.hpp"
 #include "autocad/ui/platform/Mfc.h"
+#include <algorithm>
 #include <array>
+#include <vector>
 
 // Transient, per-drawing presentation state; never persisted as network/domain data.
 struct NetworkAnalysisPresentation {
@@ -25,6 +27,50 @@ struct NetworkAnalysisPresentation {
     Phase phase = Phase::Hidden;
     std::array<Check, SizingConfigurationIndex + 1> checks{};
     CString explanation;
+    enum class Severity { Error, Warning };
+
+    struct Issue {
+        CString elementId;
+        CString message;
+        Severity severity = Severity::Error;
+    };
+
+    struct ElementIssues {
+        CString elementId;
+        std::vector<CString> messages;
+        Severity severity = Severity::Error;
+    };
+
+    // Full presentation snapshot, retained after edits; never used to authorize registration.
+    std::vector<Issue> issues;
+    static constexpr std::size_t CardLimit = 50;
+
+    std::size_t PassedCount() const {
+        return static_cast<std::size_t>(std::count(checks.begin(), checks.end(), Check::Passed));
+    }
+
+    std::size_t IssueCount(Severity severity) const {
+        return static_cast<std::size_t>(std::count_if(
+            issues.begin(), issues.end(), [severity](const auto &issue) { return issue.severity == severity; }));
+    }
+
+    std::vector<ElementIssues> Elements() const {
+        std::vector<ElementIssues> elements;
+        for (const auto &issue : issues) {
+            auto found = std::find_if(elements.begin(), elements.end(),
+                                      [&](const auto &element) { return element.elementId == issue.elementId; });
+            if (found == elements.end())
+                elements.push_back({issue.elementId, {issue.message}, issue.severity});
+            else {
+                found->messages.push_back(issue.message);
+                if (issue.severity == Severity::Error)
+                    found->severity = Severity::Error;
+            }
+        }
+        std::stable_partition(elements.begin(), elements.end(),
+                              [](const auto &element) { return element.severity == Severity::Error; });
+        return elements;
+    }
 
     bool Visible() const {
         return phase != Phase::Hidden;
