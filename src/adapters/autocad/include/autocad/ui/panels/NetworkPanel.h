@@ -767,7 +767,6 @@ protected:
                     return TRUE;
                 // Capture the intent before UpdateForm can invalidate stale results.
                 const bool registering = NetworkSession::CanRegister();
-                std::optional<std::size_t> failedCheck;
                 try {
                     NetworkSession::UpdateForm(Read());
                     if (registering) {
@@ -779,22 +778,9 @@ protected:
                                 LoadForm(NetworkSession::Current().form);
                             RefreshNetworkCards();
                         }
-                    } else if (Validate(&failedCheck))
+                    } else {
+                        // Analysis collects all independent form and element diagnostics.
                         NetworkSession::AnalyzeCurrent();
-                    else {
-                        auto &view = NetworkSession::Current().analysisUi;
-                        view = {};
-                        view.phase = NetworkAnalysisPresentation::Phase::Failed;
-                        view.checks.fill(NetworkAnalysisPresentation::Check::NotRun);
-                        if (failedCheck)
-                            view.checks[*failedCheck] = NetworkAnalysisPresentation::Check::Failed;
-                        GetDlgItemText(NC_STATUS, view.explanation);
-                        const auto *network = NetworkSession::Current().network.get();
-                        view.issues.push_back({network ? CString(network->id.c_str()) : CString(L"Network"),
-                                               view.explanation, NetworkAnalysisPresentation::Severity::Error});
-                        NetworkSession::Current().analysis.reset();
-                        NetworkSession::Current().form.status = L"Needs analysis";
-                        NetworkSession::Current().message = view.explanation;
                     }
                 } catch (const std::exception &error) {
                     NetworkSession::Current().message = CString(error.what());

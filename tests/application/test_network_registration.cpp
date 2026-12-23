@@ -280,5 +280,72 @@ TEST(NetworkRegistrationPreflightTest, PreliminaryFailureSkipsModelConstruction)
               std::make_pair(NetworkAnalysisCheck::RegistrationReadiness, NetworkAnalysisCheckState::NotRun));
     EXPECT_TRUE(application.registered_networks().empty());
 }
+
+TEST(NetworkStructuredDiagnostics, CollectsIndependentFittingFailuresWithExactIdsAndLengths) {
+    DsdApplication application;
+    auto network = valid_network();
+    for (auto &segment : network.segmented_lines_infos) {
+        segment.metadata["width"] = "1000";
+        segment.metadata["height"] = "250";
+    }
+    const auto before = network.segmented_lines_infos;
+    const auto result = application.analyze_network(network);
+    ASSERT_EQ(result.issues.size(), 2);
+    EXPECT_EQ(result.issues[0].item_id, "DUCT-001");
+    EXPECT_EQ(result.issues[1].item_id, "DUCT-002");
+    for (const auto &issue : result.issues) {
+        EXPECT_EQ(issue.code, "duct.straight_length.insufficient");
+        EXPECT_EQ(issue.stage, NetworkDiagnosticStage::FittingPlacement);
+        EXPECT_EQ(issue.severity, NetworkDiagnosticSeverity::Error);
+        EXPECT_DOUBLE_EQ(issue.details.at("source_length_mm"), 1000);
+        EXPECT_LE(issue.details.at("remaining_length_mm"), 0);
+    }
+    EXPECT_EQ(result.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)].state,
+              NetworkAnalysisCheckState::Failed);
+    EXPECT_THROW(application.register_network(network), std::invalid_argument);
+    EXPECT_TRUE(application.registered_networks().empty());
+    for (std::size_t i = 0; i < before.size(); ++i)
+        EXPECT_EQ(before[i].metadata, network.segmented_lines_infos[i].metadata);
+}
+
+TEST(NetworkStructuredDiagnostics, IdentityAndIndependentInputErrorsAreCollectedTogether) {
+    DsdApplication application;
+    application.register_network(valid_network());
+    auto network = valid_network();
+    network.id = "NET-002";
+    network.segmented_lines_infos[0].metadata["elevation"] = "0";
+    const auto result = application.analyze_network(network);
+    EXPECT_TRUE(std::any_of(result.issues.begin(), result.issues.end(),
+                            [](const auto &i) { return i.code == NetworkDiagnosticCodes::NameDuplicate; }));
+    EXPECT_TRUE(std::any_of(result.issues.begin(), result.issues.end(), [](const auto &i) {
+        return i.code == NetworkDiagnosticCodes::DuctElevation && i.item_id == "DUCT-001";
+    }));
+    const auto &readiness = result.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)];
+    EXPECT_EQ(readiness.state, NetworkAnalysisCheckState::NotRun);
+    EXPECT_FALSE(readiness.reason.empty());
+    EXPECT_EQ(application.registered_networks().size(), 1);
+}
+
+TEST(NetworkStructuredDiagnostics, WarningsDoNotBlockButErrorsDo) {
+    NetworkAnalysisResult result;
+    result.add_issue({"DUCT-001", "Advisory", "duct.advisory", NetworkDiagnosticSeverity::Warning});
+    EXPECT_TRUE(result.ok());
+    result.add_issue({"DUCT-001", "Invalid elevation", NetworkDiagnosticCodes::DuctElevation});
+    EXPECT_FALSE(result.ok());
+    result.add_issue({"DUCT-001", "Invalid elevation", NetworkDiagnosticCodes::DuctElevation});
+    EXPECT_EQ(result.issues.size(), 2);
+}
+
+TEST(NetworkStructuredDiagnostics, InvalidLevelsDoNotHideIndependentElevationErrors) {
+    auto network = valid_network();
+    network.single_level = BuildingLevel{"", L"Broken", 0, ""};
+    network.segmented_lines_infos[0].metadata["elevation"] = "0";
+    const auto result = DsdApplication{}.analyze_network(network);
+    EXPECT_TRUE(std::any_of(result.issues.begin(), result.issues.end(),
+                            [](const auto &issue) { return issue.code == NetworkDiagnosticCodes::LevelsInvalid; }));
+    EXPECT_TRUE(std::any_of(result.issues.begin(), result.issues.end(), [](const auto &issue) {
+        return issue.code == NetworkDiagnosticCodes::DuctElevation && issue.item_id == "DUCT-001";
+    }));
+}
 } // namespace
 } // namespace dsd::application::test

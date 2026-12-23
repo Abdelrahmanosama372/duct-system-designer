@@ -240,6 +240,7 @@ class NetworkAnalysisResults : public CWnd {
     using Presentation = NetworkAnalysisPresentation;
     CFont *m_text = nullptr, *m_heading = nullptr;
     bool m_animating = false;
+    CToolTipCtrl m_skipTips;
     NetworkAnalysisIssueList m_issues;
 
     int Px(int value) const {
@@ -248,7 +249,8 @@ class NetworkAnalysisResults : public CWnd {
 
     int HeaderHeight() const {
         const auto &view = NetworkSession::Current().analysisUi;
-        return 120 + (view.phase == Presentation::Phase::Outdated ? 42 : 0) +
+        return 120 + (!view.Running() && view.HasSkipped() ? 40 : 0) +
+               (view.phase == Presentation::Phase::Outdated ? 42 : 0) +
                (view.Elements().size() > Presentation::CardLimit ? 60 : 0);
     }
 
@@ -257,6 +259,11 @@ class NetworkAnalysisResults : public CWnd {
             return;
         CRect rect;
         GetClientRect(rect);
+        if (m_skipTips.GetSafeHwnd()) {
+            CRect tip = rect;
+            tip.bottom = Px(HeaderHeight());
+            m_skipTips.SetToolRect(this, 2, tip);
+        }
         const auto &view = NetworkSession::Current().analysisUi;
         const bool show = !view.Running() && !view.issues.empty();
         m_issues.ShowWindow(show ? SW_SHOW : SW_HIDE);
@@ -328,6 +335,15 @@ class NetworkAnalysisResults : public CWnd {
                 dc.DrawText(text, indicator, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
             y += 52;
+            if (view.HasSkipped()) {
+                CString skipped;
+                skipped.Format(L"%zu checks skipped · %zu dependent checks skipped.", view.SkippedCount(),
+                               view.skippedChecks.size());
+                CRect note(Px(16), Px(y), rect.right - Px(16), Px(y + 36));
+                dc.SetTextColor(colors.muted);
+                dc.DrawText(skipped, note, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+                y += 40;
+            }
             if (view.phase == Presentation::Phase::Outdated) {
                 CRect note(Px(16), Px(y), rect.right - Px(16), Px(y + 38));
                 dc.SetTextColor(colors.amber);
@@ -386,7 +402,25 @@ public:
         if (!CreateEx(0, AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), L"Network Analysis",
                       WS_CHILD | WS_CLIPCHILDREN, CRect(0, 0, 1, 1), parent, id))
             return false;
-        return m_issues.Create(this, text, element, button);
+        if (!m_issues.Create(this, text, element, button))
+            return false;
+        if (!m_skipTips.Create(this, TTS_ALWAYSTIP))
+            return false;
+        SetWindowTheme(m_skipTips.GetSafeHwnd(), L"", L"");
+        m_skipTips.SetTipBkColor(UiStyle::SecondarySurface(UiStyle::Colors(m_hWnd)));
+        m_skipTips.SetTipTextColor(UiStyle::Colors(m_hWnd).bright);
+        m_skipTips.SetFont(m_text);
+        m_skipTips.SetMaxTipWidth(Px(360));
+        m_skipTips.SetDelayTime(TTDT_AUTOPOP, 20000);
+        CRect tip(0, 0, 1, 1);
+        m_skipTips.AddTool(this, L"", &tip, 2);
+        return true;
+    }
+
+    BOOL PreTranslateMessage(MSG *message) override {
+        if (m_skipTips.GetSafeHwnd())
+            m_skipTips.RelayEvent(message);
+        return CWnd::PreTranslateMessage(message);
     }
 
     int Height(int width) const {
@@ -405,6 +439,15 @@ public:
                 KillTimer(92);
         }
         m_issues.Refresh();
+        if (m_skipTips.GetSafeHwnd()) {
+            const auto &view = NetworkSession::Current().analysisUi;
+            m_skipTips.Activate(!view.Running() && view.HasSkipped());
+            m_skipTips.UpdateTipText(view.SkippedExplanation(), this, 2);
+            CRect client;
+            GetClientRect(client);
+            client.bottom = Px(HeaderHeight());
+            m_skipTips.SetToolRect(this, 2, client);
+        }
         LayoutIssues();
         Invalidate(FALSE);
     }

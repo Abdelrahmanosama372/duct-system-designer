@@ -11,6 +11,7 @@
 #include "application/project_information.hpp"
 #include "application/visualization_rectangle_factory.hpp"
 #include "application/visualization_text_factory.hpp"
+#include <exception>
 #include <optional>
 
 namespace dsd::application {
@@ -26,8 +27,9 @@ public:
                                                                    const NetworkProcessingOptions &options = {}) const;
     [[nodiscard]] DuctNetwork prepare_network(DuctNetwork draft, const std::vector<geometry::Block> &blocks,
                                               const std::vector<LevelBoundary> &boundaries = {}) const;
-    [[nodiscard]] NetworkAnalysisResult analyze_network(const DuctNetwork &network,
-                                                        const NetworkAnalysisObserver &observer = {}) const;
+    [[nodiscard]] NetworkAnalysisResult
+    analyze_network(const DuctNetwork &network, const NetworkAnalysisObserver &observer = {},
+                    const std::vector<NetworkAnalysisIssue> &input_diagnostics = {}) const;
     [[nodiscard]] std::vector<VisualizationText>
     create_visualization_texts(const DuctNetwork &network, const VisualizationTextFields &fields) const;
     [[nodiscard]] BranchExclusionSummary describe_network_branch(const DuctNetwork &network,
@@ -61,10 +63,12 @@ private:
         DuctNetwork network;
         NetworkAnalysisResult analysis;
         std::shared_ptr<const NetworkModel> model;
+        std::exception_ptr failure;
     };
 
     [[nodiscard]] PreparedNetworkRegistration
-    prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer = {}) const;
+    prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer = {},
+                                 const std::vector<NetworkAnalysisIssue> &input_diagnostics = {}) const;
 
     NetworkDiscovery network_discovery_;
     NetworkSegmentor network_segmentor_;

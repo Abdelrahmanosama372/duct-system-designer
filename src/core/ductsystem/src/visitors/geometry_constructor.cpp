@@ -32,14 +32,22 @@ void GeometryConstructorVisitor::construct() {
     }
     context_manager_.set_fitting_layouts(representations_);
     std::map<int, geometry::PlacementContext> contexts;
-    // Check every duct connection before changing any duct lengths.
+    std::vector<geometry::PlacementError> failures;
+    // Check every duct connection against the completed fitting layouts. These
+    // read-only checks are independent; no duct length is changed on failure.
     for (auto *node : nodes) {
         if (dynamic_cast<RectangularDuct *>(&node->component())) {
             if (!dynamic_cast<const RectangularSheetMetalComponent &>(node->component()).plan_visible)
                 continue;
-            contexts.emplace(node->component().id, context_manager_.find_context(node->component()));
+            try {
+                contexts.emplace(node->component().id, context_manager_.find_context(node->component()));
+            } catch (const geometry::PlacementError &error) {
+                failures.push_back(error);
+            }
         }
     }
+    if (!failures.empty())
+        throw geometry::PlacementFailures(std::move(failures));
     for (auto *node : nodes) {
         if (auto *component = dynamic_cast<RectangularDuct *>(&node->component())) {
             if (!component->plan_visible)

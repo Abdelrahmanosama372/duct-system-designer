@@ -27,12 +27,18 @@ struct NetworkAnalysisPresentation {
     Phase phase = Phase::Hidden;
     std::array<Check, SizingConfigurationIndex + 1> checks{};
     CString explanation;
+    std::array<CString, SizingConfigurationIndex + 1> checkReasons{};
+    std::vector<dsd::application::NetworkAnalysisSkippedCheck> skippedChecks;
     enum class Severity { Error, Warning };
 
     struct Issue {
         CString elementId;
         CString message;
         Severity severity = Severity::Error;
+        std::string code;
+        dsd::application::NetworkDiagnosticStage stage = dsd::application::NetworkDiagnosticStage::Inputs;
+        std::vector<std::string> relatedItemIds;
+        std::map<std::string, double> details;
     };
 
     struct ElementIssues {
@@ -47,6 +53,34 @@ struct NetworkAnalysisPresentation {
 
     std::size_t PassedCount() const {
         return static_cast<std::size_t>(std::count(checks.begin(), checks.end(), Check::Passed));
+    }
+
+    std::size_t SkippedCount() const {
+        return static_cast<std::size_t>(std::count(checks.begin(), checks.end(), Check::NotRun));
+    }
+
+    bool HasSkipped() const {
+        return SkippedCount() > 0 || !skippedChecks.empty();
+    }
+
+    std::size_t FailedCount() const {
+        return static_cast<std::size_t>(std::count(checks.begin(), checks.end(), Check::Failed));
+    }
+
+    CString SkippedExplanation() const {
+        CString text;
+        for (std::size_t i = 0; i < checks.size(); ++i)
+            if (checks[i] == Check::NotRun) {
+                if (!text.IsEmpty())
+                    text += L"\n";
+                text +=
+                    CString(Labels[i]) + L": " +
+                    (checkReasons[i].IsEmpty() ? CString(L"Required prerequisites are unavailable.") : checkReasons[i]);
+            }
+        for (const auto &skip : skippedChecks) {
+            text += L"\n" + CString(skip.item_id.c_str()) + L": " + CString(skip.reason.c_str());
+        }
+        return text;
     }
 
     std::size_t IssueCount(Severity severity) const {

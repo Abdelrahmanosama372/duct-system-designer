@@ -133,6 +133,38 @@ TEST(GeometryPipelineTest, ValidatesAllConnectionsBeforeChangingAnyDuctLengths) 
     EXPECT_EQ(dynamic_cast<RectangularDuct &>(tree.root().component()).length, 3000);
 }
 
+TEST(GeometryPipelineTest, CollectsIndependentFailuresWithoutChangingAnyDuctLengths) {
+    auto root = node<RectangularDuct>(0, 100, pressure, material, 1000, 250, 1000);
+    auto elbow = node<RectangularElbow>(1, 100, pressure, material, std::numbers::pi / 2, 1000, 250);
+    auto child = node<RectangularDuct>(2, 100, pressure, material, 1000, 250, 1000);
+    root->add_child(elbow);
+    elbow->add_child(child);
+    DuctFittingTree tree{root};
+    PlacementContextManager manager{tree,
+                                    SourceGeometryRepository{{{0, Line{{0, 0}, {1000, 0}, LineType::Normal, 0}},
+                                                              {2, Line{{1000, 0}, {1000, 1000}, LineType::Normal, 2}}}},
+                                    {},
+                                    {{0, "DUCT-001"}, {2, "DUCT-002"}}};
+    RectangularGeometricRepresentationBuilder builder{{150, 300, 1}, SystemType::Supply};
+    GeometryConstructorVisitor visitor{manager, builder};
+    try {
+        visitor.construct();
+        FAIL() << "Expected two placement failures";
+    } catch (const PlacementFailures &failures) {
+        ASSERT_EQ(failures.issues.size(), 2);
+        EXPECT_EQ(failures.issues[0].item_id, "DUCT-001");
+        EXPECT_EQ(failures.issues[1].item_id, "DUCT-002");
+        for (const auto &issue : failures.issues) {
+            EXPECT_EQ(issue.code, "duct.straight_length.insufficient");
+            EXPECT_DOUBLE_EQ(issue.details.at("source_length_mm"), 1000);
+        }
+    }
+    EXPECT_EQ(dynamic_cast<RectangularDuct &>(root->component()).length, 1000);
+    EXPECT_EQ(dynamic_cast<RectangularDuct &>(child->component()).length, 1000);
+    EXPECT_FALSE(visitor.representations().contains(0));
+    EXPECT_FALSE(visitor.representations().contains(2));
+}
+
 TEST(GeometryPipelineTest, DirectDuctVisitRequiresItsFittingsToBePlacedFirst) {
     auto tree = main_network();
     PlacementContextManager placement{tree, SourceGeometryRepository{main_sources()}};

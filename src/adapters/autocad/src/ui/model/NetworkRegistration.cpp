@@ -44,6 +44,44 @@ dsd::application::NetworkSizingConfiguration sizing_config(const NetworkDraft &f
     return config;
 }
 
+std::vector<dsd::application::NetworkAnalysisIssue> sizing_diagnostics(const NetworkDraft &form,
+                                                                       const std::string &id) {
+    using namespace dsd::application;
+    std::vector<NetworkAnalysisIssue> issues;
+    const auto check = [&](const char *code, auto action) {
+        try {
+            action();
+        } catch (const std::exception &error) {
+            issues.push_back(
+                {id, error.what(), code, NetworkDiagnosticSeverity::Error, NetworkDiagnosticStage::Sizing});
+        }
+    };
+    check(NetworkDiagnosticCodes::SizingMinimum, [&] { (void)integer(form.minimum, "minimum"); });
+    check(NetworkDiagnosticCodes::SizingMaximum, [&] { (void)integer(form.maximum, "maximum"); });
+    check(NetworkDiagnosticCodes::SizingIncrement, [&] { (void)integer(form.increment, "increment"); });
+    check(NetworkDiagnosticCodes::SizingAspect, [&] {
+        if (number(form.aspect, "aspect ratio") < 1)
+            throw std::invalid_argument("Maximum aspect ratio must be at least 1.0");
+    });
+    check(NetworkDiagnosticCodes::SizingRoughness, [&] {
+        if (number(form.roughness, "roughness") < 0)
+            throw std::invalid_argument("Absolute roughness must be non-negative");
+    });
+    if (form.sizingMethod == L"Velocity")
+        check(NetworkDiagnosticCodes::SizingVelocity, [&] {
+            if (number(form.velocity, "velocity") <= 0)
+                throw std::invalid_argument("Required velocity must be positive");
+        });
+    else
+        check(NetworkDiagnosticCodes::SizingHeadLoss, [&] {
+            if (number(form.headLoss, "head loss") <= 0)
+                throw std::invalid_argument("Required head loss must be positive");
+        });
+    if (issues.empty())
+        check(NetworkDiagnosticCodes::SizingConfiguration, [&] { (void)sizing_config(form); });
+    return issues;
+}
+
 void summarize(NetworkDraft &form, const dsd::application::DuctNetwork &network) {
     form.segmentCount.Format(L"%zu", network.segmented_lines_infos.size());
     const auto flow = dsd::application::resolve_network_flows(network).root;
@@ -67,21 +105,33 @@ void NetworkSession::AnalyzeCurrent() {
     // delay loops, nested message pumps, or calls into AutoCAD from worker threads.
     try {
         Notify();
+        auto input_diagnostics = sizing_diagnostics(session.form, session.network->id);
         if (session.network->multi_level) {
             const auto &project = DuctUi::Application().project_information();
-            if (!project)
-                throw std::invalid_argument("Save building levels before analysis");
-            dsd::application::capture_level_snapshots(*session.network->multi_level, project->building_levels);
+            if (project)
+                try {
+                    dsd::application::capture_level_snapshots(*session.network->multi_level, project->building_levels);
+                } catch (const std::exception &error) {
+                    input_diagnostics.push_back({session.network->id, error.what(),
+                                                 dsd::application::NetworkDiagnosticCodes::LevelsInvalid,
+                                                 dsd::application::NetworkDiagnosticSeverity::Error,
+                                                 dsd::application::NetworkDiagnosticStage::Inputs});
+                }
         }
-        // Analyze a copy with exactly the settings Register will commit.
         view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Checking;
         Notify();
         auto network = *session.network;
-        network.sizing = sizing_config(session.form);
-        view.checks[Presentation::SizingConfigurationIndex] = Presentation::Check::Passed;
-        session.analysis =
-            DuctUi::Application().analyze_network(network, [&](dsd::application::NetworkAnalysisCheck check,
-                                                               dsd::application::NetworkAnalysisCheckState state) {
+        const bool sizing_failed =
+            std::any_of(input_diagnostics.begin(), input_diagnostics.end(), [](const auto &issue) {
+                return issue.stage == dsd::application::NetworkDiagnosticStage::Sizing;
+            });
+        if (!sizing_failed)
+            network.sizing = sizing_config(session.form);
+        view.checks[Presentation::SizingConfigurationIndex] =
+            sizing_failed ? Presentation::Check::Failed : Presentation::Check::Passed;
+        session.analysis = DuctUi::Application().analyze_network(
+            network,
+            [&](dsd::application::NetworkAnalysisCheck check, dsd::application::NetworkAnalysisCheckState state) {
                 const auto index = static_cast<std::size_t>(check);
                 using State = dsd::application::NetworkAnalysisCheckState;
                 view.checks[index] =
@@ -90,7 +140,8 @@ void NetworkSession::AnalyzeCurrent() {
                         ? Presentation::Check::Checking
                         : (state == State::Passed ? Presentation::Check::Passed : Presentation::Check::Failed);
                 Notify();
-            });
+            },
+            input_diagnostics);
         summarize(session.form, *session.network);
         if (session.analysis->ok()) {
             view.phase = Presentation::Phase::Passed;
@@ -110,6 +161,11 @@ void NetworkSession::AnalyzeCurrent() {
             }
         }
     } catch (const std::exception &error) {
+        if (session.analysis)
+            session.analysis->add_issue({session.network->id, error.what(),
+                                         dsd::application::NetworkDiagnosticCodes::ValidationFailed,
+                                         dsd::application::NetworkDiagnosticSeverity::Error,
+                                         dsd::application::NetworkDiagnosticStage::ModelReadiness});
         view.phase = Presentation::Phase::Failed;
         view.explanation = wide(error.what());
         session.form.status = L"Needs analysis";
@@ -118,6 +174,11 @@ void NetworkSession::AnalyzeCurrent() {
             if (check == Presentation::Check::Checking)
                 check = Presentation::Check::Failed;
     } catch (...) {
+        if (session.analysis)
+            session.analysis->add_issue({session.network->id, "Unable to complete network analysis",
+                                         dsd::application::NetworkDiagnosticCodes::ValidationFailed,
+                                         dsd::application::NetworkDiagnosticSeverity::Error,
+                                         dsd::application::NetworkDiagnosticStage::ModelReadiness});
         view.phase = Presentation::Phase::Failed;
         view.explanation = L"Unable to complete network analysis.";
         session.form.status = L"Needs analysis";
@@ -130,11 +191,26 @@ void NetworkSession::AnalyzeCurrent() {
         for (auto &check : view.checks)
             if (check == Presentation::Check::Pending)
                 check = Presentation::Check::NotRun;
-    if (session.analysis)
+    if (session.analysis) {
+        for (std::size_t i = 0; i < session.analysis->checks.size(); ++i) {
+            const auto &outcome = session.analysis->checks[i];
+            using State = dsd::application::NetworkAnalysisCheckState;
+            view.checks[i] = outcome.state == State::Passed   ? Presentation::Check::Passed
+                             : outcome.state == State::Failed ? Presentation::Check::Failed
+                                                              : Presentation::Check::NotRun;
+            view.checkReasons[i] = wide(outcome.reason);
+        }
+        view.skippedChecks = session.analysis->skipped_checks;
         for (const auto &issue : session.analysis->issues)
-            view.issues.push_back({wide(issue.item_id), wide(issue.message), Presentation::Severity::Error});
-    else if (view.phase == Presentation::Phase::Failed)
-        view.issues.push_back({wide(session.network->id), view.explanation, Presentation::Severity::Error});
+            view.issues.push_back({wide(issue.item_id), wide(issue.message),
+                                   issue.severity == dsd::application::NetworkDiagnosticSeverity::Warning
+                                       ? Presentation::Severity::Warning
+                                       : Presentation::Severity::Error,
+                                   issue.code, issue.stage, issue.related_item_ids, issue.details});
+    } else if (view.phase == Presentation::Phase::Failed)
+        view.issues.push_back({wide(session.network->id), view.explanation, Presentation::Severity::Error,
+                               dsd::application::NetworkDiagnosticCodes::ValidationFailed,
+                               dsd::application::NetworkDiagnosticStage::ModelReadiness});
     session.busy = false;
     Notify();
 }

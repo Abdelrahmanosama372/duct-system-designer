@@ -59,12 +59,12 @@ TEST(TerminalNeckAnalysis, RequiresBothPositiveFiniteDimensionsForEveryEndAndInl
                 const auto result =
                     NetworkAnalyzer{}.analyze(invalid, [&](auto check, auto state) { states[check] = state; });
                 ASSERT_EQ(result.issues.size(), 1);
-                EXPECT_TRUE(has_issue(result, original[i].id, "neck width and height"));
+                EXPECT_TRUE(has_issue(result, original[i].id, "air-terminal neck"));
                 EXPECT_EQ(states.at(NetworkAnalysisCheck::TerminalNeckDimensions), NetworkAnalysisCheckState::Failed);
             }
             auto missing = network;
             missing.air_terminal_blocks_infos[i].metadata.erase(key);
-            EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(missing), original[i].id, "neck width and height"));
+            EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(missing), original[i].id, "air-terminal neck"));
         }
     }
 }
@@ -392,6 +392,71 @@ TEST(TerminalElevationAnalysis, UsesTemporarySizingAndTheConfiguredRadiusAndStra
     config.inside_radius_width_ratio = 1;
     config.minimum_offset_straight_length_mm = 401;
     EXPECT_FALSE(NetworkAnalyzer(config).analyze(n).ok());
+}
+
+TEST(NetworkStructuredDiagnostics, TopologyFailureDoesNotHideIndependentMetadataErrors) {
+    auto network = consecutive();
+    network.network_ids_tree.root_id = "missing";
+    network.segmented_lines_infos[0].metadata["elevation"] = "0";
+    network.air_terminal_blocks_infos[0].metadata.erase("width");
+    network.air_terminal_blocks_infos[0].metadata.erase("height");
+    const auto result = NetworkAnalyzer{}.analyze(network);
+    for (const auto *code : {NetworkDiagnosticCodes::RootInvalid, NetworkDiagnosticCodes::DuctElevation,
+                             NetworkDiagnosticCodes::NeckWidth, NetworkDiagnosticCodes::NeckHeight})
+        EXPECT_TRUE(std::any_of(result.issues.begin(), result.issues.end(), [&](const auto &i) {
+            return i.code == code;
+        })) << code;
+    const auto &skipped = result.checks[static_cast<std::size_t>(NetworkAnalysisCheck::MinimumLength)];
+    EXPECT_EQ(skipped.state, NetworkAnalysisCheckState::NotRun);
+    EXPECT_FALSE(skipped.reason.empty());
+}
+
+TEST(NetworkStructuredDiagnostics, InvalidTerminalFlowsAreReportedForEachTerminalWithoutSizingCascades) {
+    auto network = consecutive();
+    network.flow_source = NetworkFlowSource::AirTerminals;
+    network.air_terminal_blocks_infos.push_back(
+        {"AT-002",
+         block("INLINE", L"Terminal", {2000, 0}),
+         {{"flow", "0"}, {"elevation", "1000"}, {"width", "200"}, {"height", "150"}}});
+    for (auto &segment : network.segmented_lines_infos)
+        segment.metadata["width"] = segment.metadata["height"] = "AC";
+    const auto result = NetworkAnalyzer{}.analyze(network);
+    ASSERT_EQ(result.issues.size(), 2);
+    EXPECT_EQ(result.issues[0].code, NetworkDiagnosticCodes::TerminalFlow);
+    EXPECT_EQ(result.issues[1].code, NetworkDiagnosticCodes::TerminalFlow);
+    EXPECT_NE(result.issues[0].item_id, result.issues[1].item_id);
+    EXPECT_FALSE(result.skipped_checks.empty());
+    for (const auto &skip : result.skipped_checks) {
+        EXPECT_FALSE(skip.item_id.empty());
+        EXPECT_FALSE(skip.reason.empty());
+    }
+}
+
+TEST(NetworkStructuredDiagnostics, RelatedElementsAndClearanceValuesRemainStructured) {
+    auto network = consecutive();
+    network.air_terminal_blocks_infos[0].metadata["elevation"] = "2900";
+    const auto result = NetworkAnalyzer{}.analyze(network);
+    const auto issue = std::find_if(result.issues.begin(), result.issues.end(),
+                                    [](const auto &i) { return i.code == NetworkDiagnosticCodes::TerminalClearance; });
+    ASSERT_NE(issue, result.issues.end());
+    EXPECT_EQ(issue->item_id, "AT-001");
+    EXPECT_EQ(issue->related_item_ids, std::vector<std::string>{"DUCT-002"});
+    EXPECT_LT(issue->details.at("available_clearance_mm"), issue->details.at("required_clearance_mm"));
+}
+
+TEST(NetworkStructuredDiagnostics, BodConversionRecordsItsMissingHeightDependency) {
+    auto network = consecutive();
+    network.segmented_lines_infos[0].metadata["width"] = "AC";
+    network.segmented_lines_infos[0].metadata["height"] = "AC";
+    network.segmented_lines_infos[0].metadata["elevation_reference"] = "BOD";
+    const auto result = NetworkAnalyzer{}.analyze(network);
+    const auto &outcome = result.checks[static_cast<std::size_t>(NetworkAnalysisCheck::Elevations)];
+    EXPECT_EQ(outcome.state, NetworkAnalysisCheckState::NotRun);
+    EXPECT_TRUE(std::any_of(result.skipped_checks.begin(), result.skipped_checks.end(), [](const auto &skip) {
+        return skip.check == NetworkAnalysisCheck::Elevations && skip.item_id == "DUCT-001" && !skip.reason.empty();
+    }));
+    EXPECT_FALSE(std::any_of(result.issues.begin(), result.issues.end(),
+                             [](const auto &issue) { return issue.code == NetworkDiagnosticCodes::DuctElevation; }));
 }
 } // namespace
 } // namespace dsd::application::test

@@ -1,5 +1,6 @@
 #include "application/application.hpp"
 #include "application/network_model_builder.hpp"
+#include "geometry/placement_context_manager.hpp"
 #include <algorithm>
 #include <cwctype>
 #include <stdexcept>
@@ -18,13 +19,32 @@ std::wstring name_key(const std::wstring &name) {
 } // namespace
 
 DsdApplication::PreparedNetworkRegistration
-DsdApplication::prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer) const {
+DsdApplication::prepare_network_registration(DuctNetwork network, const NetworkAnalysisObserver &observer,
+                                             const std::vector<NetworkAnalysisIssue> &input_diagnostics) const {
     PreparedNetworkRegistration prepared{std::move(network), {}, {}};
     auto &draft = prepared.network;
-    const auto report = [&](NetworkAnalysisCheckState state) {
+    auto &analysis = prepared.analysis;
+    for (const auto &issue : input_diagnostics)
+        analysis.add_issue(issue);
+    const auto report = [&](NetworkAnalysisCheckState state, std::string reason = {}) {
+        analysis.record_check(NetworkAnalysisCheck::RegistrationReadiness, state, std::move(reason));
         if (observer)
             observer(NetworkAnalysisCheck::RegistrationReadiness, state);
     };
+    const auto add = [&](std::string code, std::string message) {
+        analysis.add_issue({draft.id, std::move(message), std::move(code), NetworkDiagnosticSeverity::Error,
+                            NetworkDiagnosticStage::ModelReadiness});
+    };
+    // Identity checks are independent of topology, sizing and fitting construction.
+    const auto key = name_key(draft.name);
+    const auto existing = registered_networks_.find(draft.id);
+    if (draft.id.empty() || key.empty())
+        add(NetworkDiagnosticCodes::IdentityRequired, "Network ID and name are required");
+    if (existing != registered_networks_.end() && existing->second.network.name != draft.name)
+        add(NetworkDiagnosticCodes::NameLocked, "The name of a registered network cannot be changed");
+    for (const auto &[id, saved] : registered_networks_)
+        if (id != draft.id && name_key(saved.network.name) == key)
+            add(NetworkDiagnosticCodes::NameDuplicate, "That network name is already registered");
     try {
         if (draft.single_level) {
             if (draft.multi_level)
@@ -43,55 +63,103 @@ DsdApplication::prepare_network_registration(DuctNetwork network, const NetworkA
                     level.boundary_handle = source->boundary_handle;
                 }
         }
-        // The checklist and full model must use the same current sizing settings.
+    } catch (const std::exception &error) {
+        prepared.failure = std::current_exception();
+        add(NetworkDiagnosticCodes::LevelsInvalid, error.what());
+        const auto independent = analyze_network_metadata(draft);
+        for (const auto &issue : independent.issues)
+            analysis.add_issue(issue);
+        for (std::size_t i = 0; i < analysis.checks.size(); ++i)
+            if (independent.checks[i].state == NetworkAnalysisCheckState::Failed)
+                analysis.checks[i] = independent.checks[i];
+        report(NetworkAnalysisCheckState::NotRun,
+               "Building-level definitions must be valid before constructing the model");
+        return prepared;
+    }
+    try {
         NetworkAnalysisConfig analysis_config;
         analysis_config.sizing = draft.sizing;
-        prepared.analysis = NetworkAnalyzer{analysis_config}.analyze(draft, observer);
-        if (!prepared.analysis.ok()) {
-            report(NetworkAnalysisCheckState::NotRun);
-            return prepared;
-        }
-        report(NetworkAnalysisCheckState::Checking);
-        const auto key = name_key(draft.name);
-        if (draft.id.empty() || key.empty())
-            throw std::invalid_argument("Network ID and name are required");
-        const auto existing = registered_networks_.find(draft.id);
-        if (existing != registered_networks_.end() && existing->second.network.name != draft.name)
-            throw std::invalid_argument("The name of a registered network cannot be changed");
-        for (const auto &[id, saved] : registered_networks_)
-            if (id != draft.id && name_key(saved.network.name) == key)
-                throw std::invalid_argument("That network name is already registered");
-        const auto settings = existing != registered_networks_.end() && existing->second.geometry_settings
-                                  ? *existing->second.geometry_settings
-                                  : GeometryOutputSettings{};
-        // Pure preparation: construct all fittings and placements without publishing a
-        // registered record, changing an existing model, or accessing the CAD database.
+        const bool inputs_blocked =
+            std::any_of(input_diagnostics.begin(), input_diagnostics.end(),
+                        [](const auto &issue) { return issue.severity == NetworkDiagnosticSeverity::Error; });
+        // Topology and explicit-dimension checks remain safe when form sizing is invalid.
+        auto preliminary = inputs_blocked ? NetworkAnalyzer{}.analyze(draft, observer, false)
+                                          : NetworkAnalyzer{analysis_config}.analyze(draft, observer);
+        for (auto &issue : analysis.issues)
+            preliminary.add_issue(std::move(issue));
+        analysis = std::move(preliminary);
+    } catch (const std::exception &error) {
+        prepared.failure = std::current_exception();
+        add(NetworkDiagnosticCodes::DuctSizing, error.what());
+        const auto independent = analyze_network_metadata(draft);
+        for (const auto &issue : independent.issues)
+            analysis.add_issue(issue);
+        for (std::size_t i = 0; i < analysis.checks.size(); ++i)
+            if (independent.checks[i].state == NetworkAnalysisCheckState::Failed)
+                analysis.checks[i] = independent.checks[i];
+    }
+    if (!analysis.ok()) {
+        report(NetworkAnalysisCheckState::NotRun,
+               "Correct blocking input, topology or identity errors before model construction");
+        return prepared;
+    }
+    report(NetworkAnalysisCheckState::Checking);
+    const auto settings = existing != registered_networks_.end() && existing->second.geometry_settings
+                              ? *existing->second.geometry_settings
+                              : GeometryOutputSettings{};
+    try {
         prepared.model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
             draft, {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio}));
         report(NetworkAnalysisCheckState::Passed);
-    } catch (...) {
+    } catch (const geometry::PlacementFailures &failures) {
+        prepared.failure = std::current_exception();
+        for (const auto &failure : failures.issues)
+            analysis.add_issue({failure.item_id.empty() ? draft.id : failure.item_id,
+                                failure.what(),
+                                failure.code,
+                                NetworkDiagnosticSeverity::Error,
+                                NetworkDiagnosticStage::FittingPlacement,
+                                {},
+                                failure.details});
+        analysis.skip(NetworkAnalysisCheck::RegistrationReadiness, draft.id,
+                      "Model construction stopped; checks requiring the completed model were not run");
         report(NetworkAnalysisCheckState::Failed);
-        throw;
+    } catch (const geometry::PlacementError &failure) {
+        prepared.failure = std::current_exception();
+        analysis.add_issue({failure.item_id.empty() ? draft.id : failure.item_id,
+                            failure.what(),
+                            failure.code,
+                            NetworkDiagnosticSeverity::Error,
+                            NetworkDiagnosticStage::FittingPlacement,
+                            {},
+                            failure.details});
+        analysis.skip(NetworkAnalysisCheck::RegistrationReadiness, draft.id,
+                      "Model construction stopped; checks requiring the completed model were not run");
+        report(NetworkAnalysisCheckState::Failed);
+    } catch (const std::exception &error) {
+        prepared.failure = std::current_exception();
+        add(NetworkDiagnosticCodes::ModelBuild, error.what());
+        analysis.skip(NetworkAnalysisCheck::RegistrationReadiness, draft.id,
+                      "Model construction stopped; checks requiring the completed model were not run");
+        report(NetworkAnalysisCheckState::Failed);
     }
     return prepared;
 }
 
-NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network,
-                                                      const NetworkAnalysisObserver &observer) const {
-    try {
-        return prepare_network_registration(network, observer).analysis;
-    } catch (const std::exception &error) {
-        NetworkAnalysisResult result;
-        result.issues.push_back({network.id, error.what()});
-        return result;
-    }
+NetworkAnalysisResult
+DsdApplication::analyze_network(const DuctNetwork &network, const NetworkAnalysisObserver &observer,
+                                const std::vector<NetworkAnalysisIssue> &input_diagnostics) const {
+    return prepare_network_registration(network, observer, input_diagnostics).analysis;
 }
 
 void DsdApplication::register_network(DuctNetwork network) {
     auto prepared = prepare_network_registration(std::move(network));
-    if (!prepared.analysis.ok())
+    if (!prepared.analysis.ok()) {
+        if (prepared.failure)
+            std::rethrow_exception(prepared.failure);
         throw std::invalid_argument(prepared.analysis.issues.front().item_id + ": " +
                                     prepared.analysis.issues.front().message);
+    }
     auto &draft = prepared.network;
     const auto existing = registered_networks_.find(draft.id);
     if (existing == registered_networks_.end()) {

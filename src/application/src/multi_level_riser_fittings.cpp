@@ -2,6 +2,7 @@
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
+#include "geometry/placement_context_manager.hpp"
 #include "geometry/rectangular_geometry_builder.hpp"
 #include "multi_level_assembly.hpp"
 #include <numbers>
@@ -16,6 +17,8 @@ class RiserConnector {
     MultiLevelAssembly &a;
     geometry::RectangularGeometricRepresentationBuilder builder;
     std::set<std::size_t> changed;
+    std::map<std::size_t, double> source_lengths;
+    std::map<std::size_t, std::pair<double, double>> consumed_lengths;
 
     RectangularDuct &duct(std::size_t i) {
         return dynamic_cast<RectangularDuct &>(a.ducts[i]->component());
@@ -28,8 +31,17 @@ class RiserConnector {
     void trim(std::size_t i, double start, double end) {
         auto &c = duct(i);
         auto &frame = a.model.placements.at(c.id);
+        const double original = source_lengths.try_emplace(i, *c.length).first->second;
+        const auto consumed = consumed_lengths[i];
         if (*c.length - start - end <= geometry::PLACEMENT_EPS_MM)
-            throw std::invalid_argument(a.inputs.topology.ducts[i].id + ": riser fittings leave no usable duct length");
+            throw geometry::PlacementError(a.inputs.topology.ducts[i].id +
+                                               ": riser fittings leave no usable duct length",
+                                           "riser.straight_length.insufficient", a.inputs.topology.ducts[i].id,
+                                           {{"source_length_mm", original},
+                                            {"inlet_setback_mm", consumed.first + start},
+                                            {"outlet_setback_mm", consumed.second + end},
+                                            {"remaining_length_mm", *c.length - start - end}});
+        consumed_lengths[i] = {consumed.first + start, consumed.second + end};
         c.length = *c.length - start - end;
         frame.origin = frame.at(start);
         c.elevation->inlet_cod_mm = frame.origin.z;

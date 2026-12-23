@@ -6,6 +6,7 @@
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
+#include "geometry/placement_context_manager.hpp"
 #include "multi_level_assembly.hpp"
 #include <functional>
 #include <numbers>
@@ -113,6 +114,7 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
     a.model.topology = a.inputs.topology;
     a.ducts.resize(a.inputs.topology.ducts.size());
     const auto &ducts = a.inputs.topology.ducts;
+    std::vector<geometry::PlacementError> placement_failures;
     for (std::size_t root = 0; root < ducts.size(); ++root) {
         if (!std::holds_alternative<HorizontalDuctAxis>(ducts[root].axis))
             continue;
@@ -126,8 +128,16 @@ MultiLevelAssembly assemble_multi_level_floors(const DuctNetwork &network,
                     collect(child);
         };
         collect(root);
-        append_floor(a, indices, fittings);
+        try {
+            append_floor(a, indices, fittings);
+        } catch (const geometry::PlacementFailures &failure) {
+            placement_failures.insert(placement_failures.end(), failure.issues.begin(), failure.issues.end());
+        } catch (const geometry::PlacementError &failure) {
+            placement_failures.push_back(failure);
+        }
     }
+    if (!placement_failures.empty())
+        throw geometry::PlacementFailures(std::move(placement_failures));
     for (std::size_t i = 0; i < ducts.size(); ++i) {
         const auto &info = ducts[i];
         const auto *axis = std::get_if<VerticalDuctAxis>(&info.axis);

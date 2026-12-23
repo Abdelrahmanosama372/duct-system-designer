@@ -953,12 +953,16 @@ static int CheckNetworkAnalysisPreflight(FILE *log) {
     NetworkSession::AnalyzeCurrent();
     check(!NetworkSession::CanRegister() && session.analysis && !session.analysis->ok(),
           L"Analyze rejects current form sizing limits");
+    check(!session.analysisUi.issues.empty() &&
+              session.analysisUi.issues.front().code == NetworkDiagnosticCodes::DuctSizing,
+          L"Structured sizing diagnostic reaches the results presentation");
     check(session.network->sizing.maximum_mm == 2000 &&
               session.network->sizing.method == NetworkSizingMethod::EqualFriction,
           L"Analysis settings are applied to a temporary copy only");
     session.form.maximum = L"2000";
     NetworkSession::AnalyzeCurrent();
     check(NetworkSession::CanRegister(), L"Valid full model enables registration");
+    check(!session.analysisUi.HasSkipped(), L"Successful full analysis has no skipped checks");
     check(session.analysisUi.checks[static_cast<std::size_t>(NetworkAnalysisCheck::RegistrationReadiness)] ==
               Presentation::Check::Passed,
           L"Model readiness checklist reports success");
@@ -973,8 +977,25 @@ static int CheckNetworkAnalysisPreflight(FILE *log) {
                   Presentation::Check::Failed &&
               session.analysisUi.explanation.Find(L"no positive straight duct length") >= 0,
           L"Model readiness checklist exposes the actual fitting failure");
+    check(session.analysisUi.issues.size() == 2 && session.analysisUi.issues[0].elementId == L"DUCT-001" &&
+              session.analysisUi.issues[0].details.count("remaining_length_mm") == 1 && session.analysisUi.HasSkipped(),
+          L"Independent fitting diagnostics preserve element IDs, measurements and skip reasons in the UI");
     check(ProjectInfo::Application().registered_networks().empty() && NetworkSession::Drafts().empty(),
           L"Analysis does not register or publish form data");
+    session.form.aspect = L"invalid";
+    session.form.roughness = L"-1";
+    session.network->segmented_lines_infos[0].metadata["elevation"] = "0";
+    NetworkSession::AnalyzeCurrent();
+    const auto has_code = [&](const char *code) {
+        return std::any_of(session.analysisUi.issues.begin(), session.analysisUi.issues.end(),
+                           [&](const auto &issue) { return issue.code == code; });
+    };
+    check(has_code(NetworkDiagnosticCodes::SizingAspect) && has_code(NetworkDiagnosticCodes::SizingRoughness) &&
+              has_code(NetworkDiagnosticCodes::DuctElevation),
+          L"Independent form errors and element metadata errors are collected in one analysis");
+    check(!NetworkSession::CanRegister() &&
+              session.analysisUi.checks[Presentation::SizingConfigurationIndex] == Presentation::Check::Failed,
+          L"Invalid form sizing blocks dependent model construction and registration");
     NetworkSession::Reset();
     fflush(log);
     return errors;
@@ -1027,6 +1048,17 @@ static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
     list->SendDlgItemMessage(1, BM_CLICK);
     check(view.issues.size() == 4 && ProjectInfo::Application().registered_networks().empty(),
           L"Locate has no navigation or domain side effects");
+    view.checks[5] = Presentation::Check::NotRun;
+    view.checkReasons[5] = L"Duct dimensions are required for BOD conversion.";
+    view.skippedChecks.push_back(
+        {dsd::application::NetworkAnalysisCheck::Elevations, "SEG-014", "Duct height is unavailable"});
+    display(L"analysis-results-skipped.png");
+    check(view.HasSkipped() && view.SkippedCount() == 1 &&
+              view.SkippedExplanation().Find(L"Duct height is unavailable") >= 0 && view.issues.size() == 4,
+          L"Skipped check reasons remain separate from error counts and issue cards");
+    view.checks[5] = Presentation::Check::Passed;
+    view.checkReasons[5].Empty();
+    view.skippedChecks.clear();
     for (int i = 0; i < 100; ++i) {
         CString id;
         id.Format(L"SEG-%03d", 100 + i);

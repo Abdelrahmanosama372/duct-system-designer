@@ -4,15 +4,38 @@
 #include "geometry/geometric_representation.hpp"
 #include "geometry/placement_context.hpp"
 #include "geometry/source_geometry_repository.hpp"
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace dsd::geometry {
 
 class PlacementError : public std::invalid_argument {
 public:
     using std::invalid_argument::invalid_argument;
+
+    PlacementError(std::string message, std::string diagnostic_code, std::string source_id,
+                   std::map<std::string, double> context = {})
+        : std::invalid_argument(std::move(message)), code(std::move(diagnostic_code)), item_id(std::move(source_id)),
+          details(std::move(context)) {
+    }
+
+    std::string code = "fitting.placement.failed";
+    std::string item_id;
+    std::map<std::string, double> details;
+};
+
+// All failures are collected before any duct lengths are modified.
+class PlacementFailures : public PlacementError {
+public:
+    explicit PlacementFailures(std::vector<PlacementError> failures)
+        : PlacementError(failures.empty() ? "Duct placement failed" : failures.front().what()),
+          issues(std::move(failures)) {
+    }
+
+    std::vector<PlacementError> issues;
 };
 
 class PlacementContextManager {

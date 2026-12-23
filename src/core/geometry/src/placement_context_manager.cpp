@@ -231,7 +231,11 @@ std::pair<double, double> PlacementContextManager::skeleton_interval(const ducts
                                                               : "; no skeleton segment has finite endpoint offsets");
         }
         message << ")";
-        throw PlacementError(message.str());
+        throw PlacementError(message.str(), "fitting.skeleton.misaligned",
+                             label != source_labels_.end() ? label->second : std::string{},
+                             {{"source_length_mm", direction.length},
+                              {"fitting_component_id", static_cast<double>(component.id)},
+                              {"alignment_tolerance_mm", PLACEMENT_EPS_MM}});
     }
     return {low, high};
 }
@@ -266,7 +270,12 @@ PlacementContext PlacementContextManager::duct_context(const ductsystem::SheetMe
                 << ": fittings leave no positive straight duct length" << std::fixed << std::setprecision(1)
                 << " (source length: " << direction.length << " mm; inlet setback: " << start
                 << " mm; outlet setback: " << direction.length - end << " mm; remaining: " << end - start << " mm)";
-        throw PlacementError(message.str());
+        throw PlacementError(message.str(), "duct.straight_length.insufficient",
+                             label != source_labels_.end() ? label->second : std::string{},
+                             {{"source_length_mm", direction.length},
+                              {"inlet_setback_mm", start},
+                              {"outlet_setback_mm", direction.length - end},
+                              {"remaining_length_mm", end - start}});
     }
     return {Transform2D{along(line, start), std::atan2(direction.y, direction.x)}, ViewType::Plan, 0, end - start};
 }
