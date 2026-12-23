@@ -230,7 +230,8 @@ bool kind_matches(const AcDbEntity &entity, EntityKind kind) {
 }
 } // namespace
 
-void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase &db, const std::string &network_id) const {
+namespace {
+template <class Matches> void erase_outputs(AcDbDatabase &db, Matches matches) {
     // Scan layout spaces, not source handles: deletion must also work for inconsistent
     // networks and for outputs created while editing a registered network's copy.
     std::vector<AcDbObjectId> hatches, other;
@@ -251,8 +252,7 @@ void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase &db, const std:
             AcDbObjectId id;
             check(iterator->getEntityId(id), "Could not read network output ID");
             auto entity = open<AcDbEntity>(id);
-            EntityDefinition tag;
-            if (identity(*entity, tag, network_id))
+            if (matches(*entity))
                 (AcDbHatch::cast(entity.get()) ? hatches : other).push_back(id);
         }
     }
@@ -272,6 +272,26 @@ void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase &db, const std:
     }
     for (const auto &[id, locked] : locks)
         get<AcDbLayerTableRecord>(db, id, AcDb::kForWrite)->setIsLocked(locked);
+}
+
+} // namespace
+
+void PersistentDrawingEntities::EraseNetworkOutputs(AcDbDatabase &db, const std::string &network_id) const {
+    erase_outputs(db, [&](const AcDbEntity &entity) {
+        EntityDefinition tag;
+        return identity(entity, tag, network_id);
+    });
+}
+
+void PersistentDrawingEntities::EraseUnregisteredVisualizations(
+    AcDbDatabase &db, const std::set<std::string> &registered_network_ids) const {
+    erase_outputs(db, [&](const AcDbEntity &entity) {
+        Rb data(entity.xData(L"DSD_NETWORK_VIS"));
+        for (auto *field = data.get(); field; field = field->rbnext)
+            if (field->restype == 1000 && field->resval.rstring)
+                return !registered_network_ids.contains(narrow(field->resval.rstring));
+        return false;
+    });
 }
 
 std::vector<EntityDefinition> PersistentDrawingEntities::Capture(AcDbDatabase &db, AcDbObjectId space,

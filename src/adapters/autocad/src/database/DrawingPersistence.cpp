@@ -186,6 +186,18 @@ void load(AcApDocument *document, bool force, bool recover_missing) {
         return;
     }
     const auto stored = repository.Read(db);
+    // Older builds could save unregistered previews as ordinary entities. Remove
+    // those once on opening, including when the previous close discarded changes.
+    // Never infer ownership from an incomplete or unsupported persistence header.
+    if (!state.loaded && stored.writable && stored.issues.empty()) {
+        std::set<std::string> registered_ids;
+        for (const auto &record : stored.networks)
+            registered_ids.insert(record.registered.network.id);
+        DocumentLock lock(document);
+        Transaction transaction(db);
+        entities.EraseUnregisteredVisualizations(db, registered_ids);
+        transaction.commit();
+    }
     DrawingState restored;
     restored.loaded = true;
     restored.writable = stored.writable;
