@@ -141,5 +141,99 @@ TEST(NetworkPropertiesTest, AppliedValuesSurviveRefreshAndPreserveUnrelatedMetad
     EXPECT_EQ(refreshed.air_terminal_blocks_infos.front().metadata.at("height"), "175");
     EXPECT_EQ(refreshed.damper_blocks_infos.front().metadata.at("width"), "500");
 }
+
+TEST(NetworkPropertiesTest, TerminalVisualizationRequiresPositiveFlowElevationAndBothNeckDimensions) {
+    const Metadata configured{{"flow", "250"}, {"elevation", "2750.5"}, {"width", "200"}, {"height", "200"}};
+    for (const auto source : {NetworkFlowSource::AirTerminals, NetworkFlowSource::ManualDuctFlows}) {
+        EXPECT_TRUE(has_configured_visualization_properties(NetworkItemType::AirTerminal, configured, source));
+        for (const auto *key : {"flow", "elevation", "width", "height"}) {
+            auto missing = configured;
+            missing.erase(key);
+            EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::AirTerminal, missing, source));
+            for (const auto *invalid : {"", "0", "-1", "nan", "inf", "200mm", "none", "AC"}) {
+                auto values = configured;
+                values[key] = invalid;
+                EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::AirTerminal, values, source));
+            }
+        }
+        for (const auto *key : {"width", "height"}) {
+            auto fractional = configured;
+            fractional[key] = "200.5";
+            EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::AirTerminal, fractional, source));
+        }
+    }
+}
+
+TEST(NetworkPropertiesTest, ManualDuctVisualizationRequiresPositiveFlowButAllowsAutomaticDimensions) {
+    Metadata values{{"flow", "1"}, {"elevation", "2500"}, {"width", "AC"}, {"height", "AC"}};
+    EXPECT_TRUE(
+        has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::ManualDuctFlows));
+    values["width"] = "425";
+    EXPECT_TRUE(
+        has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::ManualDuctFlows));
+    values.erase("flow");
+    EXPECT_FALSE(
+        has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::ManualDuctFlows));
+    for (const auto *flow : {"", "0", "-1", "nan", "inf", "10cfm"}) {
+        values["flow"] = flow;
+        EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::Segment, values,
+                                                             NetworkFlowSource::ManualDuctFlows));
+    }
+}
+
+TEST(NetworkPropertiesTest, TerminalFedDuctVisualizationDoesNotRequireManualOrCalculatedFlow) {
+    Metadata values{{"elevation", "2500"}, {"width", "AC"}, {"height", "250"}};
+    EXPECT_TRUE(
+        has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::AirTerminals));
+    for (const auto *flow : {"0", "", "not-calculated", "400"}) {
+        values["flow"] = flow;
+        EXPECT_TRUE(
+            has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::AirTerminals));
+    }
+    values["flow"] = "0";
+    EXPECT_FALSE(
+        has_configured_visualization_properties(NetworkItemType::Segment, values, NetworkFlowSource::ManualDuctFlows));
+}
+
+TEST(NetworkPropertiesTest, DuctVisualizationRequiresPositiveElevationAndExistingDimensionRulesInBothModes) {
+    const Metadata configured{{"flow", "400"}, {"elevation", "2500"}, {"width", "AC"}, {"height", "250"}};
+    for (const auto source : {NetworkFlowSource::AirTerminals, NetworkFlowSource::ManualDuctFlows}) {
+        for (const auto *key : {"elevation", "width", "height"}) {
+            auto values = configured;
+            values.erase(key);
+            EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::Segment, values, source));
+            for (const auto *invalid : {"", "0", "-1", "nan", "inf", "250mm", "none"}) {
+                values[key] = invalid;
+                EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::Segment, values, source));
+            }
+        }
+        auto fractional = configured;
+        fractional["height"] = "250.5";
+        EXPECT_FALSE(has_configured_visualization_properties(NetworkItemType::Segment, fractional, source));
+    }
+}
+
+TEST(NetworkPropertiesTest, AppliedPropertiesUpdateVisualCompletenessAndZeroFlowStillSaves) {
+    auto network = network_with_equipment();
+    const auto configured = [&] {
+        return has_configured_visualization_properties(NetworkItemType::AirTerminal,
+                                                       network.air_terminals_blocks_vis_rectangles.front().metadata,
+                                                       network.flow_source);
+    };
+    EXPECT_FALSE(configured());
+    update_network_item_metadata(network, NetworkItemType::AirTerminal, "AT-001",
+                                 {{"flow", "250"}, {"elevation", "2500"}, {"width", "200"}, {"height", "200"}});
+    EXPECT_TRUE(configured());
+    EXPECT_NO_THROW(update_network_item_metadata(network, NetworkItemType::AirTerminal, "AT-001", {{"flow", "0"}}));
+    EXPECT_FALSE(configured());
+    update_network_item_metadata(network, NetworkItemType::AirTerminal, "AT-001", {{"flow", "300"}});
+    EXPECT_TRUE(configured());
+}
+
+TEST(NetworkPropertiesTest, DamperVisualizationDoesNotUseConfiguredHatch) {
+    EXPECT_FALSE(has_configured_visualization_properties(
+        NetworkItemType::Damper, {{"flow", "400"}, {"elevation", "2500"}, {"width", "200"}, {"height", "200"}},
+        NetworkFlowSource::ManualDuctFlows));
+}
 } // namespace
 } // namespace dsd::application::test

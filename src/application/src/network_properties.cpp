@@ -90,6 +90,26 @@ void validate(NetworkItemType type, const Metadata &values) {
 }
 } // namespace
 
+bool has_configured_visualization_properties(NetworkItemType type, const Metadata &values, NetworkFlowSource source) {
+    if (type != NetworkItemType::Segment && type != NetworkItemType::AirTerminal)
+        return false;
+    if (!positive_metadata_value(values, "elevation"))
+        return false;
+    if ((type == NetworkItemType::AirTerminal || source == NetworkFlowSource::ManualDuctFlows) &&
+        !positive_metadata_value(values, "flow"))
+        return false;
+    for (const auto *key : {"width", "height"}) {
+        const auto found = values.find(key);
+        if (found == values.end())
+            return false;
+        if (type == NetworkItemType::Segment && found->second == "AC")
+            continue;
+        if (!number(found->second, true))
+            return false;
+    }
+    return true;
+}
+
 Metadata read_network_item_metadata(const DuctNetwork &network, NetworkItemType type, const std::string &item_id) {
     auto values = metadata(network, type, item_id);
     if (type == NetworkItemType::Segment && network.flow_source == NetworkFlowSource::AirTerminals)

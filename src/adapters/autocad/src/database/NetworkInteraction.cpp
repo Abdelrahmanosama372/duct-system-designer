@@ -2,6 +2,7 @@
 #include "PersistenceDatabase.h"
 #include "acdocman.h"
 #include "acstring.h"
+#include "application/network_properties.hpp"
 #include "application/network_selection.hpp"
 #include "autocad/database/DrawingPersistence.h"
 #include "autocad/database/Generated3DGeometry.h"
@@ -31,6 +32,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -384,9 +386,54 @@ void append_texts(AcDbDatabase &database, AcDbBlockTableRecord &owner, AcDbObjec
     }
 }
 
+void set_visualization_hatch_pattern(AcDbHatch &hatch, bool configured) {
+    // Use the normal, dimensionless hatch scale in every drawing unit.
+    // Reapply the pattern after its scale changes so AutoCAD rebuilds its lines.
+    check(hatch.setPatternScale(1.0), "Could not set visualization hatch scale");
+    check(hatch.setPattern(AcDbHatch::kPreDefined, configured ? L"ANSI31" : L"SOLID"),
+          "Could not set visualization hatch pattern");
+}
+
+void refresh_hatch_patterns(const DuctNetwork &network) {
+    const auto found = displayed.find(network.document_key + ":" + network.id);
+    if (found == displayed.end())
+        return;
+    std::map<std::wstring, const VisualizationRectangle *> rectangles;
+    for (const auto &rectangle : network.segmented_lines_vis_rectangles)
+        rectangles.emplace(wide(rectangle.id), &rectangle);
+    for (const auto &rectangle : network.air_terminals_blocks_vis_rectangles)
+        rectangles.emplace(wide(rectangle.id), &rectangle);
+    const auto network_id = wide(network.id);
+    for (const auto id : found->second.rectangles) {
+        if (id.isNull() || id.isErased())
+            continue;
+        const auto identity = Autocad::Network::ResolveVisualization(id);
+        if (!identity || identity->network_id != network_id)
+            continue;
+        const auto rectangle = rectangles.find(identity->visualization_id);
+        if (rectangle == rectangles.end())
+            continue;
+        auto entity = open<AcDbEntity>(id);
+        const auto *hatch = AcDbHatch::cast(entity.get());
+        if (!hatch)
+            continue;
+        const auto &visual = *rectangle->second;
+        const bool configured =
+            has_configured_visualization_properties(visual.type, visual.metadata, network.flow_source);
+        if (std::wstring_view(hatch->patternName()) == (configured ? L"ANSI31" : L"SOLID") &&
+            hatch->patternScale() == 1.0)
+            continue;
+        entity.reset();
+        auto writable = open<AcDbHatch>(id, AcDb::kForWrite);
+        set_visualization_hatch_pattern(*writable, configured);
+        check(writable->evaluateHatch(true), "Could not refresh visualization hatch");
+    }
+}
+
 void render_labels(AcDbDatabase &database, AcDbObjectId space, double scale, const DuctNetwork &network,
                    const NetworkDraft &form) {
     const auto layer = ensure_layer(database);
+    refresh_hatch_patterns(network);
     ensure_regapp(database);
     auto owner = open<AcDbBlockTableRecord>(space, AcDb::kForWrite);
     auto &previous = displayed[network.document_key + ":" + network.id].texts;
@@ -442,7 +489,8 @@ void render(AcDbDatabase &database, AcDbObjectId space, double scale, const Duct
         check(hatch->setColorIndex(network.color_index), "Could not set hatch color");
         check(hatch->setTransparency(transparency), "Could not set hatch transparency");
         check(hatch->setElevation(0.0), "Could not set hatch elevation");
-        check(hatch->setPattern(AcDbHatch::kPreDefined, L"SOLID"), "Could not set solid hatch pattern");
+        set_visualization_hatch_pattern(
+            *hatch, has_configured_visualization_properties(rectangle.type, rectangle.metadata, network.flow_source));
         check(hatch->setAssociative(true), "Could not set hatch boundary association");
         AcDbObjectId hatchId;
         check(owner->appendAcDbEntity(hatchId, hatch.get()), "Could not add visualization hatch");
