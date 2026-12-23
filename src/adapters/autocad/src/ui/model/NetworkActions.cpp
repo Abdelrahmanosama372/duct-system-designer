@@ -3,6 +3,7 @@
 
 namespace {
 NetworkActions::Handler handler = nullptr;
+NetworkActions::AnalysisLocateHandler analysisLocateHandler = nullptr;
 NetworkActions::MultiLevelHandler multiLevelHandler = nullptr;
 NetworkActions::BranchExclusionHandler branchExclusionHandler = nullptr;
 NetworkActions::ReportExportHandler reportExportHandler = nullptr;
@@ -164,5 +165,31 @@ bool NetworkActions::RequestMultiLevel(const MultiLevelRequest &request, HWND wi
     if (multiLevelHandler)
         return multiLevelHandler(request, window);
     NetworkSession::Current().message = L"Multi-level drawing selection requires AutoCAD.";
+    return false;
+}
+
+void NetworkActions::SetAnalysisLocateHandler(AnalysisLocateHandler value) {
+    analysisLocateHandler = value;
+}
+
+bool NetworkActions::CanLocateAnalysisElement(const std::string &item_id) {
+    const auto &session = NetworkSession::Current();
+    if (!session.network || session.busy || session.analysisUi.Running())
+        return false;
+    const auto &network = *session.network;
+    const auto matches = [&](const auto &item) { return item.id == item_id; };
+    return std::any_of(network.segmented_lines_infos.begin(), network.segmented_lines_infos.end(), matches) ||
+           std::any_of(network.air_terminal_blocks_infos.begin(), network.air_terminal_blocks_infos.end(), matches);
+}
+
+bool NetworkActions::RequestAnalysisLocate(const std::string &item_id, HWND window) {
+    if (!CanLocateAnalysisElement(item_id)) {
+        NetworkSession::Current().message = L"This result has no available duct or air terminal to locate.";
+        return false;
+    }
+    const auto &network = *NetworkSession::Current().network;
+    if (analysisLocateHandler)
+        return analysisLocateHandler({network.id, item_id, network.document_key}, window);
+    NetworkSession::Current().message = L"Locating analyzed elements requires AutoCAD.";
     return false;
 }

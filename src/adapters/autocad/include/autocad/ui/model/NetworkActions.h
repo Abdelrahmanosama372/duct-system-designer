@@ -21,6 +21,15 @@ using ReportExportHandler = bool (*)(const dsd::reports::ReportRequest &, HWND);
 void SetReportExportHandler(ReportExportHandler handler);
 bool RequestReportExport(const dsd::reports::ReportRequest &request, HWND window);
 
+struct AnalysisLocateRequest {
+    std::string network_id, item_id, document_key;
+};
+
+using AnalysisLocateHandler = bool (*)(const AnalysisLocateRequest &, HWND);
+void SetAnalysisLocateHandler(AnalysisLocateHandler handler);
+bool CanLocateAnalysisElement(const std::string &item_id);
+bool RequestAnalysisLocate(const std::string &item_id, HWND window);
+
 struct BranchExclusionRequest {
     std::string network_id, segment_id;
 };

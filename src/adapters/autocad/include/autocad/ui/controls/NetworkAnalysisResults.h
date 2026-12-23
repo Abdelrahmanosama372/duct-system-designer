@@ -1,6 +1,7 @@
 #pragma once
 #include "autocad/ui/controls/UiButton.h"
 #include "autocad/ui/controls/UiScrollRail.h"
+#include "autocad/ui/model/NetworkActions.h"
 #include "autocad/ui/model/NetworkSession.h"
 #include "autocad/ui/style/Theme.h"
 
@@ -180,9 +181,13 @@ protected:
     }
 
     BOOL OnCommand(WPARAM wp, LPARAM lp) override {
-        // Locate is deliberately presentation-only until drawing navigation is implemented.
-        if (LOWORD(wp) >= 1 && LOWORD(wp) <= Presentation::CardLimit)
+        const auto index = static_cast<std::size_t>(LOWORD(wp)) - 1;
+        if (HIWORD(wp) == BN_CLICKED && index < m_elements.size()) {
+            const CString item = m_elements[index].elementId;
+            if (!NetworkActions::RequestAnalysisLocate(std::string(CStringA(item).GetString()), GetSafeHwnd()))
+                NetworkSession::Notify();
             return TRUE;
+        }
         return CWnd::OnCommand(wp, lp);
     }
 
@@ -228,6 +233,11 @@ public:
             button->SetFont(m_button);
             button->SetSurface(UiStyle::SecondarySurface(UiStyle::Colors(m_hWnd)));
             m_locate.push_back(std::move(button));
+        }
+        for (std::size_t i = 0; i < m_elements.size(); ++i) {
+            const auto &item = m_elements[i].elementId;
+            m_locate[i]->EnableWindow(
+                NetworkActions::CanLocateAnalysisElement(std::string(CStringA(item).GetString())));
         }
         if (NetworkSession::Current().analysisUi.Running())
             m_scroll = 0;

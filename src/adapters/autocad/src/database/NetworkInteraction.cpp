@@ -62,6 +62,7 @@ std::optional<Pending> pending;
 struct DisplayedNetwork {
     std::vector<AcDbObjectId> rectangles;
     std::vector<AcDbObjectId> texts;
+    std::map<std::string, std::vector<AcDbObjectId>> item_boundaries;
 };
 
 std::map<std::string, DisplayedNetwork> displayed;
@@ -479,6 +480,7 @@ void render(AcDbDatabase &database, AcDbObjectId space, double scale, const Duct
         AcDbObjectId boundaryId;
         check(owner->appendAcDbEntity(boundaryId, boundary.get()), "Could not add visualization boundary");
         created.rectangles.push_back(boundaryId);
+        created.item_boundaries[rectangle.item_id].push_back(boundaryId);
         tag(*boundary, network, rectangle);
         boundary.reset();
         Object<AcDbHatch> hatch{new AcDbHatch};
@@ -513,6 +515,7 @@ void render(AcDbDatabase &database, AcDbObjectId space, double scale, const Duct
         erase(previous.texts);
         erase(previous.rectangles);
         previous.rectangles.swap(created.rectangles);
+        previous.item_boundaries.swap(created.item_boundaries);
         previous.texts.swap(created.texts);
     } catch (...) {
         try {
@@ -1263,6 +1266,83 @@ std::vector<AcDbObjectId> Autocad::Network::LevelVisualizationEntities(const std
     return result;
 }
 
+Autocad::Network::AnalysisLocation Autocad::Network::ResolveAnalysisLocation(const std::string &item_id) {
+    const auto &session = NetworkSession::Current();
+    if (!session.network)
+        throw std::invalid_argument("The analyzed network is no longer available");
+    auto *document = acDocManager->mdiActiveDocument();
+    if (!document)
+        throw std::invalid_argument("Open the draft's source drawing before locating an element");
+    auto &database = *document->database();
+    const auto space = database.currentSpaceId();
+    const auto &network = *session.network;
+    if (network.document_key != document_key(database, space))
+        throw std::invalid_argument("Activate the draft's source drawing and layout before locating an element");
+    const double scale = millimetres_per_unit(database);
+    AnalysisLocation result{{}, {}, 500.0 / scale};
+    std::vector<std::string> source_handles;
+    const auto segment = std::find_if(network.segmented_lines_infos.begin(), network.segmented_lines_infos.end(),
+                                      [&](const auto &item) { return item.id == item_id; });
+    const auto terminal =
+        std::find_if(network.air_terminal_blocks_infos.begin(), network.air_terminal_blocks_infos.end(),
+                     [&](const auto &item) { return item.id == item_id; });
+    if (segment != network.segmented_lines_infos.end()) {
+        for (const auto &source : segment->sources)
+            source_handles.push_back(source.source_id);
+        const auto &line = segment->raw_line;
+        result.bounds.addPoint({line.start.x / scale, line.start.y / scale, 0});
+        result.bounds.addPoint({line.end.x / scale, line.end.y / scale, 0});
+    } else if (terminal != network.air_terminal_blocks_infos.end()) {
+        source_handles.push_back(terminal->raw_block.source_id);
+    } else {
+        throw std::invalid_argument("The analyzed duct or air terminal is no longer part of this draft");
+    }
+    const auto selectable = [&](const AcDbEntity &entity) {
+        auto layer = open<AcDbLayerTableRecord>(entity.layerId());
+        return entity.visibility() == AcDb::kVisible && !layer->isOff() && !layer->isFrozen();
+    };
+    std::vector<AcDbObjectId> source_ids;
+    for (const auto &source : source_handles) {
+        const auto id = Autocad::Persistence::detail::resolve(database, source);
+        if (id.isNull())
+            throw std::invalid_argument("The source entity was deleted; refresh the network and analyze again");
+        auto entity = open<AcDbEntity>(id);
+        if (entity->ownerId() != space)
+            throw std::invalid_argument("The source entity is no longer in the draft's drawing space");
+        if (terminal != network.air_terminal_blocks_infos.end())
+            check(entity->getGeomExtents(result.bounds), "Could not determine the air terminal location");
+        if (selectable(*entity) && std::find(source_ids.begin(), source_ids.end(), id) == source_ids.end())
+            source_ids.push_back(id);
+    }
+    // Prefer the selectable DSD boundary so existing Properties selection works.
+    // A source polyline can span several ducts; retain the segment's own zoom bounds.
+    const auto visual = displayed.find(network.document_key + ":" + network.id);
+    if (visual != displayed.end()) {
+        const auto boundaries = visual->second.item_boundaries.find(item_id);
+        if (boundaries != visual->second.item_boundaries.end())
+            for (const auto id : boundaries->second) {
+                if (id.isNull() || !id.isValid() || id.isErased())
+                    continue;
+                auto entity = open<AcDbEntity>(id);
+                if (!AcDbPolyline::cast(entity.get()) || !selectable(*entity))
+                    continue;
+                const auto identity = ResolveVisualization(id);
+                if (!identity || identity->network_id != wide(network.id) || identity->item_id != wide(item_id))
+                    continue;
+                AcDbExtents bounds;
+                if (entity->getGeomExtents(bounds) == Acad::eOk)
+                    result.bounds.addExt(bounds);
+                result.entities.push_back(id);
+            }
+    }
+    if (result.entities.empty())
+        result.entities = std::move(source_ids);
+    if (result.entities.empty())
+        throw std::invalid_argument(
+            "The element has no visible selectable entity; show its source layer or visualization");
+    return result;
+}
+
 void Autocad::Network::IdentifyVisualization() {
     try {
         const auto identity = ResolveVisualization(select(L"\nSelect a visualization boundary or hatch: "));
@@ -1342,6 +1422,7 @@ void Autocad::Network::RebindPersistentNetwork(AcDbDatabase &database,
     }
     auto &visuals = displayed[network.document_key + ":" + network.id];
     visuals.rectangles.clear();
+    visuals.item_boundaries.clear();
     visuals.texts.clear();
     const Autocad::Persistence::PersistentDrawingEntities resolver;
     for (const auto &entity : record.entities) {
@@ -1353,8 +1434,13 @@ void Autocad::Network::RebindPersistentNetwork(AcDbDatabase &database,
             continue;
         if (entity.kind == dsd::application::persistence::EntityKind::Text)
             visuals.texts.push_back(id);
-        else
+        else {
             visuals.rectangles.push_back(id);
+            if (entity.kind == dsd::application::persistence::EntityKind::Polyline)
+                if (const auto identity = ResolveVisualization(id);
+                    identity && identity->network_id == wide(network.id))
+                    visuals.item_boundaries[ascii(identity->item_id.c_str())].push_back(id);
+        }
     }
     Autocad::GeneratedGeometry::AdoptPersistentEntities(database, record);
 }

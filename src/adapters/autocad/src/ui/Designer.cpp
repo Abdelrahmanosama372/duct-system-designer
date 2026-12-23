@@ -263,3 +263,18 @@ void DuctUi::Show(Panel panel) {
     if (gPaletteSet && index < pages.size() && pages[index])
         gPaletteSet->SetActivePalette(pages[index].get());
 }
+
+bool DuctUi::FloatingPaletteBounds(int &left, int &top, int &right, int &bottom) {
+    if (!gPaletteSet || !gPaletteSet->IsWindowVisible() || !gPaletteSet->IsFloating())
+        return false;
+    auto *frame = gPaletteSet->GetParentFrame();
+    if (!frame || !::IsWindow(frame->GetSafeHwnd()))
+        return false;
+    CRect bounds;
+    frame->GetWindowRect(bounds);
+    left = bounds.left;
+    top = bounds.top;
+    right = bounds.right;
+    bottom = bounds.bottom;
+    return true;
+}

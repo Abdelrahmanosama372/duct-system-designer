@@ -1,4 +1,5 @@
 #include "application/network_persistence.hpp"
+#include "autocad/ui/model/AnalysisLocateView.h"
 #include "autocad/ui/model/ApplicationSession.h"
 #include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionPreviewGeometry.h"
@@ -1001,6 +1002,13 @@ static int CheckNetworkAnalysisPreflight(FILE *log) {
     return errors;
 }
 
+static std::optional<NetworkActions::AnalysisLocateRequest> analysisLocateRequest;
+
+static bool CaptureAnalysisLocate(const NetworkActions::AnalysisLocateRequest &request, HWND) {
+    analysisLocateRequest = request;
+    return true;
+}
+
 static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
     using Presentation = NetworkAnalysisPresentation;
     int errors = 0;
@@ -1008,6 +1016,34 @@ static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
         fwprintf(log, L"%ls: %ls\n", description, passed ? L"PASS" : L"FAIL");
         errors += passed ? 0 : 1;
     };
+    const auto wide = AnalysisLocateView::Fit(900, 1800, 1900, 2000, 2.0, 500);
+    const auto tall = AnalysisLocateView::Fit(-100, 50, 100, 1050, 0.5, 500);
+    check(wide.x == 1400 && wide.y == 1900 && wide.height == 1000 && tall.x == 0 && tall.y == 550 &&
+              tall.height == 2000,
+          L"Locate centers nonzero view-coordinate bounds and fits both wide and tall viewport aspects");
+    const AnalysisLocateView::Area viewport{0, 0, 1200, 800};
+    const auto visible = AnalysisLocateView::Unobscured(viewport, {0, 0, 400, 700});
+    const auto uncovered = AnalysisLocateView::FitVisible(900, 1800, 1900, 2000, 1.5, 500, viewport, visible);
+    const double screen_x = 600 + (1400 - uncovered.x) / (uncovered.height * 1.5) * 1200;
+    const double screen_y = 400 - (1900 - uncovered.y) / uncovered.height * 800;
+    check(visible.left == 400 && visible.right == 1200 && std::abs(screen_x - 800) < 1e-6 &&
+              std::abs(screen_y - 400) < 1e-6,
+          L"Locate centers the element in the unobscured drawing area beside a floating palette");
+    const AnalysisLocateView::Frame initial{10000, -20000, 12000};
+    const auto first = AnalysisLocateView::Interpolate(initial, wide, 0);
+    const auto halfway = AnalysisLocateView::Interpolate(initial, wide, 0.5);
+    const auto last = AnalysisLocateView::Interpolate(initial, wide, 1.5);
+    check(first.x == initial.x && first.y == initial.y && std::abs(first.height - initial.height) < 1e-6 &&
+              last.x == wide.x && last.y == wide.y && std::abs(last.height - wide.height) < 1e-6 &&
+              std::abs(halfway.height - std::sqrt(12000.0 * 1000.0)) < 1e-6 && halfway.x == 5700 && halfway.y == -9050,
+          L"Locate motion preserves endpoints and interpolates pan and uniform scale smoothly");
+    bool invalid_viewport = false;
+    try {
+        (void)AnalysisLocateView::Fit(0, 0, 10, 10, 0, 500);
+    } catch (const std::invalid_argument &) {
+        invalid_viewport = true;
+    }
+    check(invalid_viewport, L"Invalid viewport dimensions cannot produce a distorted Locate camera");
     NetworkSession::Reset();
     auto &view = NetworkSession::Current().analysisUi;
     check(!view.Visible(), L"Results initially hidden");
@@ -1042,12 +1078,42 @@ static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
     check(view.IssueCount(Presentation::Severity::Error) == 3 &&
               view.IssueCount(Presentation::Severity::Warning) == 1 && view.PassedCount() == view.checks.size() - 1,
           L"Summary counts all issues and passed checks");
+    auto &draft = NetworkSession::Current();
+    draft.network = std::make_unique<dsd::application::DuctNetwork>();
+    draft.network->id = "NET-QA";
+    draft.network->document_key = "qa:model";
+    draft.network->segmented_lines_infos = {{"SEG-014", {{0, 0}, {1000, 0}}, {}, {}},
+                                            {"SEG-015", {{1000, 0}, {2000, 0}}, {}, {}}};
+    draft.network->air_terminal_blocks_infos = {{"TERM-003", {}, {}}};
+    NetworkActions::SetAnalysisLocateHandler(CaptureAnalysisLocate);
+    analysisLocateRequest.reset();
     display(L"analysis-results-issues.png");
     auto *list = results.GetDlgItem(1);
     check(list && list->GetDlgItem(1), L"Locate uses a native button");
     list->SendDlgItemMessage(1, BM_CLICK);
+    check(analysisLocateRequest && analysisLocateRequest->network_id == "NET-QA" &&
+              analysisLocateRequest->item_id == "SEG-014" && analysisLocateRequest->document_key == "qa:model",
+          L"Locate routes the grouped error card's exact duct and drawing identity");
+    list->SendDlgItemMessage(3, BM_CLICK);
+    check(analysisLocateRequest && analysisLocateRequest->item_id == "TERM-003",
+          L"Locate routes an air terminal warning after errors-first grouping");
+    analysisLocateRequest.reset();
+    draft.busy = true;
+    results.Refresh();
+    check(!list->GetDlgItem(1)->IsWindowEnabled() && !NetworkActions::RequestAnalysisLocate("SEG-014", nullptr) &&
+              !analysisLocateRequest,
+          L"Locate is disabled and requests are blocked during another network operation");
+    draft.busy = false;
+    view.issues.push_back({L"NET-QA", L"Network-level failure.", Presentation::Severity::Error});
+    results.Refresh();
+    check(!list->GetDlgItem(3)->IsWindowEnabled() && !NetworkActions::CanLocateAnalysisElement("NET-QA"),
+          L"Network-wide diagnostics have no enabled element Locate action");
+    view.issues.pop_back();
+    results.Refresh();
+    check(!NetworkActions::RequestAnalysisLocate("DUCT-DELETED", nullptr) && !analysisLocateRequest,
+          L"An unavailable element cannot dispatch a Locate request");
     check(view.issues.size() == 4 && ProjectInfo::Application().registered_networks().empty(),
-          L"Locate has no navigation or domain side effects");
+          L"Locate preserves diagnostics and does not register or mutate the network");
     view.checks[5] = Presentation::Check::NotRun;
     view.checkReasons[5] = L"Duct dimensions are required for BOD conversion.";
     view.skippedChecks.push_back(
@@ -1087,6 +1153,8 @@ static int CheckAnalysisResultsUi(CWnd &frame, FILE *log) {
           L"Successful analysis has no empty issue cards");
     NetworkSession::ResetDraft();
     check(!NetworkSession::Current().analysisUi.Visible(), L"Reset clears results");
+    NetworkActions::SetAnalysisLocateHandler(nullptr);
+    analysisLocateRequest.reset();
     results.DestroyWindow();
     reference.DestroyWindow();
     NetworkSession::Reset();

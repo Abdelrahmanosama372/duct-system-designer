@@ -1,6 +1,7 @@
 #pragma once
 #include "application/network_persistence.hpp"
 #include "dbid.h"
+#include "dbmain.h"
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,6 +11,14 @@ namespace Autocad::Network {
 struct VisualizationIdentity {
     std::wstring network_id, visualization_id, item_id, type;
 };
+
+struct AnalysisLocation {
+    std::vector<AcDbObjectId> entities;
+    AcDbExtents bounds;
+    double minimum_view_size;
+};
+
+AnalysisLocation ResolveAnalysisLocation(const std::string &item_id);
 
 void Initialize(void *app_id);
 void Shutdown();
