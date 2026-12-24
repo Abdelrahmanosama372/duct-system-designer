@@ -55,6 +55,14 @@ void AddRegistrationInputs(dsd::application::DuctNetwork &network) {
     }
 }
 
+std::vector<NetworkActions::AnalysisLocateRequest> terminalLocateRequests;
+bool rejectTerminalLocate = false;
+
+bool CaptureTerminalLocate(const NetworkActions::AnalysisLocateRequest &request, HWND) {
+    terminalLocateRequests.push_back(request);
+    return !rejectTerminalLocate;
+}
+
 std::optional<NetworkActions::Geometry3DRequest> geometry3dRequest;
 
 bool CaptureGeometry3D(const NetworkActions::Geometry3DRequest &request, HWND) {
@@ -1235,6 +1243,99 @@ static int CheckTerminalPropertySequence(FILE *log) {
     return errors;
 }
 
+static int CheckTerminalPropertyWorkflow(FILE *log) {
+    using namespace dsd::application;
+    int checks = 0, errors = 0;
+    const auto check = [&](bool passed, const wchar_t *description) {
+        ++checks;
+        if (!passed) {
+            ++errors;
+            fwprintf(log, L"FAIL: %ls\n", description);
+        }
+    };
+    NetworkSession::ResetDraft();
+    auto &session = NetworkSession::Current();
+    session.network = std::make_unique<DuctNetwork>();
+    auto &network = *session.network;
+    network.id = "NET-SEQUENCE";
+    network.document_key = "drawing-A";
+    network.root = SourcePath{"root", L"Ducts", {{0, 0}, {3000, 0}}};
+    network.air_terminal_blocks_infos = {
+        {"AT-001", {"source-A", L"Terminal", {0, 0}, {{0, 0}, {100, 100}}}, {}},
+        {"AT-002", {"source-B", L"Terminal", {2000, 0}, {{2000, 0}, {2100, 100}}}, {}}};
+    const Metadata changes{
+        {"flow", "250"}, {"width", "200"}, {"height", "200"}, {"face_size", "350 x 350"}, {"elevation", "2500"}};
+    NetworkActions::SetAnalysisLocateHandler(CaptureTerminalLocate);
+    NetworkActions::SetHandler(CaptureLabelRefresh);
+    terminalLocateRequests.clear();
+    rejectTerminalLocate = false;
+    check(NetworkActions::CanStartTerminalProperties() && NetworkActions::StartTerminalProperties(nullptr),
+          L"Start queues the existing smooth Locate handler");
+    check(terminalLocateRequests.size() == 1 && terminalLocateRequests.back().item_id == "AT-001" &&
+              terminalLocateRequests.back().terminal_sequence,
+          L"First request identifies the current terminal workflow");
+    const PropertiesSession::Selection first{network.id, {"AT-001"}, NetworkItemType::AirTerminal};
+    PropertiesSession::Select(first);
+    auto invalid = changes;
+    invalid["flow"] = "-1";
+    bool rejected = false;
+    try {
+        PropertiesSession::Apply(first, invalid);
+    } catch (const std::invalid_argument &) {
+        rejected = true;
+    }
+    check(rejected && PropertiesSession::Read() && session.terminalProperties.Position() == 1 &&
+              !NetworkActions::AdvanceTerminalProperties() && terminalLocateRequests.size() == 1,
+          L"Failed Apply retains selection and never advances");
+    const int finishes = propertyFinishRequests;
+    PropertiesSession::Apply(first, changes);
+    check(!PropertiesSession::Read() && session.terminalProperties.Position() == 1 &&
+              propertyFinishRequests == finishes + 1 && terminalLocateRequests.size() == 1,
+          L"Successful Apply waits for queued drawing completion");
+    check(NetworkActions::AdvanceTerminalProperties() && terminalLocateRequests.size() == 2 &&
+              terminalLocateRequests.back().item_id == "AT-002" && session.terminalProperties.Position() == 2,
+          L"Idle completion locates the next terminal");
+    check(!NetworkActions::AdvanceTerminalProperties() && terminalLocateRequests.size() == 2,
+          L"Repeated idle completion does not skip entries");
+    PropertiesSession::Select({network.id, {"AT-002"}, NetworkItemType::AirTerminal});
+    PropertiesSession::Apply(PropertiesSession::Read()->selection, changes);
+    check(!NetworkActions::AdvanceTerminalProperties() && !session.terminalProperties.Active() &&
+              terminalLocateRequests.size() == 2 && session.message.Find(L"complete") >= 0,
+          L"Final Apply stops and reports completion");
+    check(network.air_terminal_blocks_infos[0].metadata.at("flow") == "250" &&
+              network.air_terminal_blocks_infos[1].metadata.at("flow") == "250",
+          L"Both terminals retain their applied data");
+    NetworkActions::StartTerminalProperties(nullptr);
+    PropertiesSession::Select(first);
+    PropertiesSession::Select({network.id, {"AT-002"}, NetworkItemType::AirTerminal});
+    check(!session.terminalProperties.Active(), L"Manual selection of another element stops sequential editing");
+    NetworkActions::StartTerminalProperties(nullptr);
+    NetworkActions::RequestAnalysisLocate("AT-002", nullptr);
+    check(!session.terminalProperties.Active() && !terminalLocateRequests.back().terminal_sequence,
+          L"An explicit analysis Locate supersedes sequential editing");
+    NetworkActions::StartTerminalProperties(nullptr);
+    PropertiesSession::Select(first);
+    PropertiesSession::Apply(first, changes);
+    network.air_terminal_blocks_infos.pop_back();
+    NetworkSession::Notify();
+    check(!session.terminalProperties.Active() && !NetworkActions::AdvanceTerminalProperties(),
+          L"Removing terminals cancels pending advancement");
+    rejectTerminalLocate = true;
+    check(!NetworkActions::StartTerminalProperties(nullptr) && !session.terminalProperties.Active(),
+          L"A rejected host request leaves no active workflow");
+    rejectTerminalLocate = false;
+    session.busy = true;
+    check(!NetworkActions::CanStartTerminalProperties(), L"Drawing mutations disable the start action");
+    session.busy = false;
+    NetworkActions::StartTerminalProperties(nullptr);
+    NetworkSession::ResetDraft();
+    check(!NetworkSession::Current().terminalProperties.Active(), L"Reset clears the entire sequence");
+    NetworkActions::SetAnalysisLocateHandler(nullptr);
+    NetworkActions::SetHandler(nullptr);
+    fwprintf(log, L"Terminal property workflow: %d checks, %d errors.\n", checks, errors);
+    return errors;
+}
+
 class QaApp : public CWinApp {
     int exitCode_ = 1;
 
@@ -1262,6 +1363,7 @@ public:
             frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
             if (CString(m_lpCmdLine).Find(L"--terminal-sequence-only") >= 0) {
                 errors += CheckTerminalPropertySequence(log);
+                errors += CheckTerminalPropertyWorkflow(log);
                 fclose(log);
                 frame.DestroyWindow();
                 Fonts::Unload();
@@ -1270,6 +1372,7 @@ public:
                 return FALSE;
             }
             errors += CheckTerminalPropertySequence(log);
+            errors += CheckTerminalPropertyWorkflow(log);
             if (CString(m_lpCmdLine).Find(L"--analysis-results-only") >= 0) {
                 errors += CheckAnalysisResultsUi(frame, log);
                 fclose(log);

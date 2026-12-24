@@ -138,11 +138,13 @@ class SelectionWindow final : public CWnd {
         ULONGLONG started;
         double aspect;
         AnalysisLocateView::Frame start, finish;
+        NetworkActions::AnalysisLocateRequest target;
         std::unique_ptr<AcDbViewTableRecord> view;
     };
 
     std::shared_ptr<LocateMotion> locateMotion;
     std::vector<AcDbObjectId> locatedSelection;
+    std::optional<NetworkActions::AnalysisLocateRequest> locatedTerminal;
     AcApDocument *locatedDocument = nullptr;
     static constexpr UINT_PTR locateTimer = 1;
 
@@ -165,14 +167,18 @@ class SelectionWindow final : public CWnd {
             view->SetFocus();
     }
 
-    void FinishLocate(bool completed, bool notify = true) {
+    void FinishLocate(bool completed, bool notify = true, bool stopSequence = true) {
         if (!locateMotion)
             return;
         KillTimer(locateTimer);
         const auto document = locateMotion->document;
+        const bool terminalSequence = locateMotion->target.terminal_sequence;
         locateMotion.reset();
         if (!completed) {
+            if (terminalSequence && stopSequence)
+                NetworkActions::StopTerminalProperties();
             locatedSelection.clear();
+            locatedTerminal.reset();
             locatedDocument = nullptr;
         }
         if (notify && document == acDocManager->mdiActiveDocument()) {
@@ -203,11 +209,14 @@ public:
     }
 
     void ForgetDocument(AcApDocument *document) {
+        if (auto *session = DuctUi::FindDrawingSession(document->database()))
+            session->draft.terminalProperties.Stop();
         if (locateMotion && locateMotion->document == document)
             CancelLocate(false);
         if (locatedDocument == document) {
             locatedDocument = nullptr;
             locatedSelection.clear();
+            locatedTerminal.reset();
         }
         if (completionDocument == document)
             completionDocument = nullptr;
@@ -222,6 +231,7 @@ public:
     }
 
     void SelectLevel(LevelSelectionTarget target, AcApDocument *document) {
+        NetworkActions::StopTerminalProperties();
         CancelLocate(false);
         completionDocument = nullptr; // An explicit new selection supersedes pending deselection.
         levelTarget = std::move(target);
@@ -235,7 +245,7 @@ public:
             return false;
         completionDocument = nullptr;
         levelTarget.reset();
-        CancelLocate(false);
+        FinishLocate(false, false, false);
         analysisTarget = target;
         analysisDocument = document;
         ResumeIdleActions();
@@ -282,6 +292,9 @@ protected:
             if (!session.network || session.network->id != target.network_id ||
                 session.network->document_key != target.document_key)
                 throw std::invalid_argument("The analyzed draft changed; analyze the current network again");
+            if (target.terminal_sequence && (!session.terminalProperties.ValidFor(*session.network) ||
+                                             session.terminalProperties.CurrentId() != target.item_id))
+                return 0;
             const auto location = Autocad::Network::ResolveAnalysisLocation(target.item_id);
             ImpliedSelection replacement;
             replacement.acquired = acedSSAdd(nullptr, nullptr, replacement.entities) == RTNORM;
@@ -334,23 +347,29 @@ protected:
             const AnalysisLocateView::Frame start{view->centerPoint().x, view->centerPoint().y, view->height()};
             if (!std::isfinite(start.height) || start.height <= 0)
                 throw std::runtime_error("The current view has an invalid scale");
-            locateMotion = std::make_shared<LocateMotion>(
-                LocateMotion{document, viewport.resval.rint, GetTickCount64(), aspect, start, finish, std::move(view)});
+            locateMotion = std::make_shared<LocateMotion>(LocateMotion{document, viewport.resval.rint, GetTickCount64(),
+                                                                       aspect, start, finish, target, std::move(view)});
             locatedSelection = location.entities;
+            locatedTerminal = target.terminal_sequence ? std::optional{target} : std::nullopt;
             locatedDocument = document;
             if (acedSSSetFirst(replacement.entities, nullptr) != RTNORM)
                 throw std::runtime_error("Could not select the analyzed element");
             if (!SetTimer(locateTimer, 16, nullptr))
                 throw std::runtime_error("Could not start the Locate view transition");
-            session.message = CString(L"Located ") + CString(target.item_id.c_str()) + L".";
+            session.message = target.terminal_sequence ? NetworkActions::TerminalPropertiesProgress()
+                                                       : CString(L"Located ") + CString(target.item_id.c_str()) + L".";
         } catch (const std::exception &error) {
             FinishLocate(false, false);
+            if (target.terminal_sequence)
+                NetworkActions::StopTerminalProperties();
             session.message = CString(error.what());
             PrintSelectionError(error);
         } catch (CException *error) {
             error->Delete();
             FinishLocate(false, false);
-            session.message = L"Could not locate the analyzed element.";
+            if (target.terminal_sequence)
+                NetworkActions::StopTerminalProperties();
+            session.message = L"Could not locate the selected element.";
         }
         if (!locateMotion)
             NetworkSession::Notify();
@@ -371,7 +390,10 @@ protected:
             if (motion->document != acDocManager->mdiActiveDocument() || NetworkSession::Current().busy ||
                 acedGetVar(L"CMDACTIVE", &active) != RTNORM || active.resval.rint != 0 ||
                 acedGetVar(L"CVPORT", &viewport) != RTNORM || viewport.resval.rint != motion->viewport ||
-                (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) {
+                (GetAsyncKeyState(VK_ESCAPE) & 0x8000) ||
+                (motion->target.terminal_sequence &&
+                 (!NetworkSession::Current().network ||
+                  !NetworkSession::Current().terminalProperties.ValidFor(*NetworkSession::Current().network)))) {
                 CancelLocate();
                 return;
             }
@@ -497,6 +519,7 @@ protected:
         session.busy = false;
         // Moving focus can commit a sizing edit and refresh the form while busy.
         // Publish the idle state so that refresh cannot leave its buttons disabled.
+        NetworkActions::AdvanceTerminalProperties();
         NetworkSession::Notify();
         return 0;
     }
@@ -509,11 +532,12 @@ protected:
             PropertiesSession::Clear();
             return 0;
         }
-        if (NetworkSession::Current().busy || completionDocument || locateMotion)
+        if (NetworkSession::Current().busy || completionDocument || locateMotion || analysisTarget)
             return 0;
         try {
             ImpliedSelection selection;
             if (!selection.Read()) {
+                NetworkActions::StopTerminalProperties();
                 PropertiesSession::Clear();
                 return 0;
             }
@@ -530,6 +554,7 @@ protected:
             }
             selection.Release();
             if (ids.empty() || ids.size() != static_cast<std::size_t>(count)) {
+                NetworkActions::StopTerminalProperties();
                 PropertiesSession::Clear();
                 return 0;
             }
@@ -538,10 +563,26 @@ protected:
                 std::all_of(ids.begin(), ids.end(), [&](const auto id) {
                     return std::find(locatedSelection.begin(), locatedSelection.end(), id) != locatedSelection.end();
                 });
+            const auto terminal = locatedTerminal;
             locatedSelection.clear();
+            locatedTerminal.reset();
             locatedDocument = nullptr;
+            // Locate can fall back to the original block when its DSD boundary
+            // is hidden. The validated sequence still identifies its properties.
+            if (from_locate && terminal) {
+                auto &session = NetworkSession::Current();
+                if (session.network && session.terminalProperties.ValidFor(*session.network) &&
+                    session.terminalProperties.CurrentId() == terminal->item_id) {
+                    PropertiesSession::Select(
+                        {terminal->network_id, {terminal->item_id}, dsd::application::NetworkItemType::AirTerminal});
+                    DuctUi::Show(DuctUi::Panel::Properties);
+                    FocusDrawing();
+                    return 0;
+                }
+            }
             const auto identity = Autocad::Network::ResolveCurrentVisualization(ids.front());
             if (!identity) {
+                NetworkActions::StopTerminalProperties();
                 PropertiesSession::Clear();
                 return 0;
             }
@@ -551,6 +592,7 @@ protected:
             for (const auto id : ids) {
                 const auto other = Autocad::Network::ResolveCurrentVisualization(id);
                 if (!other || other->network_id != identity->network_id || other->type != identity->type) {
+                    NetworkActions::StopTerminalProperties();
                     PropertiesSession::Clear();
                     return 0;
                 }
@@ -729,6 +771,10 @@ class EditorReactor final : public AcEditorReactor {
 EditorReactor editorReactor;
 
 class DocumentReactor final : public AcApDocManagerReactor {
+    void documentToBeDeactivated(AcApDocument *document) override {
+        window.ForgetDocument(document);
+    }
+
     void documentBecameCurrent(AcApDocument *) override {
         window.CancelLocate(false);
         window.Schedule();
@@ -766,6 +812,7 @@ void Autocad::VisualizationSelection::Shutdown() {
     if (!initialized)
         return;
     initialized = false;
+    NetworkActions::StopTerminalProperties();
     NetworkActions::SetAnalysisLocateHandler(nullptr);
     window.CancelLocate(false);
     if (visualizationMenuRegistered)

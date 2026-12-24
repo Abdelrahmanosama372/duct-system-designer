@@ -36,6 +36,10 @@ void NetworkSession::Detach(HWND window) {
 }
 
 void NetworkSession::Notify(bool drawing_changed) {
+    auto &session = Current();
+    if (session.terminalProperties.Active() &&
+        (!session.network || !session.terminalProperties.ValidFor(*session.network)))
+        session.terminalProperties.Stop();
     const auto windows = listeners;
     for (const auto window : windows)
         if (::IsWindow(window))

@@ -39,6 +39,9 @@ void PropertiesSession::Select(Selection selection) {
     if (selected && selected->network_id == selection.network_id && selected->type == selection.type &&
         selected->item_ids == selection.item_ids)
         return;
+    auto &sequence = NetworkSession::Current().terminalProperties;
+    if (sequence.Active() && !sequence.Matches(selection.network_id, selection.type, selection.item_ids))
+        sequence.Stop();
     selected = std::move(selection);
     notify();
 }
@@ -93,7 +96,9 @@ void PropertiesSession::Apply(const Selection &expected, const dsd::application:
         inputs.erase("elevation_reference");
     }
     dsd::application::update_network_items_metadata(*session.network, target.type, target.item_ids, inputs);
+    session.terminalProperties.Applied(target.network_id, target.type, target.item_ids);
     NetworkSession::InvalidateAnalysis();
     Clear();
-    NetworkActions::FinishPropertyApply();
+    if (!NetworkActions::FinishPropertyApply())
+        NetworkActions::StopTerminalProperties();
 }

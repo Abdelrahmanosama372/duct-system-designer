@@ -2,6 +2,7 @@
 #include "application/duct_network.hpp"
 #include "application/network_analyzer.hpp"
 #include "autocad/ui/model/NetworkAnalysisPresentation.h"
+#include "autocad/ui/model/TerminalPropertySequence.h"
 #include "autocad/ui/platform/Mfc.h"
 
 struct NetworkDraft {
@@ -21,6 +22,7 @@ struct NetworkDraftSession {
     std::unique_ptr<dsd::application::DuctNetwork> network;
     std::optional<dsd::application::NetworkAnalysisResult> analysis;
     NetworkAnalysisPresentation analysisUi;
+    TerminalPropertySequence terminalProperties;
     std::optional<std::string> editing_network_id;
     bool busy = false;
     CString message = L"Select a root line or straight polyline to discover a network.";

@@ -23,12 +23,19 @@ bool RequestReportExport(const dsd::reports::ReportRequest &request, HWND window
 
 struct AnalysisLocateRequest {
     std::string network_id, item_id, document_key;
+    bool terminal_sequence = false;
 };
 
 using AnalysisLocateHandler = bool (*)(const AnalysisLocateRequest &, HWND);
 void SetAnalysisLocateHandler(AnalysisLocateHandler handler);
 bool CanLocateAnalysisElement(const std::string &item_id);
 bool RequestAnalysisLocate(const std::string &item_id, HWND window);
+// Sequential editing uses the same Locate host, but advances only after Apply.
+bool CanStartTerminalProperties();
+bool StartTerminalProperties(HWND window);
+bool AdvanceTerminalProperties();
+void StopTerminalProperties();
+CString TerminalPropertiesProgress();
 
 struct BranchExclusionRequest {
     std::string network_id, segment_id;

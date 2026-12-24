@@ -183,6 +183,7 @@ bool NetworkActions::CanLocateAnalysisElement(const std::string &item_id) {
 }
 
 bool NetworkActions::RequestAnalysisLocate(const std::string &item_id, HWND window) {
+    StopTerminalProperties();
     if (!CanLocateAnalysisElement(item_id)) {
         NetworkSession::Current().message = L"This result has no available duct or air terminal to locate.";
         return false;
@@ -192,4 +193,77 @@ bool NetworkActions::RequestAnalysisLocate(const std::string &item_id, HWND wind
         return analysisLocateHandler({network.id, item_id, network.document_key}, window);
     NetworkSession::Current().message = L"Locating analyzed elements requires AutoCAD.";
     return false;
+}
+
+namespace {
+bool LocateCurrentTerminal(HWND window) {
+    auto &session = NetworkSession::Current();
+    if (!session.network || !session.terminalProperties.ValidFor(*session.network) || !analysisLocateHandler) {
+        session.terminalProperties.Stop();
+        return false;
+    }
+    const auto &network = *session.network;
+    if (!analysisLocateHandler({network.id, session.terminalProperties.CurrentId(), network.document_key, true},
+                               window)) {
+        session.terminalProperties.Stop();
+        return false;
+    }
+    session.message = NetworkActions::TerminalPropertiesProgress();
+    return true;
+}
+} // namespace
+
+bool NetworkActions::CanStartTerminalProperties() {
+    const auto &session = NetworkSession::Current();
+    return session.network && session.network->root && !session.network->air_terminal_blocks_infos.empty() &&
+           !session.busy && !session.analysisUi.Running();
+}
+
+bool NetworkActions::StartTerminalProperties(HWND window) {
+    auto &session = NetworkSession::Current();
+    if (!CanStartTerminalProperties()) {
+        session.message = L"Select air terminal blocks before starting sequential properties.";
+        return false;
+    }
+    if (!session.terminalProperties.Start(*session.network) || !LocateCurrentTerminal(window)) {
+        session.message =
+            L"Could not start sequential air terminal properties. Finish the current command and try again.";
+        return false;
+    }
+    NetworkSession::Notify();
+    return true;
+}
+
+bool NetworkActions::AdvanceTerminalProperties() {
+    auto &session = NetworkSession::Current();
+    if (!session.network) {
+        StopTerminalProperties();
+        return false;
+    }
+    const auto step = session.terminalProperties.Advance(*session.network);
+    if (step == TerminalPropertySequence::Step::Completed) {
+        session.message = L"Air terminal properties complete. All terminals in this sequence have been applied.";
+        NetworkSession::Notify();
+        return false;
+    }
+    if (step != TerminalPropertySequence::Step::Next)
+        return false;
+    const bool located = LocateCurrentTerminal(nullptr);
+    if (!located)
+        session.message = L"Sequential air terminal properties stopped because the next terminal could not be located.";
+    NetworkSession::Notify();
+    return located;
+}
+
+void NetworkActions::StopTerminalProperties() {
+    NetworkSession::Current().terminalProperties.Stop();
+}
+
+CString NetworkActions::TerminalPropertiesProgress() {
+    const auto &sequence = NetworkSession::Current().terminalProperties;
+    CString message;
+    if (sequence.Active())
+        message.Format(L"Air terminal %zu of %zu. Apply Changes continues to the next terminal.", sequence.Position(),
+                       sequence.Total());
+    return message;
 }
