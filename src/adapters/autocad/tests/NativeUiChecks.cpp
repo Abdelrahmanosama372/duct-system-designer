@@ -4,6 +4,7 @@
 #include "autocad/ui/model/ManualSectionGeneration.h"
 #include "autocad/ui/model/ManualSectionPreviewGeometry.h"
 #include "autocad/ui/model/ManualSectionSelection.h"
+#include "autocad/ui/model/TerminalPropertySequence.h"
 #include "autocad/ui/panels/AnalysisPanel.h"
 #include "autocad/ui/panels/DrawingGenerationPanel.h"
 #include "autocad/ui/panels/NetworkPanel.h"
@@ -1167,6 +1168,73 @@ class QaFrame : public CFrameWnd {
     }
 };
 
+static int CheckTerminalPropertySequence(FILE *log) {
+    using namespace dsd::application;
+    int errors = 0, checks = 0;
+    const auto check = [&](bool passed, const wchar_t *description) {
+        ++checks;
+        if (!passed) {
+            ++errors;
+            fwprintf(log, L"FAIL: %ls\n", description);
+        }
+    };
+    DuctNetwork network;
+    network.id = "NET-QA";
+    network.document_key = "drawing-A";
+    TerminalPropertySequence sequence;
+    check(!sequence.Start(network), L"Empty networks cannot start a sequence");
+    network.air_terminal_blocks_infos = {
+        {"AT-003", {"source-C", L"Terminal", {0, 0}, {{0, 0}, {100, 100}}}, {}},
+        {"AT-001", {"source-A", L"Terminal", {1000, 0}, {{1000, 0}, {1100, 100}}}, {}},
+        {"AT-002", {"source-B", L"Terminal", {2000, 0}, {{2000, 0}, {2100, 100}}}, {}}};
+    check(sequence.Start(network) && sequence.CurrentId() == "AT-003" && sequence.Total() == 3,
+          L"Use the current network's stable terminal order");
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::NotReady && sequence.Position() == 1,
+          L"Validation failure or selection alone must not advance");
+    sequence.Applied(network.id, NetworkItemType::AirTerminal, {"AT-003"});
+    network.air_terminal_blocks_infos.front().metadata["flow"] = "250";
+    check(sequence.ValidFor(network), L"Changing terminal properties preserves the sequence");
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::Next && sequence.CurrentId() == "AT-001",
+          L"Successful Apply advances exactly once");
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::NotReady,
+          L"Duplicate completion cannot skip another terminal");
+    sequence.Applied(network.id, NetworkItemType::AirTerminal, {"AT-001"});
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::Next && sequence.CurrentId() == "AT-002",
+          L"Visit all terminals independently");
+    sequence.Applied(network.id, NetworkItemType::AirTerminal, {"AT-002"});
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::Completed && !sequence.Active(),
+          L"Stop after the last successful Apply");
+    for (int mutation = 0; mutation < 4; ++mutation) {
+        sequence.Start(network);
+        auto changed = network;
+        if (mutation == 0)
+            changed.id = "NET-OTHER";
+        if (mutation == 1)
+            changed.document_key = "drawing-B";
+        if (mutation == 2)
+            changed.air_terminal_blocks_infos.pop_back();
+        if (mutation == 3)
+            changed.air_terminal_blocks_infos.front().raw_block.source_id = "replacement";
+        check(!sequence.ValidFor(changed), L"Reject replaced networks, drawings, terminals and source handles");
+        sequence.Applied(network.id, NetworkItemType::AirTerminal, {"AT-003"});
+        check(sequence.Advance(changed) == TerminalPropertySequence::Step::Cancelled && !sequence.Active(),
+              L"Cancel a stale queued completion");
+    }
+    sequence.Start(network);
+    sequence.Applied(network.id, NetworkItemType::Segment, {"AT-003"});
+    check(!sequence.Active(), L"Applying unrelated properties cannot advance a terminal sequence");
+    network.air_terminal_blocks_infos.resize(1);
+    sequence.Start(network);
+    sequence.Applied(network.id, NetworkItemType::AirTerminal, {"AT-003"});
+    check(sequence.Advance(network) == TerminalPropertySequence::Step::Completed,
+          L"Single-terminal networks finish without wrapping");
+    sequence.Start(network);
+    sequence.Stop();
+    check(!sequence.Active(), L"Explicit stop clears all transient navigation state");
+    fwprintf(log, L"Terminal property sequence: %d checks, %d errors.\n", checks, errors);
+    return errors;
+}
+
 class QaApp : public CWinApp {
     int exitCode_ = 1;
 
@@ -1192,6 +1260,16 @@ public:
             if (!frame.Create(nullptr, L"Network controls QA", WS_OVERLAPPEDWINDOW, CRect(0, 0, 700, 900)))
                 return FALSE;
             frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            if (CString(m_lpCmdLine).Find(L"--terminal-sequence-only") >= 0) {
+                errors += CheckTerminalPropertySequence(log);
+                fclose(log);
+                frame.DestroyWindow();
+                Fonts::Unload();
+                UiStyle::StopGraphics();
+                exitCode_ = errors ? 1 : 0;
+                return FALSE;
+            }
+            errors += CheckTerminalPropertySequence(log);
             if (CString(m_lpCmdLine).Find(L"--analysis-results-only") >= 0) {
                 errors += CheckAnalysisResultsUi(frame, log);
                 fclose(log);
