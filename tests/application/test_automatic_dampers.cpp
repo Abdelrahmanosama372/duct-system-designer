@@ -237,6 +237,20 @@ TEST(AutomaticDampers, MultiLevelFloorEntrancesAreDampedButRiserSpansAreNot) {
         EXPECT_NEAR(m.placements.at(d->id).longitudinal_axis.z, 0, 1e-9);
 }
 
+TEST(AutomaticDamperPlanOutput, IncludesHousingAndKeepsDownstreamConnectionContinuous) {
+    const auto m = NetworkModelBuilder{}.build(two_branches(), fittings);
+    for (const auto *d : dampers(m)) {
+        ASSERT_TRUE(m.plan_geometry.contains(d->id));
+        const auto &plan = m.plan_geometry.at(d->id);
+        ASSERT_FALSE(plan.primitives.empty());
+        ASSERT_EQ(plan.layout_skeleton.size(), 1);
+        const auto *node = node_for(m, d->id);
+        const auto child = node->children().front()->component().id;
+        const auto &downstream = m.plan_geometry.at(child).layout_skeleton.front();
+        EXPECT_NEAR(plan.layout_skeleton.back().end.x, downstream.start.x, 1e-7);
+        EXPECT_NEAR(plan.layout_skeleton.back().end.y, downstream.start.y, 1e-7);
+    }
+}
 TEST(AutomaticDampers, DisabledConfigurationLeavesLegacyModelUnchanged) {
     auto n = two_branches();
     n.damper_configuration.reset();

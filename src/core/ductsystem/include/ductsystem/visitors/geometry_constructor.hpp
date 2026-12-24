@@ -16,6 +16,7 @@ public:
         return representations_;
     }
 
+    void visit_rectangular_damper(RectangularDamper &component) override;
     void visit_rectangular_duct(RectangularDuct& component) override;
     void visit_rectangular_elbow(RectangularElbow& component) override;
     void visit_rectangular_shoetakeoff(RectangularShoeTakeoff& component) override;

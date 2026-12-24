@@ -30,6 +30,7 @@ gtest_discover_tests(ductsystem_tests NO_PRETTY_VALUES)
 
 add_executable(geometry_tests
     unit/geometry/test_primitives.cpp
+    unit/geometry/test_damper_geometry.cpp
     unit/geometry/test_plan_paths.cpp
     unit/geometry/test_rectangular_geometry_builder.cpp
     unit/geometry/test_placement.cpp

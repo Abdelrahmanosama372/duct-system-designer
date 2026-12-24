@@ -57,6 +57,11 @@ void GeometryConstructorVisitor::duct(
     representations_.insert_or_assign(component.id, std::move(representation));
 }
 
+void GeometryConstructorVisitor::visit_rectangular_damper(RectangularDamper &component) {
+    representations_.insert_or_assign(component.id,
+                                      builder_.build_damper(component, context_manager_.find_context(component)));
+}
+
 void GeometryConstructorVisitor::visit_rectangular_duct(RectangularDuct& component) {
     duct(component, context_manager_.find_context(component));
 }

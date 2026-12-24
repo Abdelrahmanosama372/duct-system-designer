@@ -1,9 +1,10 @@
 #include "geometry/rectangular_geometry_builder.hpp"
+#include "geometry/damper_symbol_dimensions.hpp"
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <string>
 #include <utility>
-#include <algorithm>
 
 namespace dsd::geometry {
 namespace {
@@ -49,6 +50,39 @@ GeometricRepresentation RectangularGeometricRepresentationBuilder::place(
         keys_.insert_or_assign(id, std::move(key));
     }
     return normalized_.at(id)->transformed(context.transform);
+}
+
+GeometricRepresentation RectangularGeometricRepresentationBuilder::build_damper(const ductsystem::RectangularDamper &c,
+                                                                                const PlacementContext &context) {
+    if (!c.plan_visible)
+        return {c.id, {}, {}};
+    const double w = dimension(c, c.width, "width"), h = dimension(c, c.height, "height");
+    const double length = dimension(c, c.length, "damper body length");
+    if (c.type != ductsystem::DamperType::Manual && c.type != ductsystem::DamperType::Motorized)
+        throw GeometryConstructionError("Invalid damper type");
+    const double pitch = c.elevation ? c.elevation->inlet_pitch : 0;
+    const double projected = length * std::cos(pitch);
+    const double allowance = h * std::abs(std::sin(pitch)) / 2;
+    return place(c.id, {6, w, h, length, pitch, static_cast<double>(c.type)}, context, [&] {
+        auto edges = polygon({{-allowance, -w / 2},
+                              {projected + allowance, -w / 2},
+                              {projected + allowance, w / 2},
+                              {-allowance, w / 2}});
+        const double x = projected / 2, y = w / 2 + DamperShaftLength;
+        edges.emplace_back(Line{{x, w / 2}, {x, y}});
+        if (c.type == ductsystem::DamperType::Manual) {
+            edges.emplace_back(Line{{x - DamperLeverLength / 2, y}, {x + DamperLeverLength / 2, y}});
+        } else {
+            auto actuator = polygon({{x - DamperActuatorLength / 2, y},
+                                     {x + DamperActuatorLength / 2, y},
+                                     {x + DamperActuatorLength / 2, y + DamperActuatorWidth},
+                                     {x - DamperActuatorLength / 2, y + DamperActuatorWidth}});
+            edges.insert(edges.end(), actuator.begin(), actuator.end());
+        }
+        return GeometricRepresentation{c.id, std::move(edges),
+                                       projected > 1e-8 ? std::vector<Line>{skeleton({0, 0}, {projected, 0})}
+                                                        : std::vector<Line>{}};
+    });
 }
 
 GeometricRepresentation RectangularGeometricRepresentationBuilder::build_duct(

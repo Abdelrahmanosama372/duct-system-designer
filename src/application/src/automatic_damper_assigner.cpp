@@ -184,6 +184,11 @@ void AutomaticDamperAssigner::assign(DuctSystem &system, NetworkModel &model, co
         if (duct.elevation)
             duct.elevation->inlet_cod_mm = downstream.origin.z;
         model.placements.emplace(component_id, frame);
+        const geometry::PlacementContext damper_context{
+            geometry::Transform2D{plan_origin, yaw}, geometry::ViewType::Plan, frame.origin.z, config.body_length_mm};
+        model.plan_geometry.emplace(
+            component_id,
+            builder.build_damper(dynamic_cast<const RectangularDamper &>(node->component()), damper_context));
         std::string item_id;
         do {
             item_id = network_item_id("DMP", sequence++);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ductsystem/fitting_sizing_config.hpp"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -23,6 +24,8 @@ class RectangularGeometricRepresentationBuilder {
 public:
     RectangularGeometricRepresentationBuilder(const ductsystem::FittingSizingConfig& config,
                                               ductsystem::SystemType system_type);
+    [[nodiscard]] GeometricRepresentation build_damper(const ductsystem::RectangularDamper &component,
+                                                       const PlacementContext &context);
     [[nodiscard]] GeometricRepresentation build_duct(
         const ductsystem::RectangularDuct& component, const PlacementContext& context);
     [[nodiscard]] GeometricRepresentation build_elbow(
