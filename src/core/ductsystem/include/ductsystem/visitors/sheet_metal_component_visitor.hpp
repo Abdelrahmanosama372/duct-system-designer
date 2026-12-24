@@ -3,6 +3,7 @@
 namespace dsd::ductsystem {
 
 struct SheetMetalComponent;
+struct RectangularDamper;
 struct RectangularDuct;
 struct RectangularElbow;
 struct RectangularShoeTakeoff;
@@ -15,6 +16,7 @@ public:
     virtual ~SheetMetalComponentVisitor() = default;
 
     void visit(SheetMetalComponent& component);
+    virtual void visit_rectangular_damper(RectangularDamper &component);
     virtual void visit_rectangular_duct(RectangularDuct& component) = 0;
     virtual void visit_rectangular_elbow(RectangularElbow& component) = 0;
     virtual void visit_rectangular_shoetakeoff(

@@ -1,3 +1,4 @@
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
@@ -26,6 +27,15 @@ RectangularDuct::RectangularDuct(
         throw std::invalid_argument("Duct width and height must be supplied together");
     }
     detail::dimension(length, "length");
+}
+
+RectangularDamper::RectangularDamper(int id, double flow, PressureLevel pressure, Material material,
+                                     DamperType type_value, double width, double height, double length_value)
+    : RectangularSheetMetalComponent(id, flow, pressure, material, width, height), type(type_value),
+      length(length_value) {
+    if (type != DamperType::Manual && type != DamperType::Motorized)
+        throw std::invalid_argument("Invalid damper type");
+    detail::positive(length, "damper body length");
 }
 
 RectangularElbow::RectangularElbow(

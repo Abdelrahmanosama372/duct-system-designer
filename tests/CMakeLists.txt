@@ -14,6 +14,7 @@ gtest_discover_tests(sizing_tests NO_PRETTY_VALUES)
 
 add_executable(ductsystem_tests
     unit/ductsystem/test_component_models.cpp
+    unit/ductsystem/test_rectangular_damper.cpp
     unit/ductsystem/test_rectangular_duct.cpp
     unit/ductsystem/test_rectangular_fittings.cpp
     unit/ductsystem/test_configs.cpp
