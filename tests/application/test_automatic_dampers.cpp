@@ -1,0 +1,279 @@
+#include "application/automatic_damper_assigner.hpp"
+#include "application/network_model_builder.hpp"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
+#include "ductsystem/models/rectangular/rectangular_duct.hpp"
+#include "ductsystem/models/rectangular/rectangular_reducer.hpp"
+#include "multi_level_test_helpers.hpp"
+#include "network_test_helpers.hpp"
+#include <filesystem>
+#include <set>
+
+namespace dsd::application::test {
+namespace {
+using namespace ductsystem;
+const FittingSizingConfig fittings{150, 300, 1};
+
+DuctNetwork damper_network(std::vector<SourcePath> paths) {
+    auto n = draft(std::move(paths));
+    n.name = L"Damper network";
+    for (const auto &source : n.lines) {
+        const auto id = network_item_id("DUCT", n.segmented_lines_infos.size() + 1);
+        n.segmented_lines_infos.push_back({id,
+                                           {source.vertices.front(), source.vertices.back()},
+                                           {{"flow", "500"},
+                                            {"width", "400"},
+                                            {"height", "200"},
+                                            {"elevation", "3000"},
+                                            {"elevation_reference", "COD"}},
+                                           {{source.source_id, 0}}});
+    }
+    n.segmented_lines_infos.front().metadata["flow"] = "1000";
+    n.network_ids_tree.root_id = "DUCT-001";
+    n.damper_configuration = NetworkDamperConfiguration{};
+    return n;
+}
+
+void terminal(DuctNetwork &n, geometry::Point p) {
+    const auto index = n.air_terminal_blocks_infos.size() + 1;
+    const auto id = network_item_id("AT", index);
+    n.air_terminal_blocks_infos.push_back(
+        {id,
+         block("terminal-" + id, L"Terminal", p),
+         {{"flow", "500"}, {"width", "200"}, {"height", "200"}, {"elevation", "1000"}}});
+}
+
+DuctNetwork two_branches() {
+    auto n = damper_network({path("root", {{0, 0}, {6000, 0}}), path("straight", {{6000, 0}, {12000, 0}}),
+                             path("side", {{6000, 0}, {6000, 14000}})});
+    terminal(n, {12000, 0});
+    terminal(n, {6000, 14000});
+    return n;
+}
+
+std::vector<const RectangularDamper *> dampers(const NetworkModel &m) {
+    std::vector<const RectangularDamper *> result;
+    for (const auto *node : m.system->preorder_traversal())
+        if (const auto *c = dynamic_cast<const RectangularDamper *>(&node->component()))
+            result.push_back(c);
+    return result;
+}
+
+const SheetMetalNode *node_for(const NetworkModel &m, int id) {
+    for (const auto *node : m.system->preorder_traversal())
+        if (node->component().id == id)
+            return node;
+    return nullptr;
+}
+
+pressureloss::PressureLossTablesManager tables() {
+    return pressureloss::PressureLossTablesManager{std::filesystem::path(DSD_PRESSURE_LOSS_DATA_DIR) / "config.yaml"};
+}
+
+TEST(AutomaticDampers, PlacesOnBothSplitOutletsAndNeverOnSingleLevelRoot) {
+    const auto n = two_branches();
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(m).size(), 2);
+    EXPECT_EQ(m.system->dftree().root().component().id, m.topology.ducts.front().component_id);
+    for (const auto *d : dampers(m)) {
+        EXPECT_EQ(d->type, DamperType::Manual);
+        EXPECT_DOUBLE_EQ(d->length, 150);
+        const auto *node = node_for(m, d->id);
+        ASSERT_EQ(node->children().size(), 1);
+        const auto &downstream = dynamic_cast<const RectangularDuct &>(node->children().front()->component());
+        EXPECT_EQ(d->width, downstream.width);
+        EXPECT_EQ(d->height, downstream.height);
+        const auto &frame = m.placements.at(d->id);
+        const auto &next = m.placements.at(downstream.id);
+        EXPECT_NEAR((frame.at(d->length) - next.origin).length(), 0, 1e-7);
+        EXPECT_NEAR((frame.longitudinal_axis - next.longitudinal_axis).length(), 0, 1e-7);
+    }
+}
+
+TEST(AutomaticDampers, UsesMotorizedTypeAndConfigurableBodyLength) {
+    auto n = two_branches();
+    n.damper_configuration = {DamperType::Motorized, false, 225};
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(m).size(), 2);
+    for (const auto *d : dampers(m)) {
+        EXPECT_EQ(d->type, DamperType::Motorized);
+        EXPECT_DOUBLE_EQ(d->length, 225);
+    }
+}
+
+TEST(AutomaticDampers, StraightContinuationDamperFollowsReducer) {
+    auto n = two_branches();
+    n.segmented_lines_infos[1].metadata["width"] = "300";
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    const auto *downstream = node_for(m, m.topology.ducts[1].component_id);
+    const auto damper = downstream->parent().lock();
+    ASSERT_NE(dynamic_cast<const RectangularDamper *>(&damper->component()), nullptr);
+    const auto reducer = damper->parent().lock();
+    ASSERT_TRUE(reducer);
+    ASSERT_NE(dynamic_cast<const RectangularReducer *>(&reducer->component()), nullptr);
+}
+
+TEST(AutomaticDampers, NMinusOneUsesExistingCriticalTerminalRoute) {
+    auto n = two_branches();
+    n.damper_configuration->n_minus_one = true;
+    const auto t = tables();
+    const auto m = NetworkModelBuilder{}.build(n, fittings, &t);
+    ASSERT_EQ(dampers(m).size(), 1);
+    ASSERT_TRUE(m.damper_reference_terminal);
+    EXPECT_EQ(*m.damper_reference_terminal, "AT-002");
+    const auto *side = node_for(m, m.topology.ducts[2].component_id);
+    EXPECT_EQ(dynamic_cast<const RectangularDamper *>(&side->parent().lock()->component()), nullptr);
+}
+
+TEST(AutomaticDampers, NMinusOneWithoutPressureTablesReportsMissingDecisionData) {
+    auto n = two_branches();
+    n.damper_configuration->n_minus_one = true;
+    EXPECT_THROW((void)NetworkModelBuilder{}.build(n, fittings), std::invalid_argument);
+}
+
+TEST(AutomaticDampers, NMinusOneDoesNotInventReferenceForUnsupportedSystem) {
+    auto n = two_branches();
+    n.system_type = NetworkSystemType::Return;
+    n.damper_configuration->n_minus_one = true;
+    const auto t = tables();
+    try {
+        (void)NetworkModelBuilder{}.build(n, fittings, &t);
+        FAIL();
+    } catch (const std::invalid_argument &e) {
+        EXPECT_NE(std::string(e.what()).find("Supply"), std::string::npos);
+    }
+}
+
+TEST(AutomaticDampers, NestedSplitGetsDampersOnEveryOutlet) {
+    auto n = damper_network({path("root", {{0, 0}, {6000, 0}}), path("main", {{6000, 0}, {12000, 0}}),
+                             path("side", {{6000, 0}, {6000, 6000}}), path("end", {{12000, 0}, {24000, 0}}),
+                             path("nested", {{12000, 0}, {12000, 6000}})});
+    n.segmented_lines_infos[1].metadata["flow"] = "750";
+    n.segmented_lines_infos[2].metadata["flow"] = "250";
+    n.segmented_lines_infos[3].metadata["flow"] = "500";
+    n.segmented_lines_infos[4].metadata["flow"] = "250";
+    terminal(n, {6000, 6000});
+    terminal(n, {24000, 0});
+    terminal(n, {12000, 6000});
+    auto m = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(m).size(), 4);
+    n.damper_configuration->n_minus_one = true;
+    const auto t = tables();
+    m = NetworkModelBuilder{}.build(n, fittings, &t);
+    EXPECT_EQ(dampers(m).size(), 3);
+    ASSERT_TRUE(m.damper_reference_terminal);
+    const auto *shared = node_for(m, m.topology.ducts[1].component_id);
+    EXPECT_NE(dynamic_cast<const RectangularDamper *>(&shared->parent().lock()->component()), nullptr);
+}
+
+TEST(AutomaticDampers, ZeroEligibleBranchesIsSafeWithNMinusOne) {
+    auto n = damper_network({path("root", {{0, 0}, {6000, 0}})});
+    n.damper_configuration->n_minus_one = true;
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    EXPECT_TRUE(dampers(m).empty());
+    EXPECT_FALSE(m.damper_reference_terminal);
+}
+
+TEST(AutomaticDampers, SingleEligibleTerminalReferenceDoesNotNeedPressureTables) {
+    auto n = damper_network({path("root", {{0, 0}, {3000, 0}}), path("continuation", {{3000, 0}, {6000, 0}})});
+    terminal(n, {3000, 0});
+    n.damper_configuration->n_minus_one = true;
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    EXPECT_EQ(dampers(m).size(), 1);
+    EXPECT_EQ(m.damper_reference_terminal, "AT-001");
+}
+
+TEST(AutomaticDampers, InlineTerminalDropGetsItsOwnSizedDamper) {
+    auto n = damper_network({path("root", {{0, 0}, {3000, 0}}), path("continuation", {{3000, 0}, {6000, 0}})});
+    terminal(n, {3000, 0});
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(m).size(), 2);
+    const auto all = dampers(m);
+    const auto found = std::find_if(all.begin(), all.end(), [&](const auto *value) {
+        return m.placements.at(value->id).longitudinal_axis.z < -0.99;
+    });
+    ASSERT_NE(found, all.end());
+    const auto *d = *found;
+    const auto *node = node_for(m, d->id);
+    EXPECT_NEAR(m.placements.at(d->id).longitudinal_axis.z, -1, 1e-9);
+    const auto &target = dynamic_cast<const RectangularDuct &>(node->children().front()->component());
+    EXPECT_EQ(d->width, target.width);
+    EXPECT_EQ(d->height, target.height);
+    EXPECT_GE(*target.length, 400);
+}
+
+TEST(AutomaticDampers, ReprocessingDoesNotDuplicateComponentsOrTrimAgain) {
+    const auto n = two_branches();
+    auto m = NetworkModelBuilder{}.build(n, fittings);
+    auto system = std::const_pointer_cast<DuctSystem>(m.system);
+    const auto first = dampers(m);
+    const auto count = m.system->preorder_traversal().size();
+    AutomaticDamperAssigner{}.assign(*system, m, n);
+    EXPECT_EQ(dampers(m), first);
+    EXPECT_EQ(m.system->preorder_traversal().size(), count);
+    const auto rebuilt = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(rebuilt).size(), first.size());
+    for (std::size_t i = 0; i < first.size(); ++i)
+        EXPECT_EQ(dampers(rebuilt)[i]->id, first[i]->id);
+}
+
+TEST(AutomaticDampers, MultiLevelFloorEntrancesAreDampedButRiserSpansAreNot) {
+    auto n = three_level_network();
+    n.damper_configuration = NetworkDamperConfiguration{};
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(dampers(m).size(), 3);
+    for (const auto &info : m.topology.ducts) {
+        const auto *node = node_for(m, info.component_id);
+        if (std::holds_alternative<VerticalDuctAxis>(info.axis)) {
+            const auto parent = node->parent().lock();
+            if (parent)
+                EXPECT_EQ(dynamic_cast<const RectangularDamper *>(&parent->component()), nullptr);
+        } else if (!info.parent || std::holds_alternative<VerticalDuctAxis>(m.topology.ducts[*info.parent].axis)) {
+            const auto parent = node->parent().lock();
+            ASSERT_TRUE(parent);
+            EXPECT_NE(dynamic_cast<const RectangularDamper *>(&parent->component()), nullptr);
+        }
+    }
+    for (const auto *d : dampers(m))
+        EXPECT_NEAR(m.placements.at(d->id).longitudinal_axis.z, 0, 1e-9);
+}
+
+TEST(AutomaticDampers, DisabledConfigurationLeavesLegacyModelUnchanged) {
+    auto n = two_branches();
+    n.damper_configuration.reset();
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    EXPECT_TRUE(dampers(m).empty());
+    EXPECT_FALSE(m.damper_configuration);
+}
+
+TEST(AutomaticDampers, SourceGeometryAndMetadataRemainUnchanged) {
+    const auto n = two_branches();
+    const auto m = NetworkModelBuilder{}.build(n, fittings);
+    EXPECT_EQ(n.lines[1].vertices.front().x, 6000);
+    EXPECT_EQ(n.lines[1].vertices.back().x, 12000);
+    EXPECT_EQ(n.segmented_lines_infos[1].raw_line.length(), 6000);
+    EXPECT_EQ(n.segmented_lines_infos[1].metadata.at("flow"), "500");
+    EXPECT_EQ(n.air_terminal_blocks_infos.size(), 2);
+    EXPECT_EQ(m.item_components.at("DMP-001").size(), 1);
+    EXPECT_EQ(m.item_components.at("DMP-002").size(), 1);
+}
+
+TEST(AutomaticDampers, InsufficientSpaceReportsOwnerAndDoesNotPartiallyModifyModel) {
+    auto n = two_branches();
+    auto input = n;
+    input.damper_configuration.reset();
+    auto m = NetworkModelBuilder{}.build(input, fittings);
+    auto system = std::const_pointer_cast<DuctSystem>(m.system);
+    auto *target = const_cast<SheetMetalNode *>(node_for(m, m.topology.ducts[2].component_id));
+    dynamic_cast<RectangularDuct &>(target->component()).length = 100;
+    try {
+        AutomaticDamperAssigner{}.assign(*system, m, n);
+        FAIL();
+    } catch (const std::invalid_argument &e) {
+        EXPECT_NE(std::string(e.what()).find("DUCT-003"), std::string::npos);
+        EXPECT_NE(std::string(e.what()).find("damper"), std::string::npos);
+    }
+    EXPECT_TRUE(dampers(m).empty());
+    EXPECT_FALSE(m.damper_configuration);
+}
+} // namespace
+} // namespace dsd::application::test

@@ -1,10 +1,11 @@
 #pragma once
 
-#include "geometry/block.hpp"
 #include "application/multi_level_network.hpp"
+#include "application/network_damper_configuration.hpp"
 #include "application/network_sizing_configuration.hpp"
-#include <array>
+#include "geometry/block.hpp"
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -119,6 +120,7 @@ struct DuctNetwork {
     NetworkProcessingOptions options;
     short color_index = 11;
     std::optional<MultiLevelDefinition> multi_level = std::nullopt;
+    std::optional<NetworkDamperConfiguration> damper_configuration = std::nullopt;
 };
 
 inline bool matches_air_terminal(const DuctNetwork& network, const std::wstring& name) {

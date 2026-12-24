@@ -1,4 +1,5 @@
 #include "application/network_model_builder.hpp"
+#include "application/automatic_damper_assigner.hpp"
 #include "application/multi_level_model_builder.hpp"
 #include "application/network_elevation_planner.hpp"
 #include "application/network_input_resolver.hpp"
@@ -138,9 +139,11 @@ spatial_placements(ductsystem::DuctSystem &system, const NetworkTopology &topolo
     return result;
 }
 } // namespace
-NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
-                                        const ductsystem::FittingSizingConfig &fittings) const {
-    if (network.multi_level) return MultiLevelNetworkModelBuilder{}.build(network,fittings);
+
+NetworkModel NetworkModelBuilder::build(const DuctNetwork &network, const ductsystem::FittingSizingConfig &fittings,
+                                        const pressureloss::PressureLossTablesManager *tables) const {
+    if (network.multi_level)
+        return MultiLevelNetworkModelBuilder{}.build(network, fittings, tables);
     NetworkModel result;
     result.topology = topology_analyzer_.analyze(network);
     if(!NetworkInputResolver{}.resolve_flows(network,result.topology))
@@ -216,7 +219,9 @@ NetworkModel NetworkModelBuilder::build(const DuctNetwork &network,
     result.plan_geometry = visitor.representations();
     result.placements =
         spatial_placements(system, result.topology, plan_contexts, result.item_components);
-    result.system = std::make_shared<const ductsystem::DuctSystem>(std::move(system));
+    auto shared_system = std::make_shared<ductsystem::DuctSystem>(std::move(system));
+    result.system = shared_system;
+    AutomaticDamperAssigner{}.assign(*shared_system, result, network, tables);
     return result;
 }
 } // namespace dsd::application

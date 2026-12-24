@@ -1,11 +1,12 @@
 #include "application/multi_level_model_builder.hpp"
+#include "application/automatic_damper_assigner.hpp"
 #include "application/riser_symbol_factory.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "multi_level_assembly.hpp"
 namespace dsd::application {
-NetworkModel
-MultiLevelNetworkModelBuilder::build(const DuctNetwork &network,
-                                     const ductsystem::FittingSizingConfig &fittings) const {
+NetworkModel MultiLevelNetworkModelBuilder::build(const DuctNetwork &network,
+                                                  const ductsystem::FittingSizingConfig &fittings,
+                                                  const pressureloss::PressureLossTablesManager *tables) const {
     auto a = detail::assemble_multi_level_floors(network, fittings);
     detail::connect_multi_level_risers(a);
     for (const auto &riser : network.multi_level->risers) {
@@ -31,8 +32,10 @@ MultiLevelNetworkModelBuilder::build(const DuctNetwork &network,
                                    symbol.primitives.end());
         }
     }
-    a.model.system = std::make_shared<const ductsystem::DuctSystem>(
-        network.id, ductsystem::DuctFittingTree{a.ducts.front()}, *a.config);
+    auto system =
+        std::make_shared<ductsystem::DuctSystem>(network.id, ductsystem::DuctFittingTree{a.ducts.front()}, *a.config);
+    a.model.system = system;
+    AutomaticDamperAssigner{}.assign(*system, a.model, network, tables);
     return std::move(a.model);
 }
 } // namespace dsd::application

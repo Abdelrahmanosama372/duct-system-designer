@@ -10,6 +10,8 @@ struct NetworkModel {
     geometry::GeometryRepresentations plan_geometry; // Plan definitions; no drawing entities.
     std::map<std::string, std::vector<int>> item_components;
     geometry::SpatialPlacements placements;
+    std::optional<NetworkDamperConfiguration> damper_configuration;
+    std::optional<std::string> damper_reference_terminal;
     bool matches_fittings(const ductsystem::FittingSizingConfig &fittings) const {
         if (!system)
             return false;

@@ -12,6 +12,8 @@ public:
     DuctFittingTree(DuctFittingTree&&) noexcept = default;
     DuctFittingTree& operator=(DuctFittingTree&&) noexcept = default;
 
+    void insert_before_root(const std::shared_ptr<SheetMetalNode> &component);
+
     [[nodiscard]] SheetMetalNode& root() { return *root_; }
     [[nodiscard]] const SheetMetalNode& root() const { return *root_; }
     [[nodiscard]] std::vector<SheetMetalNode*> level_order_traversal();

@@ -53,6 +53,13 @@ DuctFittingTree::DuctFittingTree(std::shared_ptr<SheetMetalNode> root)
     if (!root_->parent().expired()) throw std::invalid_argument("Tree root must not have a parent");
 }
 
+void DuctFittingTree::insert_before_root(const std::shared_ptr<SheetMetalNode> &component) {
+    if (!component || component == root_ || !component->parent().expired() || !component->children().empty())
+        throw std::invalid_argument("New root must be unattached and have no children");
+    component->add_child(root_);
+    root_ = component;
+}
+
 std::vector<SheetMetalNode*> DuctFittingTree::level_order_traversal() {
     return traverse(*root_, false);
 }
