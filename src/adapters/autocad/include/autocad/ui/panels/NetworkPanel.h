@@ -77,7 +77,8 @@ enum NetworkControl : UINT {
     NC_TERMINAL_COUNT,
     NC_TERMINAL_EMPTY,
     NC_TERMINAL_CLEAR,
-    NC_SIZING_WARNING
+    NC_SIZING_WARNING,
+    NC_TERMINAL_SEQUENCE
 };
 
 void RefreshNetworkCards();
@@ -137,6 +138,7 @@ class NetworkRegistrationPage : public ScrollPage {
     CString m_sizingWarning;
     std::string m_terminalFlowKey;
     CFont m_terminalFont;
+    CToolTipCtrl m_terminalTools;
     std::size_t m_terminalRows = 0;
     std::vector<std::wstring> m_terminalTypes;
     std::size_t m_terminalRowsCreated = 0;
@@ -185,6 +187,8 @@ class NetworkRegistrationPage : public ScrollPage {
         for (UINT id : {NC_TERMINAL_COUNT, NC_TERMINAL_CLEAR})
             GetDlgItem(id)->ShowWindow(visible ? SW_SHOW : SW_HIDE);
         GetDlgItem(NC_TERMINAL_EMPTY)->ShowWindow(visible && groups.empty() ? SW_SHOW : SW_HIDE);
+        GetDlgItem(NC_TERMINAL_SEQUENCE)->ShowWindow(visible ? SW_SHOW : SW_HIDE);
+        GetDlgItem(NC_TERMINAL_SEQUENCE)->EnableWindow(NetworkActions::CanStartTerminalProperties());
         for (std::size_t i = 0; i < m_terminalRows; ++i)
             GetDlgItem(TerminalRowBase + static_cast<UINT>(2 * i + 1))
                 ->EnableWindow(!NetworkSession::Current().busy && !NetworkSession::Current().analysisUi.Running());
@@ -487,8 +491,9 @@ protected:
         Place(NC_FLOW_SOURCE_LABEL, margin, definition + 104, full, 24);
         Place(NC_FLOW_SOURCE, margin, definition + 136, full, 240);
         if (!multi) {
-            Place(NC_TERMINAL_LABEL, margin, definition + 194, full - 120, 24);
-            Place(NC_TERMINAL_COUNT, w - margin - 120, definition + 194, 120, 24);
+            Place(NC_TERMINAL_LABEL, margin, definition + 194, full - 156, 24);
+            Place(NC_TERMINAL_COUNT, w - margin - 148, definition + 194, 108, 24);
+            Place(NC_TERMINAL_SEQUENCE, w - margin - 28, definition + 192, 28, 28);
             Place(NC_TERMINAL_EMPTY, margin, definition + 226, full, 28);
             for (std::size_t i = 0; i < m_terminalRows; ++i) {
                 const UINT id = TerminalRowBase + static_cast<UINT>(2 * i);
@@ -625,6 +630,11 @@ protected:
         Fill(Combo(NC_FLOW_SOURCE), {L"Air Terminals", L"Manual Duct Flows"}, L"Air Terminals");
         Label(L"Air terminal blocks", NC_TERMINAL_LABEL);
         Control<CButton>(L"Pick Block", BS_PUSHBUTTON, NC_TERMINAL);
+        auto &sequence = static_cast<UiButton &>(
+            Control<CButton>(L"Apply air terminal properties in sequence", BS_PUSHBUTTON, NC_TERMINAL_SEQUENCE));
+        sequence.SetIcon(UiButton::Icon::Edit);
+        m_terminalTools.Create(this, TTS_ALWAYSTIP);
+        m_terminalTools.AddTool(&sequence, L"Apply properties to each air terminal in the current network");
         auto &terminalCount = Label(L"0 selected", NC_TERMINAL_COUNT);
         terminalCount.ModifyStyle(SS_TYPEMASK, SS_RIGHT | SS_NOPREFIX);
         Label(L"No air terminal blocks selected.", NC_TERMINAL_EMPTY);
@@ -792,6 +802,13 @@ protected:
                 UpdateSelectionState();
                 return TRUE;
             }
+            if (id == NC_TERMINAL_SEQUENCE) {
+                NetworkSession::UpdateForm(Read());
+                NetworkActions::StartTerminalProperties(m_hWnd);
+                UpdateSelectionState();
+                Status(NetworkSession::Current().message);
+                return TRUE;
+            }
             if (id == NC_ROOT || id == NC_TERMINAL || id == NC_TERMINAL_CLEAR || id == NC_DAMPER || id == NC_REFRESH) {
                 NetworkSession::UpdateForm(Read());
                 const auto action = id == NC_ROOT             ? NetworkActions::Action::PickRoot
@@ -826,6 +843,11 @@ protected:
 
 public:
     BOOL PreTranslateMessage(MSG *message) override {
+        if (message->hwnd && message->message >= WM_MOUSEFIRST && message->message <= WM_MOUSELAST) {
+            if (m_terminalTools.GetSafeHwnd())
+                m_terminalTools.RelayEvent(message);
+            m_multiUi.RelayTooltips(message);
+        }
         if (message->message == WM_KEYDOWN && message->wParam == VK_RETURN && !m_loading &&
             (::GetFocus() == GetDlgItem(NC_VELOCITY)->GetSafeHwnd() ||
              (Text(NC_METHOD) == L"Equal Friction" && ::GetFocus() == GetDlgItem(NC_HEAD)->GetSafeHwnd()))) {

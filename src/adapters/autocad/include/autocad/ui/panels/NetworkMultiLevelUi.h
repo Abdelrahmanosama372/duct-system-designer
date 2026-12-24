@@ -33,6 +33,11 @@ public:
     void Reset();
     void Synchronize();
 
+    void RelayTooltips(MSG *message) {
+        if (m_terminalTools.GetSafeHwnd())
+            m_terminalTools.RelayEvent(message);
+    }
+
     bool Multi() const {
         return m_multi;
     }
@@ -63,7 +68,8 @@ private:
             EditConnection,
             ToggleLevel,
             PickTerminal,
-            PickDamper
+            PickDamper,
+            SequentialTerminalProperties
         } kind;
 
         size_t item = 0, connection = 0;
@@ -81,13 +87,14 @@ private:
         CWnd *frame = nullptr, *title = nullptr, *status = nullptr, *summary = nullptr, *remove = nullptr,
              *add = nullptr;
         CWnd *tableHeader = nullptr, *headerRule = nullptr;
-        CWnd *terminalLabel = nullptr, *terminalCount = nullptr, *terminals = nullptr;
+        CWnd *terminalLabel = nullptr, *terminalCount = nullptr, *terminals = nullptr, *terminalSequence = nullptr;
         CWnd *damperLabel = nullptr, *damperCount = nullptr, *dampers = nullptr;
         std::vector<ConnectionControls> connections;
     };
 
     UiStyle::VisualStyle m_cardStyle = UiStyle::GraphiteTechnicalBlueStyle;
     CWnd *m_parent = nullptr;
+    CToolTipCtrl m_terminalTools;
     CFont *m_body = nullptr, *m_heading = nullptr, *m_titleFont = nullptr, *m_button = nullptr;
     bool m_multi = false;
     View m_view = View::Main;

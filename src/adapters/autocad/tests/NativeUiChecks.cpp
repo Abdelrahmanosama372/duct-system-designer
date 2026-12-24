@@ -1336,6 +1336,155 @@ static int CheckTerminalPropertyWorkflow(FILE *log) {
     return errors;
 }
 
+static int CheckTerminalSequenceUi(CWnd &frame, FILE *log) {
+    using namespace dsd::application;
+    int checks = 0, errors = 0;
+    const auto check = [&](bool passed, const wchar_t *description) {
+        ++checks;
+        if (!passed) {
+            ++errors;
+            fwprintf(log, L"FAIL: %ls\n", description);
+        }
+    };
+    NetworkSession::ResetDraft();
+    ProbePage registration;
+    PropertiesContent properties;
+    if (!registration.CreatePage(&frame, 190) || !properties.CreateView(&frame, 191))
+        return 1;
+    registration.MoveWindow(0, 0, 540, 900);
+    registration.ShowWindow(SW_SHOW);
+    properties.MoveWindow(0, 0, 540, 1000);
+    properties.ShowWindow(SW_HIDE);
+    Pump();
+    auto *button = static_cast<UiButton *>(registration.GetDlgItem(NC_TERMINAL_SEQUENCE));
+    check(button && button->GetIcon() == UiButton::Icon::Edit && !button->IsWindowEnabled(),
+          L"The existing-style icon is disabled without a current terminal network");
+    DuctNetwork draft;
+    draft.id = "NET-SEQUENCE-UI";
+    draft.name = L"Terminal sequence QA";
+    draft.document_key = "drawing-A";
+    draft.root = SourcePath{"root", L"Ducts", {{0, 0}, {4000, 0}}};
+    draft.lines = {*draft.root};
+    draft.air_terminal_block_names = {L"Terminal"};
+    const std::vector<dsd::geometry::Block> blocks{{"source-A", L"Terminal", {1000, 0}, {{950, -50}, {1050, 50}}},
+                                                   {"source-B", L"Terminal", {4000, 0}, {{3950, -50}, {4050, 50}}}};
+    auto &session = NetworkSession::Current();
+    session.network = std::make_unique<DuctNetwork>(DuctUi::Application().prepare_network(draft, blocks));
+    session.form.name = draft.name.c_str();
+    registration.LoadForm(session.form);
+    NetworkSession::Notify();
+    Pump();
+    check(button->IsWindowEnabled(), L"Picking terminals enables sequential editing");
+    for (int width : {420, 540}) {
+        registration.MoveWindow(0, 0, width, 900);
+        Pump();
+        CRect icon, count, label;
+        button->GetWindowRect(icon);
+        registration.GetDlgItem(NC_TERMINAL_COUNT)->GetWindowRect(count);
+        registration.GetDlgItem(NC_TERMINAL_LABEL)->GetWindowRect(label);
+        check(icon.Width() == icon.Height() && label.right <= count.left && count.right < icon.left,
+              L"The icon, count and label remain separate at narrow and normal widths");
+    }
+    Capture(registration, L"terminal-sequence-registration.png");
+    NetworkActions::SetAnalysisLocateHandler(CaptureTerminalLocate);
+    NetworkActions::SetHandler(CaptureLabelRefresh);
+    terminalLocateRequests.clear();
+    rejectTerminalLocate = false;
+    registration.SendDlgItemMessage(NC_TERMINAL_SEQUENCE, BM_CLICK);
+    Pump();
+    check(terminalLocateRequests.size() == 1 && session.terminalProperties.Position() == 1,
+          L"The registration icon starts the workflow through Locate");
+    const auto selectCurrent = [&] {
+        PropertiesSession::Select(
+            {session.network->id, {session.terminalProperties.CurrentId()}, NetworkItemType::AirTerminal});
+        Pump();
+    };
+    selectCurrent();
+    auto *terminalPage = properties.GetDlgItem(3802);
+    CString subtitle;
+    terminalPage->GetDlgItemText(EP_SUBTITLE, subtitle);
+    check(PropertiesSession::Read() && subtitle.Find(L"1 of 2") >= 0 &&
+              terminalPage->GetDlgItem(EP_APPLY)->IsWindowEnabled(),
+          L"The selected terminal opens editable Properties with sequence progress");
+    properties.ShowWindow(SW_SHOW);
+    Pump();
+    Capture(properties, L"terminal-sequence-properties.png");
+    properties.ShowWindow(SW_HIDE);
+    terminalPage->SetDlgItemText(EP_ELEVATION, L"2500");
+    terminalPage->SetDlgItemText(EP_FIRST, L"250");
+    terminalPage->SetDlgItemText(EP_THIRD, L"invalid");
+    terminalPage->SendDlgItemMessage(EP_APPLY, BM_CLICK);
+    Pump();
+    check(PropertiesSession::Read() && session.terminalProperties.Position() == 1 && terminalLocateRequests.size() == 1,
+          L"Invalid form input stays on the first terminal");
+    terminalPage->SetDlgItemText(EP_THIRD, L"200");
+    terminalPage->SendDlgItemMessage(EP_APPLY, BM_CLICK);
+    Pump();
+    check(session.terminalProperties.Position() == 1 && !PropertiesSession::Read(),
+          L"Apply waits for host completion instead of racing the next selection");
+    check(NetworkActions::AdvanceTerminalProperties(), L"Host completion advances to the second terminal");
+    selectCurrent();
+    terminalPage->GetDlgItemText(EP_SUBTITLE, subtitle);
+    check(subtitle.Find(L"2 of 2") >= 0 && terminalPage->GetDlgItem(EP_APPLY)->IsWindowEnabled(),
+          L"The next terminal replaces the form values and updates progress");
+    terminalPage->SetDlgItemText(EP_ELEVATION, L"2600");
+    terminalPage->SetDlgItemText(EP_FIRST, L"300");
+    terminalPage->SetDlgItemText(EP_THIRD, L"250");
+    terminalPage->SendDlgItemMessage(EP_APPLY, BM_CLICK);
+    Pump();
+    check(!NetworkActions::AdvanceTerminalProperties() && !session.terminalProperties.Active() &&
+              terminalLocateRequests.size() == 2 && !terminalPage->GetDlgItem(EP_APPLY)->IsWindowEnabled(),
+          L"The final terminal stops without wrapping or leaving an editable stale selection");
+    check(session.network->air_terminal_blocks_infos[0].metadata.at("width") == "200" &&
+              session.network->air_terminal_blocks_infos[1].metadata.at("width") == "250",
+          L"Each terminal keeps its independent applied properties");
+    const auto previousProject = DuctUi::Application().project_information();
+    ProjectInformation project;
+    project.building_levels = {{"LVL-0", L"Ground", 0, "A0"}};
+    DuctUi::Application().register_project_information(project);
+    session.network->multi_level = MultiLevelDefinition{};
+    auto &definition = *session.network->multi_level;
+    definition.levels = {{"LVL-0", {"AT-001", "AT-002"}, {L"Terminal"}, {}}};
+    for (const auto &segment : session.network->segmented_lines_infos)
+        definition.levels.front().item_ids.push_back(segment.id);
+    definition.risers = {
+        {"R-001", {{"C-001", "LVL-0", "indicator", {{{-200, -100}, {0, -100}, {0, 100}, {-200, 100}}}}}, {}}};
+    NetworkSession::Notify();
+    registration.SendMessage(WM_COMMAND, MAKEWPARAM(ML_LEVELS_SELECT, BN_CLICKED), 0);
+    Pump();
+    CWnd *multiButton = nullptr;
+    for (auto *child = registration.GetWindow(GW_CHILD); child; child = child->GetWindow(GW_HWNDNEXT)) {
+        CString caption;
+        child->GetWindowText(caption);
+        if (child->GetDlgCtrlID() >= ML_DYNAMIC_FIRST && caption == L"Apply air terminal properties in sequence")
+            multiButton = child;
+    }
+    check(multiButton && multiButton->IsWindowEnabled(), L"Multi-level terminal cards expose the same sequence icon");
+    if (multiButton) {
+        multiButton->SendMessage(BM_CLICK);
+        Pump();
+        check(session.terminalProperties.Total() == 2 && terminalLocateRequests.size() == 3,
+              L"The multi-level action visits all terminals in the current network");
+    }
+    if (previousProject)
+        DuctUi::Application().register_project_information(*previousProject);
+    else
+        DuctUi::Application().clear_project_information();
+    session.busy = true;
+    NetworkSession::Notify();
+    check(!button->IsWindowEnabled(), L"The sequence icon is disabled while a drawing action is busy");
+    session.busy = false;
+    NetworkSession::ResetDraft();
+    Pump();
+    check(!button->IsWindowEnabled(), L"Reset disables the icon and clears navigation state");
+    properties.DestroyWindow();
+    registration.DestroyWindow();
+    NetworkActions::SetAnalysisLocateHandler(nullptr);
+    NetworkActions::SetHandler(nullptr);
+    fwprintf(log, L"Terminal sequence UI: %d checks, %d errors.\n", checks, errors);
+    return errors;
+}
+
 class QaApp : public CWinApp {
     int exitCode_ = 1;
 
@@ -1355,6 +1504,7 @@ public:
         _wfopen_s(&log, L"qa.log", L"w");
         if (!log)
             return FALSE;
+        setvbuf(log, nullptr, _IONBF, 0);
         int errors = fontsReady ? 0 : 1;
         {
             QaFrame frame;
@@ -1364,6 +1514,7 @@ public:
             if (CString(m_lpCmdLine).Find(L"--terminal-sequence-only") >= 0) {
                 errors += CheckTerminalPropertySequence(log);
                 errors += CheckTerminalPropertyWorkflow(log);
+                errors += CheckTerminalSequenceUi(frame, log);
                 fclose(log);
                 frame.DestroyWindow();
                 Fonts::Unload();
@@ -1371,8 +1522,6 @@ public:
                 exitCode_ = errors ? 1 : 0;
                 return FALSE;
             }
-            errors += CheckTerminalPropertySequence(log);
-            errors += CheckTerminalPropertyWorkflow(log);
             if (CString(m_lpCmdLine).Find(L"--analysis-results-only") >= 0) {
                 errors += CheckAnalysisResultsUi(frame, log);
                 fclose(log);
@@ -1400,6 +1549,9 @@ public:
                 exitCode_ = errors ? 1 : 0;
                 return FALSE;
             }
+            errors += CheckTerminalPropertySequence(log);
+            errors += CheckTerminalPropertyWorkflow(log);
+            errors += CheckTerminalSequenceUi(frame, log);
             ProbePage registration;
             RegisteredNetworksPage registered;
             ReportsContent reports;

@@ -1,4 +1,6 @@
 #include "autocad/ui/panels/PropertiesPanel.h"
+#include "autocad/ui/model/NetworkActions.h"
+#include "autocad/ui/model/NetworkSession.h"
 #ifndef DUCT_UI_NATIVE_TESTS
 #include "autocad/ui/PalettePage.h"
 #endif
@@ -29,6 +31,8 @@ CString selected_ids(const PropertiesSession::Selection &selection) {
 }
 
 CString selection_note(const PropertiesSession::Selection &selection) {
+    if (NetworkSession::Current().terminalProperties.Matches(selection.network_id, selection.type, selection.item_ids))
+        return NetworkActions::TerminalPropertiesProgress();
     if (selection.item_ids.size() == 1)
         return L"Changes are saved to the current network draft when you click Apply Changes.";
     CString note;
@@ -376,6 +380,13 @@ void EquipmentPropertiesPage::LoadSelection() {
         GetDlgItem(EP_ELEVATION_ERROR)->ShowWindow(SW_HIDE);
         Relayout();
     }
+    const bool sequential =
+        active && NetworkSession::Current().terminalProperties.Matches(
+                      snapshot->selection.network_id, snapshot->selection.type, snapshot->selection.item_ids);
+    SetDlgItemText(EP_SUBTITLE, sequential
+                                    ? NetworkActions::TerminalPropertiesProgress()
+                                    : CString(m_damper ? L"Adjust details for the selected dampers."
+                                                       : L"Adjust flow and sizes for the selected air terminals."));
     SetDlgItemText(EP_STATUS, active ? selection_note(snapshot->selection) : CString(emptySelection));
     m_loading = false;
 }

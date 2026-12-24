@@ -111,6 +111,7 @@ void NetworkMultiLevelUi::Create(CWnd &parent, CFont &body, CFont &heading, CFon
                               : m_cardStyle.elevated;
     m_cardStyle.card = m_cardStyle.section;
     m_parent = &parent;
+    m_terminalTools.Create(&parent, TTS_ALWAYSTIP);
     m_body = &body;
     m_heading = &heading;
     m_titleFont = &title;
@@ -190,6 +191,9 @@ void NetworkMultiLevelUi::UpdateVisibility() {
         for (auto *card : {&m_risers, &m_levels})
             card->selector->ShowWindow(SW_HIDE);
     }
+    for (const auto &card : m_details)
+        if (card.terminalSequence)
+            card.terminalSequence->EnableWindow(NetworkActions::CanStartTerminalProperties());
     m_risers.selector->SetSelected(m_multi && m_view == View::Risers);
     m_levels.selector->SetSelected(m_multi && m_view == View::Levels);
     static_cast<UiButton *>(m_single)->SetSelected(!m_multi);
@@ -197,6 +201,9 @@ void NetworkMultiLevelUi::UpdateVisibility() {
 }
 
 void NetworkMultiLevelUi::ClearDetails() {
+    for (const auto &card : m_details)
+        if (card.terminalSequence && m_terminalTools.GetSafeHwnd())
+            m_terminalTools.DelTool(card.terminalSequence);
     for (auto &control : m_detailControls)
         if (control->GetSafeHwnd())
             control->DestroyWindow();
@@ -352,6 +359,12 @@ void NetworkMultiLevelUi::BuildDetails() {
             card.summary = &Label(m_detailControls, summary);
             if (level.expanded) {
                 card.terminalLabel = &Label(m_detailControls, L"Air terminal blocks");
+                auto &sequence = Button(m_detailControls, L"Apply air terminal properties in sequence",
+                                        Bind({Action::SequentialTerminalProperties, i}));
+                sequence.SetIcon(UiButton::Icon::Edit);
+                sequence.EnableWindow(NetworkActions::CanStartTerminalProperties());
+                m_terminalTools.AddTool(&sequence, L"Apply properties to each air terminal in the current network");
+                card.terminalSequence = &sequence;
                 summary.Format(L"%d selected", level.terminals);
                 card.terminalCount = &Label(m_detailControls, summary);
                 card.terminals = &Button(m_detailControls, L"Pick air terminal type", Bind({Action::PickTerminal, i}));
@@ -400,6 +413,9 @@ NetworkMultiLevelUi::Change NetworkMultiLevelUi::Handle(UINT id, UINT code) {
     if (code != BN_CLICKED)
         return Change::None;
     switch (action.kind) {
+    case Action::SequentialTerminalProperties:
+        NetworkActions::StartTerminalProperties(m_parent->GetSafeHwnd());
+        return Change::None;
     case Action::ToggleRiser:
         m_data.risers[action.item].expanded = !m_data.risers[action.item].expanded;
         break;
@@ -503,8 +519,9 @@ void NetworkMultiLevelUi::LayoutDetails(const Place &place, int width) {
             place(*card.summary, left, y + 70, full, 24);
             if (!m_data.levels[i].expanded)
                 continue;
-            place(*card.terminalLabel, left, y + 122, full - 110, 24);
-            place(*card.terminalCount, left + full - 100, y + 122, 100, 24);
+            place(*card.terminalLabel, left, y + 122, full - 146, 24);
+            place(*card.terminalCount, left + full - 140, y + 122, 100, 24);
+            place(*card.terminalSequence, left + full - 28, y + 120, 28, 28);
             place(*card.terminals, left, y + 154, full, 34);
             place(*card.damperLabel, left, y + 202, full - 110, 24);
             place(*card.damperCount, left + full - 100, y + 202, 100, 24);
