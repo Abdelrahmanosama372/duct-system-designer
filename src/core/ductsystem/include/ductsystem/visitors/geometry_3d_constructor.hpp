@@ -9,7 +9,10 @@ class Geometry3DConstructorVisitor final : public SheetMetalComponentConstVisito
     Geometry3DConstructorVisitor(const DuctSystem &system,
                                  const geometry::SpatialPlacements &placements);
     void construct();
-    const std::vector<geometry::SolidRepresentation> &representations() const { return solids_; }
+    const std::vector<geometry::SolidRepresentation> &representations() const { return solids_;
+    }
+
+    void visit_rectangular_damper(const RectangularDamper &) override;
     void visit_rectangular_duct(const RectangularDuct &) override;
     void visit_rectangular_elbow(const RectangularElbow &) override;
     void visit_rectangular_shoetakeoff(const RectangularShoeTakeoff &) override;

@@ -1,9 +1,11 @@
 #include "ductsystem/visitors/geometry_3d_constructor.hpp"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
 #include "ductsystem/models/rectangular/rectangular_shoe_takeoff.hpp"
+#include "geometry/damper_symbol_dimensions.hpp"
 #include <numbers>
 
 namespace dsd::ductsystem {
@@ -22,6 +24,33 @@ void Geometry3DConstructorVisitor::construct() {
     for (auto *node : system_.preorder_traversal())
         node->component().accept(*this);
 }
+
+void Geometry3DConstructorVisitor::visit_rectangular_damper(const RectangularDamper &c) {
+    using namespace geometry;
+    const auto &f = placements_.at(c.id);
+    const double w = dimension(c.width), h = dimension(c.height), length = dimension(c.length);
+    if (c.type != DamperType::Manual && c.type != DamperType::Motorized)
+        throw std::invalid_argument("Invalid damper type");
+    const auto section = rectangular_section(f, w, h);
+    solids_.push_back({c.id, ExtrudedSolid{{section.begin(), section.end()}, f.longitudinal_axis * length}});
+    const double x = length / 2, half = DamperShaftThickness / 2, y = w / 2;
+    solids_.push_back({c.id, ExtrudedSolid{{f.at(x - half, y, -half), f.at(x + half, y, -half), f.at(x + half, y, half),
+                                            f.at(x - half, y, half)},
+                                           f.width_axis * DamperShaftLength}});
+    const double outside = y + DamperShaftLength;
+    if (c.type == DamperType::Manual) {
+        const double a = DamperLeverLength / 2, b = DamperLeverThickness / 2;
+        solids_.push_back({c.id, ExtrudedSolid{{f.at(x - a, outside - b, -b), f.at(x + a, outside - b, -b),
+                                                f.at(x + a, outside + b, -b), f.at(x - a, outside + b, -b)},
+                                               f.height_axis * DamperLeverThickness}});
+    } else {
+        const double a = DamperActuatorLength / 2, b = DamperActuatorHeight / 2;
+        solids_.push_back({c.id, ExtrudedSolid{{f.at(x - a, outside, -b), f.at(x + a, outside, -b),
+                                                f.at(x + a, outside, b), f.at(x - a, outside, b)},
+                                               f.width_axis * DamperActuatorWidth}});
+    }
+}
+
 void Geometry3DConstructorVisitor::visit_rectangular_duct(const RectangularDuct &c) {
     const auto &f = placements_.at(c.id);
     auto section = geometry::rectangular_section(f, dimension(c.width), dimension(c.height));

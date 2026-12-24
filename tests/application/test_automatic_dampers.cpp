@@ -3,6 +3,7 @@
 #include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
+#include "ductsystem/visitors/geometry_3d_constructor.hpp"
 #include "multi_level_test_helpers.hpp"
 #include "network_test_helpers.hpp"
 #include <filesystem>
@@ -249,6 +250,21 @@ TEST(AutomaticDamperPlanOutput, IncludesHousingAndKeepsDownstreamConnectionConti
         const auto &downstream = m.plan_geometry.at(child).layout_skeleton.front();
         EXPECT_NEAR(plan.layout_skeleton.back().end.x, downstream.start.x, 1e-7);
         EXPECT_NEAR(plan.layout_skeleton.back().end.y, downstream.start.y, 1e-7);
+    }
+}
+
+TEST(AutomaticDamperSolidOutput, ExportsHousingShaftAndAccessoryForEveryAssignedDamper) {
+    for (const auto type : {DamperType::Manual, DamperType::Motorized}) {
+        auto n = two_branches();
+        n.damper_configuration->type = type;
+        auto model = NetworkModelBuilder{}.build(n, fittings);
+        RegisteredNetwork record{n, std::nullopt};
+        record.model = std::make_shared<const NetworkModel>(std::move(model));
+        const auto solids = Network3DGenerator{}.generate(record, {});
+        for (const auto *d : dampers(*record.model)) {
+            EXPECT_EQ(
+                std::count_if(solids.begin(), solids.end(), [&](const auto &s) { return s.component_id == d->id; }), 3);
+        }
     }
 }
 TEST(AutomaticDampers, DisabledConfigurationLeavesLegacyModelUnchanged) {
