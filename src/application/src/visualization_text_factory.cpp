@@ -65,8 +65,10 @@ std::vector<VisualizationText> VisualizationTextFactory::create(const DuctNetwor
     std::vector<VisualizationText> result;
     if (!fields.flow && !fields.dimensions && !fields.bod)
         return result;
-    const auto flows = fields.flow ? resolve_network_flows(network) : NetworkFlowValues{};
+    const auto flows = resolve_network_flows(network);
     for (const auto &segment : network.segmented_lines_infos) {
+        if (!flows.ducts.contains(segment.id))
+            continue;
         const auto &rectangle = rectangle_for(network.segmented_lines_vis_rectangles, segment.id);
         const double rotation = std::atan2(segment.raw_line.end.y - segment.raw_line.start.y,
                                            segment.raw_line.end.x - segment.raw_line.start.x);

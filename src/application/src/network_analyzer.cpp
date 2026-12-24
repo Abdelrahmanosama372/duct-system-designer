@@ -8,6 +8,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <set>
 
 namespace dsd::application {
 namespace {
@@ -32,9 +33,25 @@ NetworkAnalysisResult analyze_network_metadata(const DuctNetwork &network) {
     const auto issue = [&](const std::string &id, const std::string &message, const std::string &code) {
         result.add_issue({id, message, code, NetworkDiagnosticSeverity::Error, NetworkDiagnosticStage::Inputs});
     };
+    std::set<std::string> excluded;
+    try {
+        for (const auto &item : TopologyAnalyzer{}.analyze(network).exclusions) {
+            excluded.insert(item.item_id);
+            result.add_issue({item.item_id,
+                              "Excluded terminal-connected dangling duct (" + item.reason + ").",
+                              item.reason,
+                              NetworkDiagnosticSeverity::Warning,
+                              NetworkDiagnosticStage::Topology,
+                              {item.terminal_id}});
+        }
+    } catch (const std::exception &) {
+        // Independent metadata findings remain available when topology cannot be interpreted.
+    }
     // These metadata checks do not require a usable topology. Keep their findings
     // even if a later dependent stage cannot run.
     for (const auto &segment : network.segmented_lines_infos) {
+        if (excluded.contains(segment.id))
+            continue;
         if (network.flow_source == NetworkFlowSource::ManualDuctFlows &&
             !positive_metadata_value(segment.metadata, "flow") &&
             !(positive_metadata_value(segment.metadata, "width") &&

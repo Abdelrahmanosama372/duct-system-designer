@@ -445,8 +445,10 @@ template <class A, class T> void fields(A &a, T &x) {
         if constexpr (A::reading) {
             if (a.schema_version >= 10)
                 a(x.single_level);
+            if (a.schema_version >= 11)
+                a(x.root_pick_point);
         } else
-            a(x.single_level);
+            a(x.single_level, x.root_pick_point);
     } else if constexpr (std::is_same_v<U, LevelNetwork>)
         a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name, x.floor_elevation_mm,
           x.boundary_handle);
@@ -598,7 +600,7 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || (version != 9 && version != SchemaVersion))
+    if (magic != "DSD-NOD" || (version != 9 && version != 10 && version != SchemaVersion))
         throw std::invalid_argument("Unsupported network persistence format/version");
     reader.schema_version = version;
     T value{};

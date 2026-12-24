@@ -154,7 +154,8 @@ std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &l
                                                 const std::vector<geometry::Point> &split_points,
                                                 const NetworkProcessingOptions &options,
                                                 const std::vector<LineInfo> &previous_segments,
-                                                const std::vector<ExcludedSourceSpan> &excluded_spans) const {
+                                                const std::vector<ExcludedSourceSpan> &excluded_spans,
+                                                bool defer_minimum_length_validation) const {
     detail::validate(options);
     for (const auto &line : lines)
         if (line.has_curves)
@@ -202,7 +203,8 @@ std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &l
         Chain chain{{seed}, connections.ports[seed], {pieces[seed].a, pieces[seed].b}};
         extend_chain(chain, 0, seed, pieces, connections, consumed, options.angle_threshold_degrees);
         extend_chain(chain, 1, seed, pieces, connections, consumed, options.angle_threshold_degrees);
-        if (detail::distance(chain.ends[0], chain.ends[1]) <= options.minimum_segment_length_mm)
+        if (!defer_minimum_length_validation &&
+            detail::distance(chain.ends[0], chain.ends[1]) <= options.minimum_segment_length_mm)
             throw std::invalid_argument("Segmentation produced a duct at or below the minimum valid length");
         result.push_back(make_segment(chain, pieces, previous_segments, next_id, used_ids, !excluded_spans.empty()));
         result.back().raw_line.id = static_cast<int>(result.size());

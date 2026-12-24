@@ -3,8 +3,10 @@
 #include "network_branch_exclusion.hpp"
 #include "network_equipment.hpp"
 #include "network_topology.hpp"
+#include "network_topology_exclusions.hpp"
 #include <algorithm>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -45,18 +47,41 @@ DuctNetwork DsdApplication::prepare_network(DuctNetwork draft, const std::vector
     // Discovery returns the root first, projected into the drawing's XY plane.
     draft.root = draft.lines.front();
     auto equipment = detail::match_equipment(draft, blocks);
-    draft.segmented_lines_infos = network_segmentor_.segment(draft.lines, equipment.split_points, draft.options,
-                                                             draft.segmented_lines_infos, draft.excluded_spans);
+    draft.segmented_lines_infos =
+        network_segmentor_.segment(draft.lines, equipment.split_points, draft.options, draft.segmented_lines_infos,
+                                   draft.excluded_spans, !equipment.air_terminals.empty());
     draft.air_terminal_blocks_infos = std::move(equipment.air_terminals);
     draft.damper_blocks_infos = std::move(equipment.dampers);
     detail::prune_excluded_equipment(draft);
-    draft.network_ids_tree = detail::build_network_ids_tree(draft);
+    std::set<std::string> excluded;
+    std::optional<std::string> picked_inlet_id;
+    if (!draft.air_terminal_blocks_infos.empty() || draft.root_pick_point) {
+        try {
+            const auto topology = TopologyAnalyzer{}.analyze(draft, TopologyLoopPolicy::StopAtVisitedJunction);
+            if (draft.root_pick_point)
+                picked_inlet_id = topology.ducts.front().id;
+            for (const auto &item : topology.exclusions)
+                excluded.insert(item.item_id);
+        } catch (const std::invalid_argument &) {
+            // Incomplete/looped drafts remain editable. Short retained ducts must
+            // still fail the same input gate as before length validation was deferred.
+            if (detail::has_short_segments(draft))
+                throw;
+        }
+    }
+    auto active = draft;
+    if (picked_inlet_id)
+        active.network_ids_tree.root_id = *picked_inlet_id;
+    std::erase_if(active.segmented_lines_infos, [&](const auto &segment) { return excluded.contains(segment.id); });
+    draft.network_ids_tree = detail::build_network_ids_tree(active);
 
     draft.single_level.reset();
     // Every retained segment must belong to the same floor. A network entirely
     // outside saved boundaries keeps the zero datum.
     bool unassigned = false;
     for (const auto &segment : draft.segmented_lines_infos) {
+        if (excluded.contains(segment.id))
+            continue;
         for (auto point : {segment.raw_line.start, segment.raw_line.end}) {
             const LevelBoundary *match = nullptr;
             for (const auto &boundary : boundaries) {
@@ -82,8 +107,9 @@ DuctNetwork DsdApplication::prepare_network(DuctNetwork draft, const std::vector
     draft.air_terminals_blocks_vis_rectangles.clear();
     draft.damper_blocks_vis_rectangles.clear();
     for (const auto &segment : draft.segmented_lines_infos)
-        draft.segmented_lines_vis_rectangles.push_back(
-            visualization_rectangle_factory_.create_for_segment(draft.id, segment, draft.options));
+        if (!excluded.contains(segment.id))
+            draft.segmented_lines_vis_rectangles.push_back(
+                visualization_rectangle_factory_.create_for_segment(draft.id, segment, draft.options));
     for (const auto &terminal : draft.air_terminal_blocks_infos)
         draft.air_terminals_blocks_vis_rectangles.push_back(visualization_rectangle_factory_.create_for_block(
             draft.id, terminal, NetworkItemType::AirTerminal, draft.options));

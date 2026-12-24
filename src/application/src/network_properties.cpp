@@ -112,8 +112,11 @@ bool has_configured_visualization_properties(NetworkItemType type, const Metadat
 
 Metadata read_network_item_metadata(const DuctNetwork &network, NetworkItemType type, const std::string &item_id) {
     auto values = metadata(network, type, item_id);
-    if (type == NetworkItemType::Segment && network.flow_source == NetworkFlowSource::AirTerminals)
-        values["flow"] = network_flow_text(resolve_network_flows(network).ducts.at(item_id));
+    if (type == NetworkItemType::Segment && network.flow_source == NetworkFlowSource::AirTerminals) {
+        const auto flows = resolve_network_flows(network);
+        const auto found = flows.ducts.find(item_id);
+        values["flow"] = found == flows.ducts.end() ? "Excluded" : network_flow_text(found->second);
+    }
     return values;
 }
 

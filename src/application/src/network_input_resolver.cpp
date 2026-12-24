@@ -89,6 +89,8 @@ NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
         try {
             // A picked polyline may be entered from its final free endpoint.
             const auto topology = TopologyAnalyzer{}.analyze(network);
+            for (const auto &item : topology.exclusions)
+                result.ducts.erase(item.item_id);
             result.root = result.ducts.at(topology.ducts.front().id);
         } catch (const std::invalid_argument &) {
         }
@@ -98,6 +100,8 @@ NetworkFlowValues resolve_network_flows(const DuctNetwork &network) {
         throw std::invalid_argument("Unsupported network flow source");
     try {
         auto topology = TopologyAnalyzer{}.analyze(network);
+        for (const auto &item : topology.exclusions)
+            result.ducts.erase(item.item_id);
         if (!NetworkInputResolver{}.resolve_flows(network, topology))
             return result;
         for (const auto &duct : topology.ducts)
@@ -129,13 +133,15 @@ void set_network_flow_source(DuctNetwork &network, NetworkFlowSource source, boo
             throw std::invalid_argument("Terminal-derived flows must be resolved before copying");
         auto updated = network;
         for (auto &segment : updated.segmented_lines_infos)
-            segment.metadata["flow"] = network_flow_text(flows.ducts.at(segment.id));
+            if (const auto found = flows.ducts.find(segment.id); found != flows.ducts.end())
+                segment.metadata["flow"] = network_flow_text(found->second);
         if (updated.multi_level)
             for (auto &riser : updated.multi_level->risers)
                 for (auto &span : riser.spans)
                     span.inputs["flow"] = network_flow_text(flows.ducts.at(span.id));
         for (auto &rectangle : updated.segmented_lines_vis_rectangles)
-            rectangle.metadata["flow"] = network_flow_text(flows.ducts.at(rectangle.item_id));
+            if (const auto found = flows.ducts.find(rectangle.item_id); found != flows.ducts.end())
+                rectangle.metadata["flow"] = network_flow_text(found->second);
         updated.flow_source = source;
         network = std::move(updated);
     } else

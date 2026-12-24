@@ -122,6 +122,8 @@ struct DuctNetwork {
     std::optional<MultiLevelDefinition> multi_level = std::nullopt;
     // Saved floor reference; entered elevations remain relative to this floor.
     std::optional<BuildingLevel> single_level = std::nullopt;
+    // Projected root pick in drawing XY millimetres; source geometry is unchanged.
+    std::optional<geometry::Point> root_pick_point = std::nullopt;
 };
 
 inline bool matches_air_terminal(const DuctNetwork &network, const std::wstring &name) {

@@ -98,7 +98,11 @@ TEST(NetworkAnalysisRules, APositiveInlineTerminalDoesNotCoverAnUnterminatedLeaf
     n.flow_source = NetworkFlowSource::AirTerminals;
     n.air_terminal_blocks_infos[0].raw_block.insertion = {2000, 0};
     n.air_terminal_blocks_infos[0].metadata["flow"] = "500";
-    EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-002", "must end at an air terminal"));
+    // A further connection keeps this a genuine uncovered branch, rather than
+    // a terminal-connected dangling extension eligible for automatic exclusion.
+    n.segmented_lines_infos.push_back(
+        {"DUCT-003", {{4000, 0}, {4000, 2000}}, n.segmented_lines_infos.back().metadata, {{"C", 0}}});
+    EXPECT_TRUE(has_issue(NetworkAnalyzer{}.analyze(n), "DUCT-003", "must end at an air terminal"));
 }
 
 TEST(NetworkAnalysisRules, ManualModeAllowsIncompleteTerminalFlowsWhenEverySegmentHasSizingInputs) {

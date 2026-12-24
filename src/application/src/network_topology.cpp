@@ -49,11 +49,21 @@ NetworkIdsTree build_network_ids_tree(const DuctNetwork &draft) {
         for (std::size_t i = 1; i < ids.size(); ++i)
             connect(ids[0], ids[i]);
     }
-    const auto root_segment =
+    auto root_segment =
         std::find_if(draft.segmented_lines_infos.begin(), draft.segmented_lines_infos.end(), [&](const auto &segment) {
             return std::any_of(segment.sources.begin(), segment.sources.end(),
                                [&](const auto &source) { return source.source_id == draft.root->source_id; });
         });
+    if (draft.root_pick_point) {
+        const auto picked = std::find_if(
+            draft.segmented_lines_infos.begin(), draft.segmented_lines_infos.end(), [&](const auto &segment) {
+                return segment.id == draft.network_ids_tree.root_id &&
+                       std::any_of(segment.sources.begin(), segment.sources.end(),
+                                   [&](const auto &part) { return part.source_id == draft.root->source_id; });
+            });
+        if (picked != draft.segmented_lines_infos.end())
+            root_segment = picked;
+    }
     if (root_segment == draft.segmented_lines_infos.end())
         throw std::invalid_argument("Root segment is missing");
     const auto &root = root_segment->id;

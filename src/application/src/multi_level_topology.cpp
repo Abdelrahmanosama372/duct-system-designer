@@ -2,6 +2,7 @@
 #include "application/multi_level_drawing.hpp"
 #include "application/network_input_resolver.hpp"
 #include "network_geometry.hpp"
+#include "network_topology_exclusions.hpp"
 #include <deque>
 #include <set>
 
@@ -124,6 +125,34 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network, 
     };
     validate_equipment(network.air_terminal_blocks_infos);
     validate_equipment(network.damper_blocks_infos);
+    std::map<std::string, std::vector<std::size_t>> equipment_ports;
+    std::vector<std::vector<std::string>> terminals(ports.size());
+    std::vector<bool> other_components(ports.size());
+    for (const auto &[id, attachment] : attachments)
+        other_components[attachment.port] = true;
+    const auto recognize = [&](const auto &blocks, bool terminal) {
+        for (const auto &block : blocks) {
+            auto &recognized = equipment_ports[block.id];
+            for (std::size_t port = 0; port < ports.size(); ++port) {
+                if (detail::distance(ports[port], block.raw_block.insertion) > tolerance)
+                    continue;
+                if (std::any_of(incident[port].begin(), incident[port].end(), [&](const auto index) {
+                        const auto *axis = std::get_if<HorizontalDuctAxis>(&edges[index].info.axis);
+                        return axis && axis->level_id == membership.at(block.id);
+                    }))
+                    recognized.push_back(port);
+            }
+            for (auto port : recognized) {
+                if (terminal && recognized.size() == 1)
+                    terminals[port].push_back(block.id);
+                else
+                    other_components[port] = true; // Ambiguous attachments are never auto-excluded.
+            }
+        }
+    };
+    recognize(network.air_terminal_blocks_infos, true);
+    recognize(network.damper_blocks_infos, false);
+    const auto picked_root = detail::picked_root_segment(network);
     std::optional<std::size_t> inlet;
     for (const auto &segment : network.segmented_lines_infos) {
         if (std::none_of(segment.sources.begin(), segment.sources.end(),
@@ -143,6 +172,21 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network, 
             if (!inlet || detail::distance(ports[port], network.root->vertices.front()) <= tolerance)
                 inlet = port;
         }
+    }
+    if (picked_root) {
+        const auto anchor = by_id.at(*picked_root);
+        const auto &level = std::get<HorizontalDuctAxis>(edges[anchor].info.axis).level_id;
+        const auto picked_inlet = detail::picked_root_inlet(
+            anchor, incident, [&](std::size_t index) { return std::array{edges[index].a, edges[index].b}; },
+            [&](std::size_t port) {
+                return incident[port].size() == 1 && terminals[port].empty() && !other_components[port];
+            },
+            [&](std::size_t index) {
+                const auto *axis = std::get_if<HorizontalDuctAxis>(&edges[index].info.axis);
+                return axis && axis->level_id == level;
+            });
+        if (picked_inlet)
+            inlet = picked_inlet;
     }
     if (!inlet)
         throw std::invalid_argument("Root needs a free endpoint");
@@ -173,10 +217,22 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network, 
             const auto next = edge.a == port ? edge.b : edge.a;
             if (std::holds_alternative<VerticalDuctAxis>(edge.info.axis) && edge.a != port)
                 throw std::invalid_argument("Only highest-level downward riser feeds are supported");
+            if (parent && std::holds_alternative<HorizontalDuctAxis>(edge.info.axis) &&
+                detail::terminal_connected_dangling_duct(port, next, incident, terminals, other_components)) {
+                if (picked_root && edge.info.id == *picked_root)
+                    throw std::invalid_argument("The selected root interval conflicts with the inferred inlet; "
+                                                "pick the feeding portion of the root source again");
+                result.exclusions.push_back(
+                    {edge.info.id, TopologyExclusionReasons::TerminalConnectedDanglingDuct, terminals[port].front()});
+                continue;
+            }
             auto info = edge.info;
             info.component_id = static_cast<int>(result.ducts.size());
             info.parent = parent;
             info.line = {ports[port], ports[next], geometry::LineType::CenterLine, info.component_id};
+            if (std::holds_alternative<HorizontalDuctAxis>(info.axis) &&
+                info.line.length() <= network.options.minimum_segment_length_mm)
+                throw std::invalid_argument(info.id + ": duct is too short after endpoint snapping");
             if (parent)
                 result.ducts[*parent].children.push_back(result.ducts.size());
             pending.push_back({next, result.ducts.size()});
@@ -188,7 +244,11 @@ NetworkTopology MultiLevelTopologyAnalyzer::analyze(const DuctNetwork &network, 
     const auto equipment = [&](const auto &blocks, auto &output) {
         for (const auto &block : blocks) {
             std::optional<std::size_t> found;
-            for (const auto &[port, index] : incoming) {
+            for (const auto port : equipment_ports.at(block.id)) {
+                const auto at = incoming.find(port);
+                if (at == incoming.end())
+                    continue;
+                const auto index = at->second;
                 const auto &info = result.ducts[index];
                 const auto *axis = std::get_if<HorizontalDuctAxis>(&info.axis);
                 if (axis && axis->level_id == membership.at(block.id) &&

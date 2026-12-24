@@ -228,7 +228,7 @@ std::string document_key(AcDbDatabase &database, AcDbObjectId space) {
     return std::to_string(reinterpret_cast<std::uintptr_t>(&database)) + ":" + handle(*record);
 }
 
-AcDbObjectId select(const wchar_t *prompt) {
+AcDbObjectId select(const wchar_t *prompt, AcGePoint3d *selectionPoint = nullptr) {
     // This runs in the queued AutoCAD command, after the button click has returned.
     // Activate the drawing view before entering AutoCAD's native selection loop.
     auto *view = acedGetAcadDwgView();
@@ -239,6 +239,16 @@ AcDbObjectId select(const wchar_t *prompt) {
     ads_point picked;
     if (acedEntSel(prompt, name, picked) != RTNORM)
         throw Cancelled{};
+    if (selectionPoint) {
+        ads_point world;
+        resbuf ucs{}, wcs{};
+        ucs.restype = wcs.restype = RTSHORT;
+        ucs.resval.rint = 1;
+        wcs.resval.rint = 0;
+        if (acedTrans(picked, &ucs, &wcs, 0, world) != RTNORM)
+            throw std::runtime_error("Could not convert the root selection point to drawing coordinates");
+        *selectionPoint = AcGePoint3d{world[0], world[1], world[2]};
+    }
     AcDbObjectId id;
     check(acdbGetObjectId(id, name), "Could not identify selected entity");
     return id;
@@ -1085,7 +1095,8 @@ void Autocad::Network::ExecutePendingAction() {
         if (operation.multi_level) {
             edit_multi_level(draft, *operation.multi_level, space, scale, boundaries);
         } else if (operation.action == NetworkActions::Action::PickRoot) {
-            auto selected = open<AcDbEntity>(select(L"\nSelect root LINE or straight POLYLINE: "));
+            AcGePoint3d rootPick;
+            auto selected = open<AcDbEntity>(select(L"\nSelect root LINE or straight POLYLINE: ", &rootPick));
             if (selected->ownerId() != space || layer_name(*selected) == visualizationLayer ||
                 is_visualization(*selected))
                 throw std::invalid_argument("Select an original source line in the current drawing space");
@@ -1093,7 +1104,13 @@ void Autocad::Network::ExecutePendingAction() {
             if (!root)
                 throw std::invalid_argument("Root must be a LINE or straight POLYLINE");
             // A new root changes the source network, not the equipment templates.
+            auto *curve = AcDbCurve::cast(selected.get());
+            AcGePoint3d projected;
+            if (!curve)
+                throw std::invalid_argument("Root must be a LINE or straight POLYLINE");
+            check(curve->getClosestPointTo(rootPick, projected), "Could not project the root pick onto its source");
             draft.root = root;
+            draft.root_pick_point = point(projected, scale);
             draft.excluded_spans.clear();
         } else {
             if (!draft.root)

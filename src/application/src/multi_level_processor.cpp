@@ -6,6 +6,7 @@
 #include "application/riser_symbol_factory.hpp"
 #include "application/visualization_rectangle_factory.hpp"
 #include "network_equipment.hpp"
+#include "network_topology_exclusions.hpp"
 #include <set>
 
 namespace dsd::application {
@@ -118,8 +119,8 @@ DuctNetwork MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::ve
         for (const auto &riser : definition.risers)
             for (const auto &span : riser.spans)
                 old.push_back({span.id, {{0, 0}, {0, 0}}, {}, {}});
-        auto segments =
-            segmentor_.segment(local.lines, equipment.split_points, draft.options, old, draft.excluded_spans);
+        auto segments = segmentor_.segment(local.lines, equipment.split_points, draft.options, old,
+                                           draft.excluded_spans, !equipment.air_terminals.empty());
         const auto detached = [&](const auto &block) {
             return std::none_of(segments.begin(), segments.end(), [&](const auto &segment) {
                 const auto p = block.raw_block.insertion;
@@ -201,6 +202,10 @@ DuctNetwork MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::ve
             visuals_.create_for_block(draft.id, b, NetworkItemType::Damper, draft.options));
     try {
         const auto topology = TopologyAnalyzer{}.analyze(draft, TopologyLoopPolicy::StopAtVisitedJunction);
+        std::erase_if(draft.segmented_lines_vis_rectangles, [&](const auto &visual) {
+            return std::any_of(topology.exclusions.begin(), topology.exclusions.end(),
+                               [&](const auto &item) { return item.item_id == visual.item_id; });
+        });
         draft.network_ids_tree.root_id = topology.ducts.front().id;
         for (const auto &duct : topology.ducts)
             draft.network_ids_tree.parents[duct.id] =
@@ -210,6 +215,8 @@ DuctNetwork MultiLevelNetworkProcessor::prepare(DuctNetwork draft, const std::ve
         for (const auto &b : topology.dampers)
             draft.network_ids_tree.parents[b.block.id] = topology.ducts[b.upstream_duct].id;
     } catch (const std::exception &) { /* Incomplete selection remains an editable draft. */
+        if (detail::has_short_segments(draft))
+            throw;
     }
     return draft;
 }

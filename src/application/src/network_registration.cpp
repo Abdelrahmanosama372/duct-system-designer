@@ -157,8 +157,10 @@ void DsdApplication::register_network(DuctNetwork network) {
     if (!prepared.analysis.ok()) {
         if (prepared.failure)
             std::rethrow_exception(prepared.failure);
-        throw std::invalid_argument(prepared.analysis.issues.front().item_id + ": " +
-                                    prepared.analysis.issues.front().message);
+        const auto error =
+            std::find_if(prepared.analysis.issues.begin(), prepared.analysis.issues.end(),
+                         [](const auto &issue) { return issue.severity == NetworkDiagnosticSeverity::Error; });
+        throw std::invalid_argument(error->item_id + ": " + error->message);
     }
     auto &draft = prepared.network;
     const auto existing = registered_networks_.find(draft.id);

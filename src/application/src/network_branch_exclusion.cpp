@@ -41,9 +41,14 @@ BranchExclusionSummary DsdApplication::describe_network_branch(const DuctNetwork
 
 DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const std::string &segment_id) const {
     const auto branch = describe_network_branch(network, segment_id);
-    const std::set<std::string> ducts(branch.duct_ids.begin(), branch.duct_ids.end());
+    std::set<std::string> ducts(branch.duct_ids.begin(), branch.duct_ids.end());
     const std::set<std::string> terminals(branch.air_terminal_ids.begin(), branch.air_terminal_ids.end());
     const std::set<std::string> dampers(branch.damper_ids.begin(), branch.damper_ids.end());
+    // A manually removed terminal's source tail must not survive as an orphan.
+    // Keep the existing source-span exclusion path and user-facing branch summary.
+    for (const auto &item : TopologyAnalyzer{}.analyze(network, TopologyLoopPolicy::StopAtVisitedJunction).exclusions)
+        if (terminals.contains(item.terminal_id))
+            ducts.insert(item.item_id);
     if (network.multi_level) {
         for (const auto &riser : network.multi_level->risers)
             for (const auto &connection : riser.connections) {
@@ -127,7 +132,8 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const st
             for (const auto &path : network.lines)
                 if (sources.contains(path.source_id))
                     paths.push_back(path);
-            auto segments = NetworkSegmentor{}.segment(paths, points, network.options, local, network.excluded_spans);
+            auto segments = NetworkSegmentor{}.segment(paths, points, network.options, local, network.excluded_spans,
+                                                       !network.air_terminal_blocks_infos.empty());
             std::erase_if(level.item_ids, [&](const auto &id) {
                 return std::any_of(local.begin(), local.end(), [&](const auto &segment) { return segment.id == id; });
             });
@@ -136,8 +142,9 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const st
             network.segmented_lines_infos.insert(network.segmented_lines_infos.end(), segments.begin(), segments.end());
         }
     } else {
-        network.segmented_lines_infos = NetworkSegmentor{}.segment(network.lines, protected_points, network.options,
-                                                                   previous, network.excluded_spans);
+        network.segmented_lines_infos =
+            NetworkSegmentor{}.segment(network.lines, protected_points, network.options, previous,
+                                       network.excluded_spans, !network.air_terminal_blocks_infos.empty());
     }
     std::erase_if(network.segmented_lines_vis_rectangles, [&](const auto &visual) {
         return std::any_of(previous.begin(), previous.end(),
@@ -146,12 +153,16 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const st
     for (const auto &segment : network.segmented_lines_infos)
         network.segmented_lines_vis_rectangles.push_back(
             VisualizationRectangleFactory{}.create_for_segment(network.id, segment, network.options));
+    const auto topology = TopologyAnalyzer{}.analyze(network, TopologyLoopPolicy::StopAtVisitedJunction);
+    std::erase_if(network.segmented_lines_vis_rectangles, [&](const auto &visual) {
+        return std::any_of(topology.exclusions.begin(), topology.exclusions.end(),
+                           [&](const auto &item) { return item.item_id == visual.item_id; });
+    });
     if (network.multi_level) {
         for (auto &level : network.multi_level->levels)
             std::erase_if(level.item_ids, [&](const auto &id) {
                 return ducts.contains(id) || terminals.contains(id) || dampers.contains(id);
             });
-        const auto topology = TopologyAnalyzer{}.analyze(network, TopologyLoopPolicy::StopAtVisitedJunction);
         network.network_ids_tree = {topology.ducts.front().id, {}};
         for (const auto &duct : topology.ducts)
             network.network_ids_tree.parents[duct.id] =
@@ -160,8 +171,16 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const st
             network.network_ids_tree.parents[terminal.block.id] = topology.ducts[terminal.upstream_duct].id;
         for (const auto &damper : topology.dampers)
             network.network_ids_tree.parents[damper.block.id] = topology.ducts[damper.upstream_duct].id;
-    } else
-        network.network_ids_tree = detail::build_network_ids_tree(network);
+    } else {
+        auto active = network;
+        if (network.root_pick_point)
+            active.network_ids_tree.root_id = topology.ducts.front().id;
+        std::erase_if(active.segmented_lines_infos, [&](const auto &segment) {
+            return std::any_of(topology.exclusions.begin(), topology.exclusions.end(),
+                               [&](const auto &item) { return item.item_id == segment.id; });
+        });
+        network.network_ids_tree = detail::build_network_ids_tree(active);
+    }
     return network;
 }
 

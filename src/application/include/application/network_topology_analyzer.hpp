@@ -33,10 +33,19 @@ struct EquipmentInfo {
     std::optional<double> absolute_neck_elevation = std::nullopt;
 };
 
+namespace TopologyExclusionReasons {
+inline constexpr char TerminalConnectedDanglingDuct[] = "TerminalConnectedDanglingDuct";
+}
+
+struct TopologyExclusion {
+    std::string item_id, reason, terminal_id;
+};
+
 struct NetworkTopology {
     std::vector<DuctInfo> ducts; // Parent before child; the first duct is the root.
     std::vector<EquipmentInfo> air_terminals;
     std::vector<EquipmentInfo> dampers;
+    std::vector<TopologyExclusion> exclusions; // Computed from connectivity; source candidates remain untouched.
 };
 // Draft editing follows each junction once so an unwanted loop-closing
 // connection can be excluded. Analysis and generation keep strict rejection.

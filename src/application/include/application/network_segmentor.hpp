@@ -8,6 +8,7 @@ public:
                                                 const std::vector<geometry::Point> &split_points,
                                                 const NetworkProcessingOptions &options,
                                                 const std::vector<LineInfo> &previous_segments = {},
-                                                const std::vector<ExcludedSourceSpan> &excluded_spans = {}) const;
+                                                const std::vector<ExcludedSourceSpan> &excluded_spans = {},
+                                                bool defer_minimum_length_validation = false) const;
 };
 } // namespace dsd::application

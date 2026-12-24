@@ -300,12 +300,12 @@ TEST_F(NetworkPersistenceTest, ReadsVersionNineWithoutAFloorAssignment) {
     record.registered.network.multi_level.reset();
     record.registered.network.single_level.reset();
     auto network = NetworkRecordCodec::encode_network(record);
-    // Version 9 has the same network layout, without the new optional floor.
+    // Version 9 has neither the optional floor nor the root pick anchor.
     std::string marker(24, '\0');
     marker[0] = static_cast<char>(173); // color, no multi-level, no single-level
     const auto offset = network.find(marker);
     ASSERT_NE(offset, std::string::npos);
-    network.erase(offset + 16, 8);
+    network.erase(offset + 16, 16);
     network[15] = 9;
     update_checksum(network);
     const auto decoded = NetworkRecordCodec::decode_network(network);
@@ -315,6 +315,33 @@ TEST_F(NetworkPersistenceTest, ReadsVersionNineWithoutAFloorAssignment) {
     header[15] = 9;
     update_checksum(header);
     EXPECT_NO_THROW((void)NetworkRecordCodec::decode_header(header));
+}
+
+TEST_F(NetworkPersistenceTest, ReadsVersionTenWithoutARootPickAnchor) {
+    auto record = sample();
+    record.registered.network.color_index = 173;
+    record.registered.network.multi_level.reset();
+    record.registered.network.single_level.reset();
+    record.registered.network.root_pick_point.reset();
+    auto bytes = NetworkRecordCodec::encode_network(record);
+    std::string marker(32, '\0');
+    marker[0] = static_cast<char>(173);
+    const auto offset = bytes.find(marker);
+    ASSERT_NE(offset, std::string::npos);
+    bytes.erase(offset + 24, 8);
+    bytes[15] = 10;
+    update_checksum(bytes);
+    const auto decoded = NetworkRecordCodec::decode_network(bytes);
+    EXPECT_FALSE(decoded.registered.network.root_pick_point);
+    EXPECT_EQ(decoded.registered.network.id, record.registered.network.id);
+}
+
+TEST_F(NetworkPersistenceTest, PersistsTheProjectedRootPickAnchor) {
+    auto record = sample();
+    record.registered.network.root_pick_point = geometry::Point{1234.5, 987.25};
+    const auto restored = NetworkRecordCodec::decode_network(NetworkRecordCodec::encode_network(record));
+    ASSERT_TRUE(restored.registered.network.root_pick_point);
+    expect_xy(*restored.registered.network.root_pick_point, 1234.5, 987.25);
 }
 
 TEST_F(NetworkPersistenceTest, RejectsUnsupportedSchemaVersionsForNetworksAndProjectHeaders) {
