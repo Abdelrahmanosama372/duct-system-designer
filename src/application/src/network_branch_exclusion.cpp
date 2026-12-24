@@ -1,6 +1,8 @@
 #include "network_branch_exclusion.hpp"
 #include "application/application.hpp"
 #include "application/multi_level_drawing.hpp"
+#include "application/network_segmentor.hpp"
+#include "application/visualization_rectangle_factory.hpp"
 #include "network_geometry.hpp"
 #include "network_topology.hpp"
 #include <set>
@@ -94,6 +96,56 @@ DuctNetwork DsdApplication::exclude_network_branch(DuctNetwork network, const st
     std::erase_if(network.damper_blocks_vis_rectangles,
                   [&](const auto &item) { return dampers.contains(item.item_id); });
     detail::prune_network_sources(network);
+    // Re-chain retained sources after obsolete junctions disappear. Equipment,
+    // riser attachments and input transitions remain segmentation boundaries.
+    const auto previous = network.segmented_lines_infos;
+    std::vector<geometry::Point> protected_points;
+    for (const auto &block : network.air_terminal_blocks_infos)
+        protected_points.push_back(block.raw_block.insertion);
+    for (const auto &block : network.damper_blocks_infos)
+        protected_points.push_back(block.raw_block.insertion);
+    if (network.multi_level) {
+        network.segmented_lines_infos.clear();
+        for (auto &level : network.multi_level->levels) {
+            std::vector<LineInfo> local;
+            std::set<std::string> sources;
+            for (const auto &segment : previous)
+                if (std::find(level.item_ids.begin(), level.item_ids.end(), segment.id) != level.item_ids.end()) {
+                    local.push_back(segment);
+                    for (const auto &source : segment.sources)
+                        sources.insert(source.source_id);
+                }
+            auto points = protected_points;
+            for (const auto &riser : network.multi_level->risers)
+                for (const auto &connection : riser.connections)
+                    if (connection.level_id == level.level_id) {
+                        const auto attachment =
+                            connection_attachment(connection, local, network.options.connection_tolerance_mm);
+                        points.push_back(attachment.second);
+                    }
+            std::vector<SourcePath> paths;
+            for (const auto &path : network.lines)
+                if (sources.contains(path.source_id))
+                    paths.push_back(path);
+            auto segments = NetworkSegmentor{}.segment(paths, points, network.options, local, network.excluded_spans);
+            std::erase_if(level.item_ids, [&](const auto &id) {
+                return std::any_of(local.begin(), local.end(), [&](const auto &segment) { return segment.id == id; });
+            });
+            for (const auto &segment : segments)
+                level.item_ids.push_back(segment.id);
+            network.segmented_lines_infos.insert(network.segmented_lines_infos.end(), segments.begin(), segments.end());
+        }
+    } else {
+        network.segmented_lines_infos = NetworkSegmentor{}.segment(network.lines, protected_points, network.options,
+                                                                   previous, network.excluded_spans);
+    }
+    std::erase_if(network.segmented_lines_vis_rectangles, [&](const auto &visual) {
+        return std::any_of(previous.begin(), previous.end(),
+                           [&](const auto &segment) { return segment.id == visual.item_id; });
+    });
+    for (const auto &segment : network.segmented_lines_infos)
+        network.segmented_lines_vis_rectangles.push_back(
+            VisualizationRectangleFactory{}.create_for_segment(network.id, segment, network.options));
     if (network.multi_level) {
         for (auto &level : network.multi_level->levels)
             std::erase_if(level.item_ids, [&](const auto &id) {

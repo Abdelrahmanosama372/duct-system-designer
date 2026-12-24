@@ -3,6 +3,7 @@
 #include "network_identity.hpp"
 #include <deque>
 #include <numbers>
+#include <set>
 
 namespace dsd::application {
 namespace {
@@ -115,7 +116,7 @@ void extend_chain(Chain &chain, int side, std::size_t seed, const std::vector<Ed
 }
 
 LineInfo make_segment(const Chain &chain, const std::vector<Edge> &pieces, const std::vector<LineInfo> &previous,
-                      std::size_t &next_id) {
+                      std::size_t &next_id, std::set<std::string> &used_ids, bool preserve_merged) {
     std::vector<SourcePiece> sources;
     for (const auto index : chain.pieces)
         sources.push_back(pieces[index].source);
@@ -124,9 +125,27 @@ LineInfo make_segment(const Chain &chain, const std::vector<Edge> &pieces, const
                distance(segment.raw_line.start, chain.ends[0]) < epsilon &&
                distance(segment.raw_line.end, chain.ends[1]) < epsilon;
     });
-    const bool reuse = old != previous.end();
-    const auto id = reuse ? old->id : network_item_id("DUCT", next_id++);
-    const auto metadata = reuse ? old->metadata : Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}};
+    // Preserve identity and inputs when complete retained segments are merged.
+    // One old ID must never be assigned to multiple pieces after a new split.
+    auto retained = old;
+    if (retained == previous.end() && preserve_merged) {
+        const Edge span{chain.ends[0], chain.ends[1], {}};
+        retained = std::find_if(previous.begin(), previous.end(), [&](const auto &segment) {
+            return !used_ids.contains(segment.id) &&
+                   std::any_of(segment.sources.begin(), segment.sources.end(),
+                               [&](const auto &source) {
+                                   return std::any_of(sources.begin(), sources.end(), [&](const auto &part) {
+                                       return source.source_id == part.source_id &&
+                                              source.vertex_index == part.vertex_index;
+                                   });
+                               }) &&
+                   projection(segment.raw_line.start, span, epsilon) && projection(segment.raw_line.end, span, epsilon);
+        });
+    }
+    const bool reuse = retained != previous.end() && !used_ids.contains(retained->id);
+    const auto id = reuse ? retained->id : network_item_id("DUCT", next_id++);
+    const auto metadata = reuse ? retained->metadata : Metadata{{"flow", "0"}, {"width", "AC"}, {"height", "AC"}};
+    used_ids.insert(id);
     return {id, geometry::Line{chain.ends[0], chain.ends[1]}, metadata, std::move(sources)};
 }
 } // namespace
@@ -140,7 +159,21 @@ std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &l
     for (const auto &line : lines)
         if (line.has_curves)
             throw std::invalid_argument("Curved polylines are not supported");
-    auto cut_points = split_points;
+    auto protected_points = split_points;
+    // Exclusion endpoints cut source intervals without becoming equipment.
+    // Keep genuine input transitions at former junctions.
+    if (!excluded_spans.empty()) {
+        for (std::size_t i = 0; i < previous_segments.size(); ++i)
+            for (std::size_t j = 0; j < i; ++j) {
+                if (previous_segments[i].metadata == previous_segments[j].metadata)
+                    continue;
+                for (const auto &a : {previous_segments[i].raw_line.start, previous_segments[i].raw_line.end})
+                    for (const auto &b : {previous_segments[j].raw_line.start, previous_segments[j].raw_line.end})
+                        if (distance(a, b) <= options.connection_tolerance_mm)
+                            protected_points.push_back(a);
+            }
+    }
+    auto cut_points = protected_points;
     for (const auto &span : excluded_spans) {
         cut_points.push_back(span.raw_line.start);
         cut_points.push_back(span.raw_line.end);
@@ -157,10 +190,11 @@ std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &l
                    detail::projection(piece.b, span, options.connection_tolerance_mm);
         });
     });
-    const auto connections = build_connections(pieces, cut_points, options.connection_tolerance_mm);
+    const auto connections = build_connections(pieces, protected_points, options.connection_tolerance_mm);
     std::vector<bool> consumed(pieces.size());
     std::vector<LineInfo> result;
     auto next_id = detail::next_item_number(previous_segments);
+    std::set<std::string> used_ids;
     for (std::size_t seed = 0; seed < pieces.size(); ++seed) {
         if (consumed[seed])
             continue;
@@ -170,7 +204,7 @@ std::vector<LineInfo> NetworkSegmentor::segment(const std::vector<SourcePath> &l
         extend_chain(chain, 1, seed, pieces, connections, consumed, options.angle_threshold_degrees);
         if (detail::distance(chain.ends[0], chain.ends[1]) <= options.minimum_segment_length_mm)
             throw std::invalid_argument("Segmentation produced a duct at or below the minimum valid length");
-        result.push_back(make_segment(chain, pieces, previous_segments, next_id));
+        result.push_back(make_segment(chain, pieces, previous_segments, next_id, used_ids, !excluded_spans.empty()));
         result.back().raw_line.id = static_cast<int>(result.size());
     }
     return result;

@@ -1,3 +1,5 @@
+#include "application/network_3d_generator.hpp"
+#include "application/network_model_builder.hpp"
 #include "application/network_persistence.hpp"
 #include "network_test_helpers.hpp"
 #include <set>
@@ -47,20 +49,24 @@ TEST_F(NetworkBranchExclusionTest, DescribesAndExcludesOnlyTheSelectedDownstream
     EXPECT_EQ(summary.air_terminal_ids.size(), 2);
     EXPECT_EQ(summary.damper_ids.size(), 1);
     const auto updated = app.exclude_network_branch(original, selected);
-    ASSERT_EQ(updated.segmented_lines_infos.size(), 2);
+    ASSERT_EQ(updated.segmented_lines_infos.size(), 1);
     ASSERT_EQ(updated.air_terminal_blocks_infos.size(), 1);
     EXPECT_EQ(updated.air_terminal_blocks_infos.front().raw_block.source_id, "main-end");
     EXPECT_TRUE(updated.damper_blocks_infos.empty());
     EXPECT_FALSE(updated.excluded_spans.empty());
-    EXPECT_EQ(updated.segmented_lines_vis_rectangles.size(), 2);
+    EXPECT_EQ(updated.segmented_lines_vis_rectangles.size(), 1);
     EXPECT_EQ(updated.air_terminals_blocks_vis_rectangles.size(), 1);
     EXPECT_TRUE(updated.damper_blocks_vis_rectangles.empty());
     EXPECT_EQ(updated.lines.size(), 2);
+    std::set<std::string> retained_sources;
+    for (const auto &source : updated.segmented_lines_infos.front().sources)
+        retained_sources.insert(source.source_id);
+    EXPECT_EQ(retained_sources, (std::set<std::string>{"root", "main"}));
     EXPECT_EQ(original.lines.size(), 4);
     EXPECT_EQ(original.segmented_lines_infos.size(), 5);
     for (const auto &duct : updated.segmented_lines_infos)
         EXPECT_EQ(duct.metadata.at("width"), "400");
-    EXPECT_EQ(updated.network_ids_tree.parents.size(), 3);
+    EXPECT_EQ(updated.network_ids_tree.parents.size(), 2);
 }
 
 TEST_F(NetworkBranchExclusionTest, CanExcludeALoopClosingConnectionBeforeStrictNetworkAnalysis) {
@@ -103,7 +109,7 @@ TEST_F(NetworkBranchExclusionTest, NewBlockSplitsDoNotRestoreExcludedDuctsOrFail
     updated.air_terminal_block_names.clear();
     updated.damper_block_name.reset();
     updated = app.prepare_network(updated, {});
-    EXPECT_EQ(updated.segmented_lines_infos.size(), 2);
+    EXPECT_EQ(updated.segmented_lines_infos.size(), 1);
     EXPECT_TRUE(updated.air_terminal_blocks_infos.empty());
 }
 
@@ -112,6 +118,7 @@ TEST_F(NetworkBranchExclusionTest, KeepsEquipmentAtTheRetainedUpstreamJunction) 
     const auto original = network();
     const auto updated = app.exclude_network_branch(original, branch_id(original));
     EXPECT_EQ(updated.air_terminal_blocks_infos.size(), 2);
+    EXPECT_EQ(updated.segmented_lines_infos.size(), 2);
     EXPECT_TRUE(std::any_of(updated.air_terminal_blocks_infos.begin(), updated.air_terminal_blocks_infos.end(),
                             [](const auto &terminal) { return terminal.raw_block.source_id == "junction-terminal"; }));
 }
@@ -153,7 +160,7 @@ TEST_F(NetworkBranchExclusionTest, EditingChangesACopyUntilTheNetworkIsRegistere
     EXPECT_EQ(app.registered_network(value.id).segmented_lines_infos.size(), 5);
     ASSERT_TRUE(app.analyze_network(edited).ok());
     app.register_network(edited);
-    EXPECT_EQ(app.registered_network(value.id).segmented_lines_infos.size(), 2);
+    EXPECT_EQ(app.registered_network(value.id).segmented_lines_infos.size(), 1);
     EXPECT_FALSE(app.registered_network(value.id).excluded_spans.empty());
 }
 
@@ -171,7 +178,7 @@ TEST_F(NetworkBranchExclusionTest, PersistentExclusionsSurviveReopeningAndRebuil
     recovered.root = paths.front();
     recovered.lines = paths;
     recovered = app.prepare_network(recovered, blocks);
-    EXPECT_EQ(recovered.segmented_lines_infos.size(), 2);
+    EXPECT_EQ(recovered.segmented_lines_infos.size(), 1);
     const auto plan = persistence::NetworkRecoveryService{}.plan(
         record,
         [](const auto &handle, bool) {
@@ -180,6 +187,76 @@ TEST_F(NetworkBranchExclusionTest, PersistentExclusionsSurviveReopeningAndRebuil
         },
         [](const auto &) { return true; });
     EXPECT_TRUE(plan.consistent());
+}
+
+TEST_F(NetworkBranchExclusionTest, RemovingBothCrossBranchesProducesOneContinuousDuct) {
+    const auto sources =
+        std::vector<SourcePath>{path("main", {{0, -3000}, {0, 3000}}), path("cross", {{-3000, 0}, {3000, 0}})};
+    auto value = app.prepare_network(draft(sources), {});
+    const auto root_id = value.network_ids_tree.root_id;
+    for (auto &segment : value.segmented_lines_infos)
+        segment.metadata = {{"width", "400"},
+                            {"height", "200"},
+                            {"flow", "500"},
+                            {"elevation", "3000"},
+                            {"elevation_reference", "COD"}};
+    for (bool left : {true, false}) {
+        const auto found = std::find_if(value.segmented_lines_infos.begin(), value.segmented_lines_infos.end(),
+                                        [&](const auto &segment) {
+                                            const double x = (segment.raw_line.start.x + segment.raw_line.end.x) / 2;
+                                            return left ? x < -1 : x > 1;
+                                        });
+        ASSERT_NE(found, value.segmented_lines_infos.end());
+        value = app.exclude_network_branch(value, found->id);
+        if (left)
+            EXPECT_EQ(value.segmented_lines_infos.size(), 3);
+    }
+    ASSERT_EQ(value.segmented_lines_infos.size(), 1);
+    EXPECT_EQ(value.segmented_lines_infos.front().id, root_id);
+    EXPECT_EQ(value.segmented_lines_infos.front().metadata.at("flow"), "500");
+    EXPECT_DOUBLE_EQ(value.segmented_lines_infos.front().raw_line.length(), 6000);
+    ASSERT_EQ(value.segmented_lines_vis_rectangles.size(), 1);
+    double low = 1e20, high = -1e20;
+    for (const auto &point : value.segmented_lines_vis_rectangles.front().corners) {
+        low = std::min(low, point.y);
+        high = std::max(high, point.y);
+    }
+    EXPECT_DOUBLE_EQ(low, -2750);
+    EXPECT_DOUBLE_EQ(high, 2750);
+    auto model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(value, {150, 300, 1.0}));
+    EXPECT_EQ(model->topology.ducts.size(), 1);
+    EXPECT_EQ(model->plan_geometry.size(), 1);
+    RegisteredNetwork record{value, std::nullopt};
+    record.model = model;
+    EXPECT_EQ(Network3DGenerator{}.generate(record, {true, false, false}).size(), 1);
+    const auto metadata = value.segmented_lines_infos.front().metadata;
+    value.lines = sources;
+    value = app.prepare_network(value, {});
+    ASSERT_EQ(value.segmented_lines_infos.size(), 1);
+    EXPECT_EQ(value.segmented_lines_infos.front().id, root_id);
+    EXPECT_EQ(value.segmented_lines_infos.front().metadata, metadata);
+    EXPECT_DOUBLE_EQ(value.segmented_lines_infos.front().raw_line.length(), 6000);
+}
+
+TEST_F(NetworkBranchExclusionTest, KeepsInputTransitionsAcrossExclusionAndRefresh) {
+    for (const auto &key : {"width", "height", "elevation", "elevation_reference", "flow"}) {
+        auto value = network();
+        const auto main = std::find_if(value.segmented_lines_infos.begin(), value.segmented_lines_infos.end(),
+                                       [](const auto &segment) { return segment.sources.front().source_id == "main"; });
+        ASSERT_NE(main, value.segmented_lines_infos.end());
+        main->metadata[key] = std::string(key) == "elevation_reference" ? "BOD" : "600";
+        const auto expected = main->metadata;
+        const auto id = main->id;
+        value = app.exclude_network_branch(value, branch_id(value));
+        ASSERT_EQ(value.segmented_lines_infos.size(), 2) << key;
+        value.lines = paths;
+        value = app.prepare_network(value, blocks);
+        ASSERT_EQ(value.segmented_lines_infos.size(), 2) << key;
+        const auto retained = std::find_if(value.segmented_lines_infos.begin(), value.segmented_lines_infos.end(),
+                                           [&](const auto &segment) { return segment.id == id; });
+        ASSERT_NE(retained, value.segmented_lines_infos.end());
+        EXPECT_EQ(retained->metadata, expected);
+    }
 }
 } // namespace
 } // namespace dsd::application::test
