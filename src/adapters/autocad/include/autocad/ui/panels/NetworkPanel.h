@@ -27,6 +27,8 @@ enum NetworkControl : UINT
     NC_METHOD_LABEL,NC_METHOD,NC_HEAD_LABEL,NC_HEAD,NC_VELOCITY_LABEL,NC_VELOCITY,
     NC_PARAMETERS,NC_MATERIAL_SECTION,NC_MATERIAL_LABEL,NC_MATERIAL,NC_ROUGHNESS_LABEL,NC_ROUGHNESS,
     NC_FLOW_SOURCE_LABEL=2200,NC_FLOW_SOURCE,
+    NC_DAMPER_CONFIGURATION=2210,NC_DAMPER_TYPE_LABEL,NC_DAMPER_MANUAL,NC_DAMPER_MOTORIZED,
+    NC_DAMPER_N_MINUS_ONE,NC_DAMPER_DESCRIPTION,
     NC_LIST_TITLE = 2300, NC_SEARCH_LABEL, NC_SEARCH, NC_COUNT, NC_EMPTY, NC_LIST_NOTICE, NC_SUBTITLE, NC_LIST_SUBTITLE, NC_ANALYSIS_RESULTS, NC_TERMINAL_COUNT, NC_TERMINAL_EMPTY, NC_TERMINAL_CLEAR, NC_SIZING_WARNING
 };
 void RefreshNetworkCards();
@@ -157,6 +159,8 @@ class NetworkRegistrationPage : public ScrollPage
         const auto& view=session.analysisUi;
         for(auto& control:m_controls)control->EnableWindow(!view.Running());
         GetDlgItem(NC_FLOW_SOURCE)->EnableWindow(!session.busy && !view.Running());
+        for(UINT id:{NC_DAMPER_MANUAL,NC_DAMPER_MOTORIZED,NC_DAMPER_N_MINUS_ONE})
+            GetDlgItem(id)->EnableWindow(!session.busy && !view.Running());
         static_cast<UiButton*>(GetDlgItem(NC_ROOT))->SetSelectionComplete(root);
         static_cast<UiButton*>(GetDlgItem(NC_TERMINAL))->SetSelectionComplete(root && !network->air_terminal_blocks_infos.empty());
         GetDlgItem(NC_ROOT)->EnableWindow(!session.busy);
@@ -267,6 +271,8 @@ class NetworkRegistrationPage : public ScrollPage
         draft.name=Text(NC_NAME); draft.system=Text(NC_SYSTEM);
         draft.flowSource=static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->GetCurSel()==1
             ?dsd::application::NetworkFlowSource::ManualDuctFlows:dsd::application::NetworkFlowSource::AirTerminals;
+        draft.damperType=IsDlgButtonChecked(NC_DAMPER_MOTORIZED)==BST_CHECKED?L"Motorized":L"Manual";
+        draft.useNMinusOneDamperArrangement=IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE)==BST_CHECKED;
         draft.sizingMethod=Text(NC_METHOD);draft.headLoss=Text(NC_HEAD);draft.velocity=Text(NC_VELOCITY);
         draft.material=Text(NC_MATERIAL);draft.roughness=Text(NC_ROUGHNESS);
         draft.minimum=Text(NC_MIN); draft.maximum=Text(NC_MAX);
@@ -312,14 +318,15 @@ protected:
         const int multiTop=definitionEnd+12;
         const int summaryHeight=m_multiUi.SummaryHeight()+
             (m_multiUi.CurrentView()==NetworkMultiLevelUi::View::Main?0:m_multiUi.DetailHeight());
-        const int sizing=multi?multiTop+summaryHeight+12:definitionEnd+12;
+        const int damper=multi?multiTop+summaryHeight+12:definitionEnd+12;
+        const int sizing=damper+226+12;
         const bool friction=Text(NC_METHOD)==L"Equal Friction";
         const int sizingHeight=friction?226+(m_sizingWarning.IsEmpty()?0:56):190;
         const int parameters=sizing+sizingHeight+12,material=parameters+244;
         const int visualization=material+202;
         if(multi)Sections({{110,configEnd},{definition,definitionEnd},{multiTop,multiTop+summaryHeight},
-            {sizing,sizing+sizingHeight},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
-        else Sections({{110,configEnd},{definition,definitionEnd},{sizing,sizing+sizingHeight},
+            {damper,damper+226},{sizing,sizing+sizingHeight},{parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
+        else Sections({{110,configEnd},{definition,definitionEnd},{damper,damper+226},{sizing,sizing+sizingHeight},
             {parameters,parameters+232},{material,material+190},{visualization,visualization+258}});
         auto heading=[&](UINT id,int y){Place(id,margin,y,full,28);};
         auto row=[&](UINT label,UINT control,int y,bool combo=false) {
@@ -361,6 +368,13 @@ protected:
                 m_multiUi.LayoutDetails(detailPlace,w);
             }
         }
+        heading(NC_DAMPER_CONFIGURATION,damper+12);
+        Place(NC_DAMPER_TYPE_LABEL,margin,damper+54,full,24);
+        const int damperColumn=(full-12)/2;
+        Place(NC_DAMPER_MANUAL,margin,damper+86,damperColumn,28);
+        Place(NC_DAMPER_MOTORIZED,margin+damperColumn+12,damper+86,full-damperColumn-12,28);
+        Place(NC_DAMPER_N_MINUS_ONE,margin,damper+130,full,28);
+        Place(NC_DAMPER_DESCRIPTION,margin,damper+166,full,44);
         heading(NC_SIZING,sizing+12);
         Place(NC_METHOD_LABEL,margin,sizing+54,full,24);Place(NC_METHOD,margin,sizing+86,full,240);
         if(friction) {
@@ -401,8 +415,8 @@ protected:
         m_multiUi.ShowMain(true);
         for(UINT id:{NC_TERMINAL_LABEL,NC_TERMINAL})
             GetDlgItem(id)->ShowWindow(!m_multiUi.Multi()?SW_SHOW:SW_HIDE);
-        const UINT sections[]={NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
-        for(int i=0;i<4;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
+        const UINT sections[]={NC_DAMPER_CONFIGURATION,NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
+        for(int i=0;i<5;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+(m_multiUi.Multi()?4:3));
     }
     void HandleMultiLevelCommand(UINT id,UINT code)
     {
@@ -453,6 +467,13 @@ protected:
         Label(L"No air terminal blocks selected.",NC_TERMINAL_EMPTY);
         for(UINT id:{NC_TERMINAL_COUNT,NC_TERMINAL_EMPTY})UiStyle::TextColor(*GetDlgItem(id),UiStyle::Colors(m_hWnd).muted);
         Control<CButton>(L"Clear All",BS_PUSHBUTTON,NC_TERMINAL_CLEAR);
+        Label(L"Damper configuration",NC_DAMPER_CONFIGURATION,true);
+        Label(L"Damper type",NC_DAMPER_TYPE_LABEL);
+        Control<CButton>(L"Manual",BS_AUTORADIOBUTTON|WS_GROUP,NC_DAMPER_MANUAL);
+        Control<CButton>(L"Motorized",BS_AUTORADIOBUTTON,NC_DAMPER_MOTORIZED);
+        Control<CButton>(L"Use N\u22121 damper arrangement",BS_AUTOCHECKBOX|WS_GROUP,NC_DAMPER_N_MINUS_ONE);
+        Label(L"Automatically leave one terminal branch without a damper only.",NC_DAMPER_DESCRIPTION);
+        UiStyle::TextColor(*GetDlgItem(NC_DAMPER_DESCRIPTION),UiStyle::Colors(m_hWnd).muted);
         Label(L"Sizing configuration",NC_SIZING,true);
         Label(L"Sizing method",NC_METHOD_LABEL);m_method=&Combo(NC_METHOD);
         Fill(*m_method,{L"Equal Friction",L"Velocity"},L"Equal Friction");
@@ -485,13 +506,13 @@ protected:
         Control<CButton>(L"Refresh Visualization",BS_PUSHBUTTON,NC_REFRESH);
         Label(NetworkSession::Current().message,NC_STATUS);
         Label(L"Analyze the network after edits, then register when analysis passes.",NC_NOTICE);
-        const UINT sections[]={NC_CONFIG,NC_DEFINITION,NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
-        for(int i=0;i<6;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+1);
+        const UINT sections[]={NC_CONFIG,NC_DEFINITION,NC_DAMPER_CONFIGURATION,NC_SIZING,NC_PARAMETERS,NC_MATERIAL_SECTION,NC_VISUALIZATION};
+        for(int i=0;i<7;++i)static_cast<UiHeading*>(GetDlgItem(sections[i]))->SetNumber(i+1);
         static_cast<UiEdit*>(m_name)->SetPlaceholder(L"Enter network name");
         UiStyle::TextColor(*GetDlgItem(NC_NOTICE),UiStyle::GraphiteTechnicalBlueStyle.muted);
         m_multiUi.Create(*this,m_font,m_sectionFont,m_title,m_buttonFont);
         m_drawingSession=DuctUi::Session().identity;
-        m_contentHeight=1780;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
+        m_contentHeight=2018;m_layoutReady=true;LoadForm(NetworkSession::Current().form);
         NetworkSession::Attach(m_hWnd);return 0;
     }
     BOOL OnCommand(WPARAM wp, LPARAM lp) override
@@ -517,6 +538,18 @@ protected:
         }
 
         const UINT id=LOWORD(wp), code=HIWORD(wp);
+        if(code==BN_CLICKED && (id==NC_DAMPER_MANUAL || id==NC_DAMPER_MOTORIZED || id==NC_DAMPER_N_MINUS_ONE)) {
+            if(id!=NC_DAMPER_N_MINUS_ONE) {
+                CheckRadioButton(NC_DAMPER_MANUAL,NC_DAMPER_MOTORIZED,id);
+                GetDlgItem(NC_DAMPER_MANUAL)->Invalidate(FALSE);
+                GetDlgItem(NC_DAMPER_MOTORIZED)->Invalidate(FALSE);
+            }
+            // UI configuration only; keep engineering settings and analysis untouched.
+            auto& form=NetworkSession::Current().form;
+            form.damperType=IsDlgButtonChecked(NC_DAMPER_MOTORIZED)==BST_CHECKED?L"Motorized":L"Manual";
+            form.useNMinusOneDamperArrangement=IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE)==BST_CHECKED;
+            return TRUE;
+        }
         if(id>=TerminalRowBase && id<TerminalRowBase+2*m_terminalRowsCreated &&
            (id-TerminalRowBase)%2==1 && code==BN_CLICKED) {
             const std::size_t index=(id-TerminalRowBase)/2;
@@ -629,6 +662,9 @@ public:
         m_loading=true;
         m_name->SetWindowText(draft.name); Select(m_system,draft.system);
         static_cast<CComboBox*>(GetDlgItem(NC_FLOW_SOURCE))->SetCurSel(draft.flowSource==dsd::application::NetworkFlowSource::ManualDuctFlows?1:0);
+        CheckRadioButton(NC_DAMPER_MANUAL,NC_DAMPER_MOTORIZED,
+            draft.damperType==L"Motorized"?NC_DAMPER_MOTORIZED:NC_DAMPER_MANUAL);
+        CheckDlgButton(NC_DAMPER_N_MINUS_ONE,draft.useNMinusOneDamperArrangement?BST_CHECKED:BST_UNCHECKED);
         Select(m_method,draft.sizingMethod);Select(m_material,draft.material);
         SetDlgItemText(NC_HEAD,draft.headLoss);SetDlgItemText(NC_VELOCITY,draft.velocity);
         SetDlgItemText(NC_ROUGHNESS,draft.roughness);

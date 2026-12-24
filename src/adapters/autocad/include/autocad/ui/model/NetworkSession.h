@@ -9,6 +9,8 @@ struct NetworkDraft {
     dsd::application::NetworkFlowSource flowSource=dsd::application::NetworkFlowSource::AirTerminals;
     CString minimum = L"100", maximum = L"2000", increment = L"25", aspect = L"2.0";
     CString sizingMethod = L"Equal Friction", headLoss = L"0.1", velocity = L"1000";
+    CString damperType = L"Manual";
+    bool useNMinusOneDamperArrangement = false;
     CString material = L"Galvanized Steel", roughness = L"0.21336";
     bool segments = true, flow = false, bod = false, dimensions = false;
     bool visualizationVisible = true;
