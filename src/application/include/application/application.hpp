@@ -17,6 +17,9 @@ namespace dsd::application {
 
 class DsdApplication {
   public:
+      void set_damper_pressure_loss_tables(std::shared_ptr<const pressureloss::PressureLossTablesManager> tables) {
+          damper_tables_ = std::move(tables);
+      }
     void register_project_information(ProjectInformation information);
     [[nodiscard]] const std::optional<ProjectInformation>& project_information() const noexcept;
     void clear_project_information() noexcept;
@@ -61,15 +64,16 @@ class DsdApplication {
     void update_source_consistency(const std::string& id, std::vector<std::string> missing_handles);
 
   private:
-    NetworkDiscovery network_discovery_;
-    NetworkAnalyzer network_analyzer_;
-    NetworkSegmentor network_segmentor_;
-    VisualizationRectangleFactory visualization_rectangle_factory_;
-    VisualizationTextFactory visualization_text_factory_;
-    std::optional<ProjectInformation> project_information_;
-    NetworkGeometryGenerator network_geometry_generator_;
-    DuctAnnotationFactory duct_annotation_factory_;
-    std::map<std::string, RegisteredNetwork> registered_networks_;
+      std::shared_ptr<const pressureloss::PressureLossTablesManager> damper_tables_;
+      NetworkDiscovery network_discovery_;
+      NetworkAnalyzer network_analyzer_;
+      NetworkSegmentor network_segmentor_;
+      VisualizationRectangleFactory visualization_rectangle_factory_;
+      VisualizationTextFactory visualization_text_factory_;
+      std::optional<ProjectInformation> project_information_;
+      NetworkGeometryGenerator network_geometry_generator_;
+      DuctAnnotationFactory duct_annotation_factory_;
+      std::map<std::string, RegisteredNetwork> registered_networks_;
 };
 
 } // namespace dsd::application

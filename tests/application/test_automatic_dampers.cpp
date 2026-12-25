@@ -1,5 +1,7 @@
 #include "application/automatic_damper_assigner.hpp"
 #include "application/network_model_builder.hpp"
+#include "application/network_persistence.hpp"
+#include "application/reports/report_data.hpp"
 #include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_reducer.hpp"
@@ -304,6 +306,120 @@ TEST(AutomaticDampers, InsufficientSpaceReportsOwnerAndDoesNotPartiallyModifyMod
     }
     EXPECT_TRUE(dampers(m).empty());
     EXPECT_FALSE(m.damper_configuration);
+}
+
+TEST(AutomaticDamperPersistence, RestoresBothTypesIdentityDimensionsFramesAndConnections) {
+    for (const auto type : {DamperType::Manual, DamperType::Motorized}) {
+        auto n = two_branches();
+        n.damper_configuration = NetworkDamperConfiguration{type, false, 225};
+        persistence::NetworkRecord record;
+        record.registered.network = n;
+        record.registered.model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(n, fittings));
+        const auto encoded = persistence::NetworkRecordCodec::encode_network(record);
+        const auto restored = persistence::NetworkRecordCodec::decode_network(encoded);
+        EXPECT_EQ(persistence::NetworkRecordCodec::encode_network(restored), encoded);
+        ASSERT_TRUE(restored.registered.network.damper_configuration);
+        EXPECT_EQ(*restored.registered.network.damper_configuration, *n.damper_configuration);
+        const auto &m = *restored.registered.model;
+        ASSERT_EQ(dampers(m).size(), 2);
+        const auto originals = dampers(*record.registered.model);
+        const auto reloaded = dampers(m);
+        for (std::size_t i = 0; i < reloaded.size(); ++i) {
+            const auto *d = reloaded[i];
+            EXPECT_EQ(d->type, type);
+            EXPECT_DOUBLE_EQ(d->length, 225);
+            EXPECT_EQ(d->id, originals[i]->id);
+            EXPECT_EQ(d->width, originals[i]->width);
+            EXPECT_EQ(d->height, originals[i]->height);
+            EXPECT_EQ(m.placements.at(d->id).origin, record.registered.model->placements.at(d->id).origin);
+            EXPECT_EQ(m.placements.at(d->id).longitudinal_axis,
+                      record.registered.model->placements.at(d->id).longitudinal_axis);
+            const auto *node = node_for(m, d->id);
+            ASSERT_EQ(node->children().size(), 1);
+            EXPECT_EQ(node->children().front()->parent().lock().get(), node);
+            EXPECT_TRUE(node->parent().lock());
+            EXPECT_EQ(m.plan_geometry.at(d->id).primitives.size(), type == DamperType::Manual ? 6 : 9);
+        }
+    }
+}
+
+TEST(AutomaticDamperPersistence, NMinusOneReferenceSurvivesReloadAndRegenerationWithoutDuplicates) {
+    auto n = two_branches();
+    n.damper_configuration->n_minus_one = true;
+    auto t = std::make_shared<const pressureloss::PressureLossTablesManager>(
+        std::filesystem::path(DSD_PRESSURE_LOSS_DATA_DIR) / "config.yaml");
+    persistence::NetworkRecord record;
+    record.registered.network = n;
+    record.registered.model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(n, fittings, t.get()));
+    auto restored =
+        persistence::NetworkRecordCodec::decode_network(persistence::NetworkRecordCodec::encode_network(record));
+    EXPECT_EQ(restored.registered.model->damper_reference_terminal, "AT-002");
+    // AutoCAD source rebinding supplies the original drawing paths on reload.
+    restored.registered.network = n;
+    DsdApplication app;
+    app.set_damper_pressure_loss_tables(t);
+    app.restore_networks({restored.registered});
+    const auto cached = app.prepare_network_generation(n.id, fittings);
+    EXPECT_EQ(dampers(*cached.model).size(), 1);
+    const auto rebuilt = app.prepare_network_generation(n.id, {150, 300, 1.5});
+    EXPECT_EQ(dampers(*rebuilt.model).size(), 1);
+    EXPECT_EQ(rebuilt.model->damper_reference_terminal, "AT-002");
+    EXPECT_EQ(dampers(*cached.model).front()->id, dampers(*rebuilt.model).front()->id);
+}
+
+TEST(AutomaticDamperAnalysis, ReportsSpaceFailureBeforeRegistrationAndShowsPlacementCheck) {
+    auto n = two_branches();
+    n.damper_configuration->body_length_mm = 100000;
+    DsdApplication app;
+    std::optional<NetworkAnalysisCheckState> state;
+    const auto result = app.analyze_network(n, [&](auto check, auto value) {
+        if (check == NetworkAnalysisCheck::DamperPlacement)
+            state = value;
+    });
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(state, NetworkAnalysisCheckState::Failed);
+    EXPECT_EQ(result.issues.front().item_id, "DUCT-002");
+    EXPECT_NE(result.issues.front().message.find("damper"), std::string::npos);
+    EXPECT_THROW(app.register_network(n), std::invalid_argument);
+    EXPECT_TRUE(app.registered_networks().empty());
+}
+
+TEST(AutomaticDamperAnalysis, AcceptsAvailableSpaceAndPreservesOwnIdentityInSolidOutput) {
+    const auto n = two_branches();
+    DsdApplication app;
+    ASSERT_TRUE(app.analyze_network(n).ok());
+    ASSERT_NO_THROW(app.register_network(n));
+    const auto output = app.prepare_3d_export({n.id});
+    const auto &model = *app.registered_network_record(n.id).model;
+    for (const auto *d : dampers(model)) {
+        for (const auto &solid : output.solids)
+            if (solid.component_id == d->id)
+                EXPECT_TRUE(solid.item_id.starts_with("DMP-"));
+    }
+}
+
+TEST(AutomaticDamperIntegration, ReportsRemainUsableWithoutAddingDamperResistanceOrBOQItems) {
+    const auto n = two_branches();
+    DsdApplication app;
+    app.register_network(n);
+    const auto &model = *app.registered_network_record(n.id).model;
+    const auto t = tables();
+    const auto calculation = app.calculate_network_pressure_loss(n.id, t);
+    const auto duct_report = reports::DuctWeightReportGenerator{}.generate(model, {});
+    const auto fitting_report = reports::DuctFittingWeightReportGenerator{}.generate(model, {});
+    const auto pressure1 = reports::PressureLossReport1Generator{}.generate(model, {});
+    const auto pressure2 = reports::PressureLossReport2Generator{}.generate(model, calculation, {});
+    EXPECT_FALSE(duct_report.rows.empty());
+    EXPECT_FALSE(fitting_report.rows.empty());
+    EXPECT_FALSE(pressure1.sections.empty());
+    EXPECT_FALSE(pressure2.routes.empty());
+    for (const auto *d : dampers(model)) {
+        for (const auto &row : fitting_report.rows)
+            EXPECT_NE(row.component_id, d->id);
+        for (const auto &node : calculation.tree.nodes())
+            if (node.loss.component_id == d->id)
+                EXPECT_DOUBLE_EQ(node.loss.pressure_loss_pa, 0);
+    }
 }
 } // namespace
 } // namespace dsd::application::test

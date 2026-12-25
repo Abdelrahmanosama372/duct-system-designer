@@ -544,10 +544,8 @@ protected:
                 GetDlgItem(NC_DAMPER_MANUAL)->Invalidate(FALSE);
                 GetDlgItem(NC_DAMPER_MOTORIZED)->Invalidate(FALSE);
             }
-            // UI configuration only; keep engineering settings and analysis untouched.
-            auto& form=NetworkSession::Current().form;
-            form.damperType=IsDlgButtonChecked(NC_DAMPER_MOTORIZED)==BST_CHECKED?L"Motorized":L"Manual";
-            form.useNMinusOneDamperArrangement=IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE)==BST_CHECKED;
+            NetworkSession::UpdateForm(Read());
+            UpdateSelectionState();
             return TRUE;
         }
         if(id>=TerminalRowBase && id<TerminalRowBase+2*m_terminalRowsCreated &&

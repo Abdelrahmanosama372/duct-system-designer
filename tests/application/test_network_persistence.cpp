@@ -1,6 +1,9 @@
 #include "application/network_persistence.hpp"
 #include "network_test_helpers.hpp"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <set>
 
@@ -299,6 +302,8 @@ TEST_F(NetworkPersistenceTest, RejectsPreviousSchemaVersionsForNetworksAndProjec
     const auto network = NetworkRecordCodec::encode_network(sample());
     const auto header = NetworkRecordCodec::encode_header({});
     for (std::uint32_t version = 1; version < SchemaVersion; ++version) {
+        if (version == 9)
+            continue; // Supported as a read-only legacy format.
         auto old_network = network;
         old_network[15] = static_cast<char>(version);
         update_checksum(old_network);
@@ -308,6 +313,24 @@ TEST_F(NetworkPersistenceTest, RejectsPreviousSchemaVersionsForNetworksAndProjec
         update_checksum(old_header);
         EXPECT_THROW((void)NetworkRecordCodec::decode_header(old_header), std::invalid_argument);
     }
+}
+
+TEST_F(NetworkPersistenceTest, LoadsGenuineSchemaNineModelWithoutEnablingAutomaticDampers) {
+    std::ifstream input(std::filesystem::path(DSD_TEST_SOURCE_DIR) / "fixtures" / "network_schema9.bin",
+                        std::ios::binary);
+    ASSERT_TRUE(input);
+    const std::string bytes{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+    const auto restored = NetworkRecordCodec::decode_network(bytes);
+    EXPECT_EQ(restored.registered.network.name, L"Legacy schema 9");
+    EXPECT_FALSE(restored.registered.network.damper_configuration);
+    ASSERT_TRUE(restored.registered.model);
+    EXPECT_FALSE(restored.registered.model->damper_configuration);
+    EXPECT_EQ(restored.registered.model->system->preorder_traversal().size(), 1);
+    EXPECT_EQ(restored.registered.model->placements.at(0).origin.z, 3000);
+    auto header = NetworkRecordCodec::encode_header({});
+    header[15] = 9;
+    update_checksum(header);
+    EXPECT_EQ(NetworkRecordCodec::decode_header(header).next_network_id, 1);
 }
 } // namespace
 } // namespace dsd::application::test

@@ -17,6 +17,7 @@ struct DrawingSession {
     ProjectInfo::LevelEditor level_editor;
 };
 using DrawingKeyProvider = void* (*)();
+void SetDamperPressureLossTables(std::shared_ptr<const dsd::pressureloss::PressureLossTablesManager> tables);
 void SetDrawingKeyProvider(DrawingKeyProvider provider);
 DrawingSession& Session();
 DrawingSession* FindDrawingSession(void* key);

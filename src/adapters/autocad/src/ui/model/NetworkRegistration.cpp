@@ -64,6 +64,8 @@ void NetworkSession::AnalyzeCurrent() {
             dsd::application::capture_level_snapshots(*session.network->multi_level,
                                                      project->building_levels);
         }
+        session.network->sizing = sizing_config(session.form);
+        session.network->damper_configuration = DamperConfiguration(session.form);
         session.analysis=DuctUi::Application().analyze_network(*session.network,
             [&](dsd::application::NetworkAnalysisCheck check,dsd::application::NetworkAnalysisCheckState state) {
                 const auto index=static_cast<std::size_t>(check);
@@ -130,6 +132,7 @@ void NetworkSession::RegisterCurrent() {
     // Revalidate in the application before accepting the complete snapshot.
     auto network = *session.network;
     network.sizing = sizing_config(form);
+    network.damper_configuration = DamperConfiguration(form);
     NetworkActions::CommitDrawingChange([&] {
         DuctUi::Application().register_network(std::move(network));
         Drafts().swap(records);
@@ -149,6 +152,11 @@ void NetworkSession::EditRegistered(size_t index) {
     auto& session = Current();
     session.form = form;
     session.form.flowSource=copy->flow_source;
+    if (copy->damper_configuration) {
+        session.form.damperType =
+            copy->damper_configuration->type == dsd::ductsystem::DamperType::Motorized ? L"Motorized" : L"Manual";
+        session.form.useNMinusOneDamperArrangement = copy->damper_configuration->n_minus_one;
+    }
     session.network = std::move(copy);
     session.editing_network_id = id;
     InvalidateAnalysis();

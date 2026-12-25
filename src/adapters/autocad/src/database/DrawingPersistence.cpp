@@ -98,6 +98,11 @@ NetworkDraft form(const NetworkRecord &record) {
     out.visualizationVisible = record.visualization_visible;
     out.segmentCount.Format(L"%zu", n.segmented_lines_infos.size());
     out.flowSource=n.flow_source;
+    if (n.damper_configuration) {
+        out.damperType =
+            n.damper_configuration->type == dsd::ductsystem::DamperType::Motorized ? L"Motorized" : L"Manual";
+        out.useNMinusOneDamperArrangement = n.damper_configuration->n_minus_one;
+    }
     const auto flow=resolve_network_flows(n).root;
     out.totalFlow=CString(network_flow_text(flow).c_str())+(flow?L" CFM":L"");
     out.status = !r.consistent() ? L"Inconsistent" : r.generation ? L"Generated" : L"Registered";

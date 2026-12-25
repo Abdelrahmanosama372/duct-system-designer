@@ -9,8 +9,8 @@ namespace {
 std::vector<HWND> listeners;
 auto settings(const NetworkDraft& form) {
     return std::tie(form.name, form.system, form.flowSource, form.minimum, form.maximum, form.increment, form.aspect,
-                    form.sizingMethod, form.headLoss, form.velocity, form.material, form.roughness,
-                    form.segments, form.flow, form.bod, form.dimensions);
+                    form.sizingMethod, form.headLoss, form.velocity, form.material, form.roughness, form.segments,
+                    form.flow, form.bod, form.dimensions, form.damperType, form.useNMinusOneDamperArrangement);
 }
 } // namespace
 std::vector<NetworkDraft>& NetworkSession::Drafts() { return DuctUi::Session().networks; }
@@ -87,6 +87,7 @@ void NetworkSession::UpdateForm(const NetworkDraft& form,bool copy_calculated_fl
     }
     auto& network = *Current().network;
     const auto& saved = Current().form;
+    network.damper_configuration = DamperConfiguration(saved);
     network.name = {saved.name.GetString(), static_cast<std::size_t>(saved.name.GetLength())};
     using namespace dsd::application;
     network.system_type = saved.system == L"Return Air"    ? NetworkSystemType::Return

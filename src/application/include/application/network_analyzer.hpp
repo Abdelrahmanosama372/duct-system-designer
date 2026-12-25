@@ -23,6 +23,7 @@ enum class NetworkAnalysisCheck {
     ElevationTransitions,
     TerminalNeckDimensions,
     TerminalElevationClearance,
+    DamperPlacement,
     Count
 };
 enum class NetworkAnalysisCheckState { Checking, Passed, Failed, NotRun };

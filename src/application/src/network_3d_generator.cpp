@@ -73,6 +73,10 @@ std::vector<Model3DSolid> Network3DGenerator::generate(const RegisteredNetwork &
     for (const auto &[id, components] : model.item_components)
         for (int component : components)
             owners.try_emplace(component, id);
+    for (const auto &[id, components] : model.item_components)
+        if (id.starts_with("DMP-"))
+            for (int component : components)
+                owners.insert_or_assign(component, id);
     std::vector<Model3DSolid> result;
     for (const auto &solid : visitor.representations()) {
         if (ducts.at(solid.component_id) ? !content.ducts : !content.fittings)

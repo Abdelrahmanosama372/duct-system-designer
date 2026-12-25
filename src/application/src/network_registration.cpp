@@ -31,7 +31,41 @@ NetworkAnalysisResult DsdApplication::analyze_network(const DuctNetwork &network
             return result;
         }
     }
-    return network_analyzer_.analyze(network,observer);
+    auto result = network_analyzer_.analyze(network, observer);
+    if (!network.damper_configuration)
+        return result;
+    using Check = NetworkAnalysisCheck;
+    using State = NetworkAnalysisCheckState;
+    if (!result.ok()) {
+        if (observer)
+            observer(Check::DamperPlacement, State::NotRun);
+        return result;
+    }
+    if (observer)
+        observer(Check::DamperPlacement, State::Checking);
+    try {
+        auto settings = GeometryOutputSettings{};
+        if (const auto saved = registered_networks_.find(network.id);
+            saved != registered_networks_.end() && saved->second.geometry_settings)
+            settings = *saved->second.geometry_settings;
+        (void)NetworkModelBuilder{}.build(
+            network, {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio},
+            damper_tables_.get());
+        if (observer)
+            observer(Check::DamperPlacement, State::Passed);
+    } catch (const std::exception &e) {
+        std::string message = e.what(), owner = network.id;
+        const auto separator = message.find(": ");
+        if (separator != std::string::npos &&
+            (message.starts_with("DUCT-") || message.starts_with("AT-") || message.starts_with("DMP-"))) {
+            owner = message.substr(0, separator);
+            message.erase(0, separator + 2);
+        }
+        result.issues.push_back({owner, message});
+        if (observer)
+            observer(Check::DamperPlacement, State::Failed);
+    }
+    return result;
 }
 void DsdApplication::register_network(DuctNetwork network) {
     if (network.multi_level) {
@@ -64,8 +98,8 @@ void DsdApplication::register_network(DuctNetwork network) {
             ? *existing->second.geometry_settings
             : GeometryOutputSettings{};
     auto model = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
-        network, {settings.takeoff_length_mm, settings.reducer_length_mm,
-                  settings.elbow_inside_radius_ratio}));
+        network, {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio},
+        damper_tables_.get()));
     if (existing == registered_networks_.end()) {
         const auto id = network.id;
         RegisteredNetwork record{std::move(network), std::nullopt};
@@ -102,7 +136,7 @@ DsdApplication::prepare_network_generation(const std::string &id,
     auto model = record.model;
     if (!model || !model->matches_fittings(fittings))
         model = std::make_shared<const NetworkModel>(
-            NetworkModelBuilder{}.build(record.network, fittings));
+            NetworkModelBuilder{}.build(record.network, fittings, damper_tables_.get()));
     auto result = network_geometry_generator_.project(id, std::move(model));
     result.source_revision = record.revision;
     result.model_revision = record.model_revision;
@@ -185,8 +219,9 @@ void DsdApplication::set_geometry_output_settings(const std::string &id,
         !record.model->matches_fittings({settings.takeoff_length_mm, settings.reducer_length_mm,
                                          settings.elbow_inside_radius_ratio})) {
         auto replacement = std::make_shared<const NetworkModel>(NetworkModelBuilder{}.build(
-            record.network, {settings.takeoff_length_mm, settings.reducer_length_mm,
-                             settings.elbow_inside_radius_ratio}));
+            record.network,
+            {settings.takeoff_length_mm, settings.reducer_length_mm, settings.elbow_inside_radius_ratio},
+            damper_tables_.get()));
         record.model = std::move(replacement);
         ++record.model_revision;
         // Existing 2D output remains a snapshot until explicitly regenerated.

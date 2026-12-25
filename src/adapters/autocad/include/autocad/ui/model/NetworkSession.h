@@ -27,6 +27,11 @@ struct NetworkDraftSession {
     CString message = L"Select a root line or straight polyline to discover a network.";
 };
 namespace NetworkSession {
+inline dsd::application::NetworkDamperConfiguration DamperConfiguration(const NetworkDraft &form) {
+    return {form.damperType == L"Motorized" ? dsd::ductsystem::DamperType::Motorized
+                                            : dsd::ductsystem::DamperType::Manual,
+            form.useNMinusOneDamperArrangement};
+}
 std::vector<NetworkDraft>& Drafts();
 int& NextId();
 NetworkDraftSession& Current();

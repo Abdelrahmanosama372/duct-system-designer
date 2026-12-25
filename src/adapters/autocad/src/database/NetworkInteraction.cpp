@@ -675,6 +675,13 @@ bool request_deletion(const std::string& id, HWND window) {
 } // namespace
 
 void Autocad::Network::Initialize(void* app_id) {
+    try {
+        DuctUi::SetDamperPressureLossTables(std::make_shared<const dsd::pressureloss::PressureLossTablesManager>(
+            report_data_directory() / "pressure_loss" / "config.yaml"));
+    } catch (const std::exception &) {
+        acutPrintf(L"\nDSD: Pressure-loss resources are unavailable; N-1 damper reference selection will report an "
+                   L"analysis error.");
+    }
     Autocad::VisualizationSelection::Initialize(app_id);
     acDocManager->addReactor(&documentReactor);
     NetworkActions::SetHandler(request);
@@ -918,6 +925,7 @@ void Autocad::Network::ExecutePendingAction() {
         }
         draft.document_key = key;
         draft.flow_source=session.form.flowSource;
+        draft.damper_configuration = NetworkSession::DamperConfiguration(session.form);
         std::vector<LevelBoundary> boundaries;
         if (draft.multi_level)boundaries=level_boundaries(*database,scale);
         if (operation.multi_level) {

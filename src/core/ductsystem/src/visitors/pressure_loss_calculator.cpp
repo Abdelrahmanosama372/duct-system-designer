@@ -1,4 +1,5 @@
 #include "ductsystem/visitors/pressure_loss_calculator.hpp"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -59,6 +60,17 @@ void PressureLossCalculatorVisitor::delegate(
         throw std::invalid_argument("Component " + std::to_string(id) + ": " + error.what());
     }
 }
+
+void PressureLossCalculatorVisitor::visit_rectangular_damper(const RectangularDamper &c) {
+    // Damper resistance is outside this feature. Keep the route connected without
+    // inventing a loss coefficient or a blade/opening setting.
+    pressureloss::ComponentPressureLoss loss;
+    loss.component_id = c.id;
+    loss.flow_path = pressureloss::FlowPath::Component;
+    loss.air_density_kg_m3 = context_.air.density_kg_m3;
+    results_[c.id] = {loss};
+}
+
 void PressureLossCalculatorVisitor::visit_rectangular_duct(const RectangularDuct &c) {
     delegate(c.id, duct_, pressureloss::FlowPath::Component);
 }

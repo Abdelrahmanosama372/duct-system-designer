@@ -1,3 +1,4 @@
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "report_helpers.hpp"
 #include <numbers>
 namespace dsd::application::reports {
@@ -30,6 +31,8 @@ PressureLossReport1Data PressureLossReport1Generator::generate(const NetworkMode
     PressureLossReport1Data result{std::move(header), terminal, best_length / 1000, {}, 0, 0};
     for (const auto *node : best) {
         const auto &c = node->component();
+        if (dynamic_cast<const ductsystem::RectangularDamper *>(&c))
+            continue;
         if (const auto *duct = dynamic_cast<const ductsystem::RectangularDuct *>(&c)) {
             result.sections.push_back({duct->id,
                                        duct->flow,

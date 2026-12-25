@@ -1,3 +1,4 @@
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "report_helpers.hpp"
 namespace dsd::application::reports {
 PressureLossReport2Data
@@ -24,6 +25,8 @@ PressureLossReport2Generator::generate(const NetworkModel &model,
             const auto index = route.node_indices[position];
             const auto &loss = calculation.tree.nodes().at(index).loss;
             const auto &c = calculation.tree.component(loss.component_id);
+            if (dynamic_cast<const ductsystem::RectangularDamper *>(&c))
+                continue;
             const auto &rectangle =
                 dynamic_cast<const ductsystem::RectangularSheetMetalComponent &>(c);
             // A takeoff's straight loss stays on the common path even when the

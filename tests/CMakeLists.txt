@@ -83,6 +83,7 @@ set_target_properties(pressureloss_tests PROPERTIES CXX_EXTENSIONS OFF)
 gtest_discover_tests(pressureloss_tests NO_PRETTY_VALUES)
 
 target_compile_definitions(application_tests PRIVATE
+    DSD_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     DSD_PRESSURE_LOSS_DATA_DIR="${PROJECT_SOURCE_DIR}/data/pressure_loss")
 
 add_executable(report_tests

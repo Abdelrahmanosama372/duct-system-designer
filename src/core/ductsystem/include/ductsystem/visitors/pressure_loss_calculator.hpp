@@ -14,6 +14,8 @@ class PressureLossCalculatorVisitor final : public SheetMetalComponentConstVisit
     const std::map<int, std::vector<pressureloss::ComponentPressureLoss>> &results() const {
         return results_;
     }
+
+    void visit_rectangular_damper(const RectangularDamper &) override;
     void visit_rectangular_duct(const RectangularDuct &) override;
     void visit_rectangular_elbow(const RectangularElbow &) override;
     void visit_rectangular_reducer(const RectangularReducer &) override;

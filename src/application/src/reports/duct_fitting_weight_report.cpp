@@ -1,3 +1,4 @@
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/visitors/area_calculator.hpp"
 #include "report_helpers.hpp"
 namespace dsd::application::reports {
@@ -9,6 +10,8 @@ DuctFittingWeightReportData DuctFittingWeightReportGenerator::generate(const Net
     ductsystem::AreaCalculatorVisitor area{model.system->config().fittings};
     for (const auto *node : model.system->preorder_traversal()) {
         const auto &c = node->component();
+        if (dynamic_cast<const ductsystem::RectangularDamper *>(&c))
+            continue;
         if (dynamic_cast<const ductsystem::RectangularDuct *>(&c))
             continue;
         const auto &rectangle = dynamic_cast<const ductsystem::RectangularSheetMetalComponent &>(c);

@@ -208,6 +208,7 @@ public:
         INITCOMMONCONTROLSEX common={sizeof(common),ICC_WIN95_CLASSES};InitCommonControlsEx(&common);
         FILE* log=nullptr;_wfopen_s(&log,L"qa.log",L"w");
         if(!log)return FALSE;
+        setvbuf(log,nullptr,_IONBF,0);
         int errors=fontsReady?0:1;
         {
             QaFrame frame;
@@ -867,8 +868,14 @@ public:
                         (i==1?NetworkAnalysisCheck::RootSegment:NetworkAnalysisCheck::TerminalElevationClearance);
                     const auto lastState=i==3?NetworkAnalysisCheckState::Passed:
                         (i==2?NetworkAnalysisCheckState::NotRun:NetworkAnalysisCheckState::Failed);
-                    if(observed.empty() || observed.back().first!=terminal || observed.back().second!=lastState ||
-                        observed.size()!=(i==0?2u:(i==1?4u:2u*static_cast<std::size_t>(NetworkAnalysisCheck::Count))))++errors;
+                    if (observed.empty() || observed.back().first != terminal || observed.back().second != lastState ||
+                        observed.size() !=
+                            (i == 0 ? 2u
+                                    : (i == 1 ? 4u
+                                              : 2u * (static_cast<std::size_t>(
+                                                          NetworkAnalysisCheck::TerminalElevationClearance) +
+                                                      1u))))
+                        ++errors;
                 }
                 fwprintf(log,L"Analyzer observation: unchanged issues and skipped dependent checks on missing segments/root; actual failed/valid segment metadata. Errors: %d\n",errors);
             }

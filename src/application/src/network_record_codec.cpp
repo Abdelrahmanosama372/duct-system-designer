@@ -1,4 +1,5 @@
 #include "application/network_persistence.hpp"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include "ductsystem/models/rectangular/rectangular_duct.hpp"
 #include "ductsystem/models/rectangular/rectangular_elbow.hpp"
 #include "ductsystem/models/rectangular/rectangular_endcap.hpp"
@@ -64,6 +65,7 @@ std::wstring wide(const std::vector<std::uint32_t> &points) {
 class Writer {
   public:
     static constexpr bool reading = false;
+    static constexpr std::uint32_t schema_version = SchemaVersion;
     std::string bytes;
     template <class... T> void operator()(T &...x) { (value(x), ...); }
     void scalar(std::uint64_t x) {
@@ -126,6 +128,7 @@ class Reader {
 
   public:
     static constexpr bool reading = true;
+    std::uint32_t schema_version = SchemaVersion;
     explicit Reader(std::string_view bytes) : bytes_(bytes) {
         if (bytes.size() > MaxBytes)
             throw std::invalid_argument("Persistent record exceeds size limit");
@@ -235,6 +238,7 @@ struct ComponentRecord {
     bool plan_visible = true;
     ElbowPurpose purpose = ElbowPurpose::Run;
     TakeoffOrientation takeoff_orientation = TakeoffOrientation::Horizontal;
+    DamperType damper_type = DamperType::Manual;
 };
 struct SystemRecord {
     std::string name;
@@ -269,7 +273,11 @@ SystemRecord capture(const DuctSystem &system) {
         r.plan_visible = rect.plan_visible;
         if (auto parent = node->parent().lock())
             r.parent = indices.at(parent->component().id);
-        if (const auto *duct = dynamic_cast<const RectangularDuct *>(&component)) {
+        if (const auto *damper = dynamic_cast<const RectangularDamper *>(&component)) {
+            r.kind = 5;
+            r.length = damper->length;
+            r.damper_type = damper->type;
+        } else if (const auto *duct = dynamic_cast<const RectangularDuct *>(&component)) {
             r.kind = 0;
             r.length = duct->length;
             r.reference = duct->ref_line_id;
@@ -331,6 +339,12 @@ std::shared_ptr<const DuctSystem> restore(const SystemRecord &record) {
         case 4:
             component = std::make_unique<RectangularEndcap>(r.id, r.flow, r.pressure, r.material,
                                                             r.width, r.height);
+            break;
+        case 5:
+            if (!r.width || !r.height || !r.length)
+                throw std::invalid_argument("Saved damper dimensions and body length are required");
+            component = std::make_unique<RectangularDamper>(r.id, r.flow, r.pressure, r.material, r.damper_type,
+                                                            *r.width, *r.height, *r.length);
             break;
         default:
             throw std::invalid_argument("Unknown persistent component kind");
@@ -418,6 +432,8 @@ template <class A, class T> void fields(A &a, T &x) {
           x.segmented_lines_vis_rectangles, x.air_terminal_blocks_infos,
           x.air_terminals_blocks_vis_rectangles, x.damper_blocks_infos,
           x.damper_blocks_vis_rectangles, x.network_ids_tree, x.options, x.color_index, x.multi_level);
+        if (a.schema_version >= 10)
+            a(x.damper_configuration);
     }
     else if constexpr (std::is_same_v<U, LevelNetwork>)
         a(x.level_id, x.item_ids, x.air_terminal_block_names, x.damper_block_name,
@@ -460,16 +476,21 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.item_id, x.component_id, x.anchor, x.rotation, x.attachment, x.lines);
     else if constexpr (std::is_same_v<U, AnnotationGenerationResult>)
         a(x.network_id, x.source_revision, x.geometry_revision, x.settings, x.annotations);
-    else if constexpr (std::is_same_v<U, ComponentRecord>)
+    else if constexpr (std::is_same_v<U, NetworkDamperConfiguration>) {
+        a(x.type, x.n_minus_one, x.body_length_mm);
+        if constexpr (A::reading)
+            x.validate();
+    } else if constexpr (std::is_same_v<U, ComponentRecord>) {
         a(x.kind, x.id, x.flow, x.pressure, x.material, x.parent, x.width, x.height, x.length,
           x.inlet_width, x.inlet_height, x.outlet_width, x.outlet_height, x.reference, x.branch,
           x.angle, x.orientation, x.side, x.elevation, x.plan_visible, x.purpose,
           x.takeoff_orientation, x.outlet_rotation);
-    else if constexpr (std::is_same_v<U, ElevationProfile>) {
+        if (a.schema_version >= 10)
+            a(x.damper_type);
+    } else if constexpr (std::is_same_v<U, ElevationProfile>) {
         a(x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch);
         if constexpr (A::reading) x = ElevationProfile{x.inlet_cod_mm, x.outlet_cod_mm, x.inlet_pitch, x.outlet_pitch};
-    }
-    else if constexpr (std::is_same_v<U, SystemRecord>)
+    } else if constexpr (std::is_same_v<U, SystemRecord>)
         a(x.name, x.material, x.pressure, x.type, x.takeoff, x.reducer, x.radius, x.components);
     else if constexpr (std::is_same_v<U, std::shared_ptr<const DuctSystem>>) {
         bool has = static_cast<bool>(x);
@@ -503,9 +524,11 @@ template <class A, class T> void fields(A &a, T &x) {
         a(x.x, x.y, x.z);
     else if constexpr (std::is_same_v<U, geometry::ComponentPlacement3D>)
         a(x.origin, x.longitudinal_axis, x.width_axis, x.height_axis);
-    else if constexpr (std::is_same_v<U, NetworkModel>)
+    else if constexpr (std::is_same_v<U, NetworkModel>) {
         a(x.system, x.topology, x.plan_geometry, x.item_components, x.placements);
-    else if constexpr (std::is_same_v<U, std::shared_ptr<const NetworkModel>>) {
+        if (a.schema_version >= 10)
+            a(x.damper_configuration, x.damper_reference_terminal);
+    } else if constexpr (std::is_same_v<U, std::shared_ptr<const NetworkModel>>) {
         bool present = static_cast<bool>(x);
         a(present);
         if (present) {
@@ -576,8 +599,9 @@ template <class T> T decode(std::string_view data) {
     std::string magic;
     std::uint32_t version{};
     reader(magic, version);
-    if (magic != "DSD-NOD" || version != SchemaVersion)
+    if (magic != "DSD-NOD" || (version != 9 && version != SchemaVersion))
         throw std::invalid_argument("Unsupported network persistence format/version");
+    reader.schema_version = version;
     T value{};
     reader(value);
     reader.finish();
