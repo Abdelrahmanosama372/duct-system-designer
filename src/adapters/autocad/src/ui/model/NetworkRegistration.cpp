@@ -156,6 +156,7 @@ void NetworkSession::EditRegistered(size_t index) {
         session.form.damperType =
             copy->damper_configuration->type == dsd::ductsystem::DamperType::Motorized ? L"Motorized" : L"Manual";
         session.form.useNMinusOneDamperArrangement = copy->damper_configuration->n_minus_one;
+        session.form.damperBodyLengthMm = copy->damper_configuration->body_length_mm;
     }
     session.network = std::move(copy);
     session.editing_network_id = id;

@@ -16,6 +16,7 @@ struct NetworkDraft {
     bool visualizationVisible = true;
     CString segmentCount = L"--", totalFlow = L"--", status = L"Configured";
     int id = 0;
+    double damperBodyLengthMm = 150;
 };
 struct NetworkDraftSession {
     NetworkDraft form;
@@ -30,7 +31,7 @@ namespace NetworkSession {
 inline dsd::application::NetworkDamperConfiguration DamperConfiguration(const NetworkDraft &form) {
     return {form.damperType == L"Motorized" ? dsd::ductsystem::DamperType::Motorized
                                             : dsd::ductsystem::DamperType::Manual,
-            form.useNMinusOneDamperArrangement};
+            form.useNMinusOneDamperArrangement, form.damperBodyLengthMm};
 }
 std::vector<NetworkDraft>& Drafts();
 int& NextId();

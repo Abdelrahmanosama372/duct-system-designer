@@ -421,5 +421,109 @@ TEST(AutomaticDamperIntegration, ReportsRemainUsableWithoutAddingDamperResistanc
                 EXPECT_DOUBLE_EQ(node.loss.pressure_loss_pa, 0);
     }
 }
+
+TEST(AutomaticDamperRegression, PreservesAutomaticSizingFlowsAndTerminalSideOutlets) {
+    auto n = two_branches();
+    n.flow_source = NetworkFlowSource::AirTerminals;
+    for (auto &segment : n.segmented_lines_infos) {
+        segment.metadata["width"] = "AC";
+        segment.metadata["height"] = "AC";
+        segment.metadata["flow"] = "0";
+    }
+    auto original = n;
+    original.damper_configuration.reset();
+    const auto before = NetworkModelBuilder{}.build(original, fittings);
+    const auto after = NetworkModelBuilder{}.build(n, fittings);
+    ASSERT_EQ(before.topology.ducts.size(), after.topology.ducts.size());
+    for (std::size_t i = 0; i < before.topology.ducts.size(); ++i) {
+        const auto &a = before.topology.ducts[i];
+        const auto &b = after.topology.ducts[i];
+        EXPECT_EQ(a.flow, b.flow);
+        EXPECT_EQ(a.width, b.width);
+        EXPECT_EQ(a.height, b.height);
+        EXPECT_EQ(a.parent, b.parent);
+        EXPECT_EQ(a.children, b.children);
+        const auto &da = dynamic_cast<const RectangularDuct &>(node_for(before, a.component_id)->component());
+        const auto &db = dynamic_cast<const RectangularDuct &>(node_for(after, b.component_id)->component());
+        EXPECT_NEAR(
+            (before.placements.at(a.component_id).at(*da.length) - after.placements.at(b.component_id).at(*db.length))
+                .length(),
+            0, 1e-7);
+    }
+    EXPECT_EQ(n.segmented_lines_infos.front().metadata.at("width"), "AC");
+    EXPECT_EQ(n.air_terminal_blocks_infos.front().metadata, original.air_terminal_blocks_infos.front().metadata);
+}
+
+TEST(AutomaticDamperRegression, NormalArrangementSupportsReturnAndExhaust) {
+    for (const auto type : {NetworkSystemType::Return, NetworkSystemType::Exhaust}) {
+        auto n = two_branches();
+        n.system_type = type;
+        const auto model = NetworkModelBuilder{}.build(n, fittings);
+        EXPECT_EQ(dampers(model).size(), 2);
+    }
+}
+
+TEST(AutomaticDamperRegression, ManualDuctEndpointsDoNotBecomeInventedTerminalReferences) {
+    auto n = two_branches();
+    n.air_terminal_blocks_infos.clear();
+    n.damper_configuration->n_minus_one = true;
+    const auto model = NetworkModelBuilder{}.build(n, fittings);
+    EXPECT_EQ(dampers(model).size(), 2);
+    EXPECT_FALSE(model.damper_reference_terminal);
+}
+
+TEST(AutomaticDamperRegression, RepeatedGenerationRetainsIdentityAndSourceInputs) {
+    const auto n = two_branches();
+    DsdApplication app;
+    app.register_network(n);
+    std::vector<int> ids;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        auto output = app.prepare_network_generation(n.id, fittings);
+        std::vector<int> current;
+        for (const auto *d : dampers(*output.model))
+            current.push_back(d->id);
+        if (cycle == 0)
+            ids = current;
+        else
+            EXPECT_EQ(current, ids);
+        EXPECT_EQ(current.size(), 2);
+        app.commit_network_generation(std::move(output));
+        EXPECT_EQ(app.registered_network(n.id).segmented_lines_infos.size(), 3);
+        EXPECT_EQ(app.registered_network(n.id).lines[1].vertices.back().x, 12000);
+    }
+}
+
+TEST(AutomaticDamperRegression, InlineDamperRetainsRequiredStraightTerminalDropLength) {
+    auto n = damper_network({path("root", {{0, 0}, {3000, 0}}), path("continuation", {{3000, 0}, {6000, 0}})});
+    terminal(n, {3000, 0});
+    auto original = n;
+    original.damper_configuration.reset();
+    const auto base = NetworkModelBuilder{}.build(original, fittings);
+    const RectangularDuct *drop = nullptr;
+    for (const auto *node : base.system->preorder_traversal())
+        if (const auto *c = dynamic_cast<const RectangularDuct *>(&node->component()); c && !c->plan_visible)
+            drop = c;
+    ASSERT_NE(drop, nullptr);
+    n.air_terminal_blocks_infos.front().metadata["elevation"] = std::to_string(1000 + *drop->length - 450);
+    DsdApplication app;
+    const auto result = app.analyze_network(n);
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.issues.front().item_id, "AT-001");
+    EXPECT_NE(result.issues.front().message.find("damper"), std::string::npos);
+}
+
+TEST(AutomaticDamperRegression, ChangedConfigurationRequiresFreshModelInsteadOfDuplicateInsertion) {
+    auto n = two_branches();
+    auto model = NetworkModelBuilder{}.build(n, fittings);
+    auto system = std::const_pointer_cast<DuctSystem>(model.system);
+    n.damper_configuration->type = DamperType::Motorized;
+    EXPECT_THROW(AutomaticDamperAssigner{}.assign(*system, model, n), std::invalid_argument);
+    ASSERT_EQ(dampers(model).size(), 2);
+    for (const auto *d : dampers(model))
+        EXPECT_EQ(d->type, DamperType::Manual);
+    const auto rebuilt = NetworkModelBuilder{}.build(n, fittings);
+    for (const auto *d : dampers(rebuilt))
+        EXPECT_EQ(d->type, DamperType::Motorized);
+}
 } // namespace
 } // namespace dsd::application::test

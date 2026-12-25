@@ -1,17 +1,19 @@
 #include "application/network_persistence.hpp"
-#include <afxwin.h>
-#include <afxext.h>
+#include "autocad/ui/model/ApplicationSession.h"
+#include "autocad/ui/panels/AnalysisPanel.h"
+#include "autocad/ui/panels/DrawingGenerationPanel.h"
+#include "autocad/ui/panels/NetworkPanel.h"
+#include "autocad/ui/panels/ProjectInformationPanel.h"
+#include "autocad/ui/panels/PropertiesPanel.h"
+#include "autocad/ui/panels/ReportsPanel.h"
+#include "ductsystem/models/rectangular/rectangular_damper.hpp"
 #include <afxcmn.h>
+#include <afxext.h>
+#include <afxwin.h>
 #include <atlimage.h>
 #include <cstdio>
-#include "autocad/ui/panels/NetworkPanel.h"
-#include "autocad/ui/model/ApplicationSession.h"
-#include "autocad/ui/panels/PropertiesPanel.h"
+#include <filesystem>
 #include <stdexcept>
-#include "autocad/ui/panels/DrawingGenerationPanel.h"
-#include "autocad/ui/panels/AnalysisPanel.h"
-#include "autocad/ui/panels/ReportsPanel.h"
-#include "autocad/ui/panels/ProjectInformationPanel.h"
 
 namespace {
 void* simulatedDrawing=nullptr;
@@ -194,7 +196,151 @@ static bool ScrollingHeader(CWnd& content,UINT headerId)
     return after.top<before.top && before==restored;
 }
 
-class QaFrame : public CFrameWnd { void PostNcDestroy() override {} };
+class QaFrame : public CFrameWnd {
+    void PostNcDestroy() override {
+    }
+};
+
+static int RunDamperChecks(ProbePage &page, FILE *log) {
+    using namespace dsd::application;
+    int errors = 0, checks = 0;
+    const auto check = [&](bool pass, int line) {
+        ++checks;
+        if (!pass) {
+            ++errors;
+            fwprintf(log, L"Damper check failed at line %d\n", line);
+        }
+    };
+    try {
+        NetworkSession::Reset();
+        page.LoadForm(NetworkSession::Current().form);
+        Pump();
+        check(page.IsDlgButtonChecked(NC_DAMPER_MANUAL) == BST_CHECKED, __LINE__);
+        check(page.IsDlgButtonChecked(NC_DAMPER_MOTORIZED) == BST_UNCHECKED, __LINE__);
+        check(page.IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE) == BST_UNCHECKED, __LINE__);
+        CRect definition, damper, sizing;
+        page.GetDlgItem(NC_DEFINITION)->GetWindowRect(&definition);
+        page.GetDlgItem(NC_DAMPER_CONFIGURATION)->GetWindowRect(&damper);
+        page.GetDlgItem(NC_SIZING)->GetWindowRect(&sizing);
+        check(definition.top < damper.top && damper.top < sizing.top, __LINE__);
+        page.ScreenToClient(&damper);
+        page.SendMessage(WM_VSCROLL, MAKEWPARAM(SB_THUMBPOSITION, page.ScrollPosition() + damper.top - 24));
+        Pump();
+        Capture(page, L"damper-default.png", true);
+        DuctNetwork raw;
+        raw.id = "NET-001";
+        raw.name = L"Damper QA";
+        raw.flow_source = NetworkFlowSource::ManualDuctFlows;
+        raw.lines = {{"A", L"Ducts", {{0, 0}, {6000, 0}}},
+                     {"B", L"Ducts", {{6000, 0}, {12000, 0}}},
+                     {"C", L"Ducts", {{6000, 0}, {6000, 14000}}}};
+        raw.root = raw.lines.front();
+        raw.air_terminal_block_names = {L"Terminal"};
+        const auto block = [](const char *id, dsd::geometry::Point at) {
+            return dsd::geometry::Block{id, L"Terminal", at, {{at.x - 20, at.y - 20}, {at.x + 20, at.y + 20}}};
+        };
+        auto network =
+            DuctUi::Application().prepare_network(raw, {block("T1", {12000, 0}), block("T2", {6000, 14000})});
+        for (auto &segment : network.segmented_lines_infos)
+            segment.metadata = {{"flow", segment.id == network.network_ids_tree.root_id ? "1000" : "500"},
+                                {"width", "400"},
+                                {"height", "200"},
+                                {"elevation", "3000"},
+                                {"elevation_reference", "COD"}};
+        for (auto &terminal : network.air_terminal_blocks_infos)
+            terminal.metadata = {{"flow", "500"}, {"width", "200"}, {"height", "200"}, {"elevation", "1000"}};
+        auto &session = NetworkSession::Current();
+        session.network = std::make_unique<DuctNetwork>(std::move(network));
+        session.form.id = 1;
+        session.form.name = L"Damper QA";
+        session.form.flowSource = NetworkFlowSource::ManualDuctFlows;
+        session.form.damperBodyLengthMm = 225;
+        NetworkSession::UpdateForm(session.form);
+        page.LoadForm(session.form);
+        Pump();
+        session.analysis = NetworkAnalysisResult{};
+        session.analysisUi.phase = NetworkAnalysisPresentation::Phase::Passed;
+        page.SendDlgItemMessage(NC_DAMPER_MOTORIZED, BM_CLICK);
+        Pump();
+        check(session.form.damperType == L"Motorized", __LINE__);
+        check(session.network->damper_configuration->type == dsd::ductsystem::DamperType::Motorized, __LINE__);
+        check(!session.analysis && session.analysisUi.phase == NetworkAnalysisPresentation::Phase::Outdated, __LINE__);
+        check(page.IsDlgButtonChecked(NC_DAMPER_MANUAL) == BST_UNCHECKED, __LINE__);
+        page.SendDlgItemMessage(NC_DAMPER_N_MINUS_ONE, BM_CLICK);
+        Pump();
+        check(session.form.useNMinusOneDamperArrangement, __LINE__);
+        check(session.network->damper_configuration->n_minus_one, __LINE__);
+        check(session.network->damper_configuration->body_length_mm == 225, __LINE__);
+        page.LoadForm(session.form);
+        Pump();
+        check(page.IsDlgButtonChecked(NC_DAMPER_MOTORIZED) == BST_CHECKED, __LINE__);
+        check(page.IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE) == BST_CHECKED, __LINE__);
+        page.GetDlgItem(NC_DAMPER_CONFIGURATION)->GetWindowRect(&damper);
+        page.ScreenToClient(&damper);
+        page.SendMessage(WM_VSCROLL, MAKEWPARAM(SB_THUMBPOSITION, page.ScrollPosition() + damper.top - 24));
+        Pump();
+        Capture(page, L"damper-motorized-n-minus-one.png", true);
+        session.busy = true;
+        NetworkSession::Notify();
+        for (UINT id : {NC_DAMPER_MANUAL, NC_DAMPER_MOTORIZED, NC_DAMPER_N_MINUS_ONE})
+            check(!page.GetDlgItem(id)->IsWindowEnabled(), __LINE__);
+        session.busy = false;
+        NetworkSession::Notify();
+        for (const int width : {420, 540}) {
+            page.MoveWindow(0, 0, width, 700);
+            Pump();
+            CRect left, right, client;
+            page.GetDlgItem(NC_DAMPER_MANUAL)->GetWindowRect(&left);
+            page.GetDlgItem(NC_DAMPER_MOTORIZED)->GetWindowRect(&right);
+            page.GetWindowRect(&client);
+            check(left.top == right.top && left.right < right.left && left.Height() == right.Height(), __LINE__);
+            check(left.left >= client.left && right.right <= client.right, __LINE__);
+        }
+        auto source =
+            std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+        DuctUi::SetDamperPressureLossTables(std::make_shared<const dsd::pressureloss::PressureLossTablesManager>(
+            source / "data" / "pressure_loss" / "config.yaml"));
+        NetworkSession::AnalyzeCurrent();
+        check(NetworkSession::CanRegister(), __LINE__);
+        if (!NetworkSession::CanRegister())
+            fwprintf(log, L"Analysis: %s\n", session.message.GetString());
+        if (NetworkSession::CanRegister()) {
+            NetworkSession::RegisterCurrent();
+            Pump();
+            const auto &saved = DuctUi::Application().registered_network_record("NET-001");
+            check(saved.network.damper_configuration->type == dsd::ductsystem::DamperType::Motorized, __LINE__);
+            check(saved.network.damper_configuration->n_minus_one, __LINE__);
+            check(saved.network.damper_configuration->body_length_mm == 225, __LINE__);
+            int count = 0;
+            for (const auto *node : saved.model->system->preorder_traversal())
+                if (dynamic_cast<const dsd::ductsystem::RectangularDamper *>(&node->component()))
+                    ++count;
+            check(count == 1, __LINE__);
+            page.LoadDraft(0);
+            Pump();
+            check(page.IsDlgButtonChecked(NC_DAMPER_MOTORIZED) == BST_CHECKED, __LINE__);
+            check(page.IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE) == BST_CHECKED, __LINE__);
+            check(NetworkSession::Current().form.damperType == L"Motorized", __LINE__);
+            check(NetworkSession::Current().form.useNMinusOneDamperArrangement, __LINE__);
+            check(NetworkSession::Current().form.damperBodyLengthMm == 225, __LINE__);
+            NetworkSession::UpdateForm(NetworkSession::Current().form);
+            check(NetworkSession::Current().network->damper_configuration->body_length_mm == 225, __LINE__);
+        }
+        page.SendDlgItemMessage(NC_NEW, BM_CLICK);
+        Pump();
+        check(page.IsDlgButtonChecked(NC_DAMPER_MANUAL) == BST_CHECKED, __LINE__);
+        check(page.IsDlgButtonChecked(NC_DAMPER_N_MINUS_ONE) == BST_UNCHECKED, __LINE__);
+        check(NetworkSession::Current().form.damperBodyLengthMm == 150, __LINE__);
+        NetworkSession::Reset();
+        DuctUi::SetDamperPressureLossTables(nullptr);
+    } catch (const std::exception &e) {
+        ++errors;
+        fwprintf(log, L"Damper check exception: %S\n", e.what());
+    }
+    fwprintf(log, L"Damper UI: %d checks, %d failures.\n", checks, errors);
+    return errors;
+}
+
 class QaApp : public CWinApp
 {
     int exitCode_=1;
@@ -210,6 +356,28 @@ public:
         if(!log)return FALSE;
         setvbuf(log,nullptr,_IONBF,0);
         int errors=fontsReady?0:1;
+        if (m_lpCmdLine && wcsstr(m_lpCmdLine, L"--damper-checks")) {
+            {
+                QaFrame frame;
+                if (!frame.Create(nullptr, L"Damper UI checks", WS_OVERLAPPEDWINDOW, CRect(0, 0, 700, 900)))
+                    return FALSE;
+                frame.SetWindowPos(nullptr, -30000, -30000, 700, 900, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+                ProbePage page;
+                if (!page.CreatePage(&frame, 100))
+                    return FALSE;
+                page.MoveWindow(0, 0, 540, 700);
+                page.ShowWindow(SW_SHOW);
+                Pump();
+                errors += RunDamperChecks(page, log);
+                page.DestroyWindow();
+                frame.DestroyWindow();
+            }
+            Fonts::Unload();
+            fclose(log);
+            UiStyle::StopGraphics();
+            exitCode_ = errors ? 1 : 0;
+            return FALSE;
+        }
         {
             QaFrame frame;
             if(!frame.Create(nullptr,L"Network controls QA",WS_OVERLAPPEDWINDOW,CRect(0,0,700,900)))return FALSE;

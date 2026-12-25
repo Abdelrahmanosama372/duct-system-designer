@@ -10,7 +10,8 @@ std::vector<HWND> listeners;
 auto settings(const NetworkDraft& form) {
     return std::tie(form.name, form.system, form.flowSource, form.minimum, form.maximum, form.increment, form.aspect,
                     form.sizingMethod, form.headLoss, form.velocity, form.material, form.roughness, form.segments,
-                    form.flow, form.bod, form.dimensions, form.damperType, form.useNMinusOneDamperArrangement);
+                    form.flow, form.bod, form.dimensions, form.damperType, form.useNMinusOneDamperArrangement,
+                    form.damperBodyLengthMm);
 }
 } // namespace
 std::vector<NetworkDraft>& NetworkSession::Drafts() { return DuctUi::Session().networks; }

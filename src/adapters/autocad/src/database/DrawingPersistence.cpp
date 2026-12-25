@@ -102,6 +102,7 @@ NetworkDraft form(const NetworkRecord &record) {
         out.damperType =
             n.damper_configuration->type == dsd::ductsystem::DamperType::Motorized ? L"Motorized" : L"Manual";
         out.useNMinusOneDamperArrangement = n.damper_configuration->n_minus_one;
+        out.damperBodyLengthMm = n.damper_configuration->body_length_mm;
     }
     const auto flow=resolve_network_flows(n).root;
     out.totalFlow=CString(network_flow_text(flow).c_str())+(flow?L" CFM":L"");

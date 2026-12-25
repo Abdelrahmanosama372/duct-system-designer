@@ -150,6 +150,8 @@ if(DUCT_UI_BUILD_CHECKS)
     add_custom_command(TARGET DuctUiNativeChecks POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts" "$<TARGET_FILE_DIR:DuctUiNativeChecks>/fonts")
     add_test(NAME NativeUiChecks COMMAND DuctUiNativeChecks)
+    add_test(NAME NativeDamperChecks COMMAND DuctUiNativeChecks --damper-checks)
+    set_tests_properties(NativeDamperChecks PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:DuctUiNativeChecks>" TIMEOUT 90)
     set_tests_properties(NativeUiChecks PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:DuctUiNativeChecks>" TIMEOUT 90)
 endif()
 
